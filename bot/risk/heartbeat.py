@@ -42,6 +42,7 @@ class HeartbeatRegistry:
     def __init__(self) -> None:
         self._components: dict[str, _Component] = {}
         self._last: dict[str, datetime] = {}
+        self._registered: dict[str, datetime] = {}
         self._lock = threading.Lock()
 
     def register(
@@ -52,10 +53,32 @@ class HeartbeatRegistry:
         prolonged_after: timedelta | None = None,
         auto_flatten: bool = False,
         adapter: str | None = None,
+        at: datetime | None = None,
     ) -> None:
+        """``at`` (registration time) lets a component that never beat count as prolonged too."""
         with self._lock:
             self._components[name] = _Component(
                 name, max_silence, prolonged_after or max_silence * 6, auto_flatten, adapter
+            )
+            if at is not None:
+                self._registered[name] = at
+
+    def configure(
+        self,
+        name: str,
+        *,
+        auto_flatten: bool | None = None,
+        prolonged_after: timedelta | None = None,
+    ) -> None:
+        """Change how a registered component's outage is handled (configuration at start-up)."""
+        with self._lock:
+            comp = self._components[name]
+            self._components[name] = _Component(
+                comp.name,
+                comp.max_silence,
+                prolonged_after or comp.prolonged_after,
+                comp.auto_flatten if auto_flatten is None else auto_flatten,
+                comp.adapter,
             )
 
     def beat(self, name: str, at: datetime) -> None:
@@ -79,6 +102,9 @@ class HeartbeatRegistry:
                 silence = None if last is None else now - last
                 if silence is None or silence > comp.max_silence:
                     missing.append(comp.name)
+                if silence is None and comp.name in self._registered:
+                    # never beat since registration: the outage started then
+                    silence = now - self._registered[comp.name]
                 if silence is not None and silence > comp.prolonged_after:
                     prolonged.append(comp.name)
                     if comp.auto_flatten:

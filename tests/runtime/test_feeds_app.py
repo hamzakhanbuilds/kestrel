@@ -403,6 +403,7 @@ async def test_the_paper_bot_starts_trades_and_stops_without_closing_anything(
             "oms-cycle",
             "sessions",
             "alert-rules",
+            "outages",
             "bars:paper:1d",
         }
         script.actions = [script.buy(app.runner.ctx)]

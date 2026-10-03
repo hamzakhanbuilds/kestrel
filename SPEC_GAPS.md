@@ -219,8 +219,8 @@ rows are 🟡 even though the library code and its tests are complete.
 | 8.3 breakers | Consecutive-loss breaker per strategy per day | ✅ | same | — |
 | 8.3 breakers | Volatility breaker halves new sizes | ✅ | `bot/risk/engine.py` (volatility multiplier); `tests/risk/test_breakers.py` | — |
 | 8.3 system | Heartbeats for feeds, brokers, OMS, Risk Engine; missing → block new orders | ✅ | `bot/risk/heartbeat.py`; `tests/risk/test_chaos.py` | — |
-| 8.3 system | Prolonged outage → alert | 🟡 | the alert is emitted only while an order is being evaluated; with no orders a dead feed is never reported | G-10 |
-| 8.3 system | Configurable auto-flatten on prolonged outage | ❌ | `HeartbeatStatus.flatten` is computed but nothing acts on it and nothing in the configuration enables it | G-10 |
+| 8.3 system | Prolonged outage → alert | ✅ | `bot/runtime/outage.py::OutageMonitor` (own 15 s loop; a component that never beat counts from registration; the feed only while a market is in session); `tests/runtime/test_outage.py` | G-10 closed |
+| 8.3 system | Configurable auto-flatten on prolonged outage | ✅ | `heartbeats.auto_flatten` (feed, broker, stops, oms; off by default) flattens through the kill switch once per outage; `tests/runtime/test_outage.py::test_auto_flatten_runs_once_per_outage_and_only_when_configured`, `::test_the_configuration_maps_component_kinds` | G-10 closed |
 | 8.3 system | Clock drift check | ✅ | `feeds.watch_clock` (hourly); `tests/risk/test_chaos.py` | — |
 | 8.3 system | Reconciliation mismatch → halt that adapter | ✅ | `tests/oms/test_reconcile_killswitch_sessions.py` | — |
 
@@ -406,3 +406,4 @@ tests are complete and only a check against a real service remains).
 (entries are added as each gap closes)
 
 * **G-09 margin monitor** — `MarginMonitor` (OMS) closes the adapter's largest-risk position through the Risk Engine's exit approval while margin usage is CRITICAL, one at a time with a settle interval, skipping instruments with a working exit, alerting at every step; unusable limits change nothing and alert. Tests: `tests/oms/test_margin_monitor.py` (6), runtime wiring test.
+* **G-10 outages** — `OutageMonitor` runs on its own timer: one CRITICAL alert when an outage becomes prolonged (also for a component that never beat), INFO on recovery, the feed judged only while a traded market is in session; `heartbeats.auto_flatten` (off by default) flattens once per outage through the control plane's audited flatten. `HeartbeatRegistry.register(at=)` and `.configure()`. Tests: `tests/runtime/test_outage.py` (8).

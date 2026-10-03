@@ -117,6 +117,17 @@ class ClockConfig(_Section):
     recheck_interval_seconds: int = Field(default=3600, ge=60)
 
 
+class HeartbeatSettings(_Section):
+    """System heartbeats (SPEC §8.3): a missing heartbeat blocks new orders; a prolonged outage
+    alerts and, if enabled here, flattens the book through the kill switch (re-arm needs 2FA)."""
+
+    # None: six times each component's allowed silence
+    prolonged_after_seconds: PosDec | None = None
+    # components whose prolonged outage flattens the book: "feed" (market data), "broker" (any
+    # adapter connection), "stops" (the synthetic stop manager), "oms" (the order system's cycle)
+    auto_flatten: frozenset[Literal["feed", "broker", "stops", "oms"]] = frozenset()
+
+
 class RulesConfig(_Section):
     # Directory with locally refreshed rule data; bundled defaults are used when absent.
     rules_dir: Path | None = None
@@ -242,6 +253,7 @@ class AppConfig(_Section):
     retention: RetentionConfig = Field(default_factory=RetentionConfig)
     market_data: MarketDataConfig = Field(default_factory=MarketDataConfig)
     clock: ClockConfig = Field(default_factory=ClockConfig)
+    heartbeats: HeartbeatSettings = Field(default_factory=HeartbeatSettings)
     rules: RulesConfig = Field(default_factory=RulesConfig)
     secrets: SecretsConfig = Field(default_factory=SecretsConfig)
     brokers: tuple[BrokerSettings, ...] = ()

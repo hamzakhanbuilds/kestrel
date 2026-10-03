@@ -44,14 +44,14 @@ from bot.compliance.gate import ComplianceGate, ComplianceState
 from bot.compliance.jurisdiction import apply_jurisdiction_defaults
 from bot.compliance.retention import check_retention
 from bot.core.clock import Clock, SystemClock, check_clock
-from bot.core.config import AppConfig, BrokerSettings
+from bot.core.config import AppConfig, BrokerSettings, HeartbeatSettings
 from bot.core.enums import Mode, Timeframe
 from bot.core.instruments import Instrument, InstrumentSpec
 from bot.core.journal import Journal
 from bot.core.logging import configure_logging
 from bot.core.secrets import ChainSecrets, EnvSecrets, KeyringSecrets, SecretsProvider
 from bot.data.events import StaticEventCalendar
-from bot.data.freshness import FreshnessGuard
+from bot.data.freshness import FreshnessGuard, seconds_to_timedelta
 from bot.data.fx import FXService
 from bot.data.instrument_master import InstrumentMaster
 from bot.interfaces.auth import (
@@ -92,10 +92,13 @@ from bot.learning.store import LearningStore
 from bot.learning.versions import VersionRegistry
 from bot.licensing.manager import LicenseManager
 from bot.markets.registry import RulePackRegistry, build_registry
+from bot.markets.types import SessionState
 from bot.oms import OmsConfig, OmsKillSwitch, OrderManager, SessionWatcher
+from bot.oms.protection import STOP_HEARTBEAT
 from bot.oms.recovery import run_cycle
 from bot.risk.alerts import AlertLevel
 from bot.risk.ceilings import SellerCeilings
+from bot.risk.heartbeat import HeartbeatRegistry
 from bot.risk.keys import KeyProvider
 from bot.risk.limits import profile_limits
 from bot.risk.reporting import LimitUtilization
@@ -104,6 +107,7 @@ from bot.risk.system import RiskSystem
 from bot.runtime import feeds
 from bot.runtime.context import ContextBuilder
 from bot.runtime.credentials import build_adapter_kwargs
+from bot.runtime.outage import OutageMonitor
 from bot.runtime.runner import StrategyBinding, StrategyRunner
 from bot.runtime.state import AccountBook, BarStore, ClockState, QuoteBook
 from bot.runtime.stores import stores_for
@@ -113,6 +117,7 @@ from bot.strategies.registry import create, info
 __all__ = ["AdapterInstrumentSource", "BuildError", "StartResult", "TradingApp", "build_app"]
 
 FEED_HEARTBEAT_SECONDS = 60
+OUTAGE_CHECK_SECONDS = 15.0
 ACCOUNT_REFRESH_SECONDS = 30.0
 
 
@@ -316,6 +321,7 @@ class TradingApp:
             if cfg.telegram.daily_report_hour_utc is not None:
                 self.supervisor.spawn("reports", self._report_loop)
         self.supervisor.spawn("alert-rules", self._alert_rule_loop)
+        self.supervisor.spawn("outages", self._outage_loop)
         if cfg.telemetry.enabled:  # opt-in only: nothing is spawned, stored or sent otherwise
             self.supervisor.spawn("telemetry", self._telemetry_loop)
 
@@ -502,6 +508,34 @@ class TradingApp:
             except Exception as exc:
                 self.oms.alert(AlertLevel.WARNING, "runtime.alert_rules_failed", type(exc).__name__)
 
+    def markets_open(self) -> bool:
+        """Whether any traded instrument's market is in session now (unknown counts as open)."""
+        now = self.clock.now()
+        for instruments in self.instruments.values():
+            for inst in instruments:
+                pack = self.registry.pack_for_exchange(inst.exchange)
+                if pack is None:
+                    return True
+                state, _ = pack.session_state(inst.exchange, inst.asset_class, now)
+                if state is SessionState.UNKNOWN or state.accepts_orders:
+                    return True
+        return False
+
+    async def _outage_loop(self) -> None:
+        async def flatten(reason: str) -> Any:
+            return await self.plane.flatten(by="outage-monitor", source="system", reason=reason)
+
+        monitor = OutageMonitor(
+            self.system.heartbeats,
+            self.system.alerts,
+            self.clock,
+            markets_open=self.markets_open,
+            flatten=flatten,
+        )
+        while not self.stop_event.is_set():
+            await monitor.tick()
+            await self.sleep(OUTAGE_CHECK_SECONDS)
+
     async def _telemetry_loop(self) -> None:
         from bot.runtime.update_cmd import post_https  # noqa: PLC0415
         from bot.telemetry import TelemetryReporter  # noqa: PLC0415
@@ -614,6 +648,20 @@ def _secrets(config: AppConfig) -> SecretsProvider:
     return ChainSecrets(providers)
 
 
+def _configure_heartbeats(beats: HeartbeatRegistry, settings: HeartbeatSettings) -> None:
+    """Apply ``heartbeats`` from the configuration to every registered component (SPEC §8.3 auto-flatten)."""
+    prolonged = (
+        seconds_to_timedelta(settings.prolonged_after_seconds)
+        if settings.prolonged_after_seconds is not None
+        else None
+    )
+    for name in beats.components:
+        kind = (
+            "broker" if name.startswith("broker:") else "stops" if name == STOP_HEARTBEAT else name
+        )
+        beats.configure(name, auto_flatten=kind in settings.auto_flatten, prolonged_after=prolonged)
+
+
 def build_app(
     config: AppConfig,
     *,
@@ -699,7 +747,9 @@ def build_app(
         limits_keys=lkeys, token_keys=tkeys, registry=rules, journal=journal, alerts=sink,
     )  # fmt: skip
     for name in ("feed",):
-        system.heartbeats.register(name, max_silence=timedelta(seconds=FEED_HEARTBEAT_SECONDS))
+        system.heartbeats.register(
+            name, max_silence=timedelta(seconds=FEED_HEARTBEAT_SECONDS), at=clock.now()
+        )
 
     # ---- adapters
     reg = registry or default_registry()
@@ -717,6 +767,7 @@ def build_app(
             f"broker:{name}",
             max_silence=timedelta(seconds=ACCOUNT_REFRESH_SECONDS * 4),
             adapter=name,
+            at=clock.now(),
         )
 
     # ---- learning (optional)
@@ -741,6 +792,8 @@ def build_app(
         entry_gate=(lambda: license_manager.entry_gate(mode)) if license_manager else None,
         registry=rules, regime=regimes.label_at if regimes else None, compliance=compliance,
     )  # fmt: skip
+
+    _configure_heartbeats(system.heartbeats, config.heartbeats)
 
     builder = ContextBuilder(
         mode=mode, system=system, oms=oms, registry=rules, fx=fx_service, guard=guard, clock=clock, bars=bars,
