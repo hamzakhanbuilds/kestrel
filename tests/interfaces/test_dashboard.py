@@ -412,3 +412,27 @@ async def test_reports_are_served_as_text_and_as_pdf_files(
     assert authed.client.get("/api/report/yearly/pdf").status_code == 404
     authed.client.cookies.clear()
     assert authed.client.get("/api/report/monthly/pdf").status_code == 401  # a session is required
+
+
+# ------------------------------------------------------------------ request rate limiter (G-19)
+def test_the_dashboard_returns_429_when_the_rate_limit_is_exceeded(
+    plane: ControlPlane, tmp_path: Path
+) -> None:
+    site = build(plane, tmp_path, require_https=False, requests_per_minute=2)
+    try:
+        assert site.client.get("/").status_code == 200  # first request: ok
+        assert site.client.get("/").status_code == 200  # second: ok
+        assert site.client.get("/").status_code == 429  # third: refused
+    finally:
+        site.client.close()
+
+
+def test_a_zero_requests_per_minute_disables_the_rate_limit(
+    plane: ControlPlane, tmp_path: Path
+) -> None:
+    site = build(plane, tmp_path, require_https=False, requests_per_minute=0)
+    try:
+        for _ in range(5):
+            assert site.client.get("/").status_code == 200
+    finally:
+        site.client.close()

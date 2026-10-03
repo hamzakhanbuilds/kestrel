@@ -36,7 +36,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from bot.core.enums import Mode
 from bot.core.journal import EventType, NewEvent
 from bot.core.money import Money
-from bot.interfaces.auth import AuthService, LoginFailedError, Session, resolve_client_ip
+from bot.interfaces.auth import AuthService, LoginFailedError, RequestRateLimiter, Session, resolve_client_ip
 from bot.interfaces.pdf_reports import write_report_pdf
 from bot.interfaces.reports import PERIODS, build_report
 from bot.interfaces.service import ControlError, ControlPlane, FeatureUnavailableError, jsonable
@@ -60,6 +60,7 @@ class DashboardConfig:
     require_https: bool = True
     cookie_name: str = "bot_session"
     max_body_bytes: int = 64 * 1024
+    requests_per_minute: int = 60  # G-19: per-IP request rate limit; 0 disables
 
 
 class _Strict(BaseModel):
@@ -165,6 +166,9 @@ def create_dashboard(
 ) -> FastAPI:
     cfg = config or DashboardConfig()
     clock: Callable[[], datetime] = now or plane.clock.now
+    _rate_limiter = (
+        RequestRateLimiter(max_requests=cfg.requests_per_minute) if cfg.requests_per_minute > 0 else None
+    )
     app = FastAPI(title="Trading Bot", docs_url=None, redoc_url=None, openapi_url=None)
     pages = {name: (STATIC / name).read_bytes() for name in CONTENT_TYPES}
 
@@ -203,6 +207,8 @@ def create_dashboard(
         ip = client_ip(request)
         if auth.config.ip_allowlist and not auth._address_allowed(ip):
             response: Response = JSONResponse({"detail": "forbidden"}, status_code=403)
+        elif _rate_limiter is not None and not _rate_limiter.is_allowed(ip, clock()):
+            response = JSONResponse({"detail": "rate limit exceeded"}, status_code=429)
         elif cfg.require_https and scheme(request) != "https":
             response = JSONResponse({"detail": "HTTPS is required"}, status_code=400)
         elif int(request.headers.get("content-length", "0") or 0) > cfg.max_body_bytes:

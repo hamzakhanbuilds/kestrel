@@ -605,3 +605,25 @@ def test_without_pynput_the_hotkey_says_how_to_bind_an_os_shortcut(
     with pytest.raises(HotkeyUnavailableError, match="bot freeze"):
         PynputBackend().start("<ctrl>+k", lambda: None)
     PynputBackend().stop()  # stopping something never started is harmless
+
+
+async def test_the_control_socket_returns_a_rate_limit_error_when_exceeded(
+    plane: ControlPlane,
+) -> None:
+    """G-19: one connection per 60-second window with a 1-request limit."""
+    import tempfile  # noqa: PLC0415
+
+    folder = Path(tempfile.mkdtemp(prefix="bot_rl"))
+    path = folder / "control.sock"
+    server = ControlServer(plane, path, requests_per_minute=1)
+    await server.start()
+    try:
+        client = ControlClient(path, timeout=20)
+        assert (await call(client, "status"))["mode"] == "paper"  # first: allowed
+        try:
+            await call(client, "status")
+            assert False, "expected a ControlError for rate limit"  # noqa: B011
+        except ControlError as exc:
+            assert "rate limit" in str(exc).lower()
+    finally:
+        await server.stop()

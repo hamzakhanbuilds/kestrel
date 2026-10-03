@@ -257,3 +257,43 @@ def test_forwarded_for_is_believed_only_from_a_trusted_proxy() -> None:
     assert resolve_client_ip("10.0.0.5", "garbage", proxies) == "10.0.0.5"
     assert resolve_client_ip("10.0.0.5", None, proxies) == "10.0.0.5"
     assert resolve_client_ip("10.0.0.5", "203.0.113.7", ()) == "10.0.0.5"
+
+
+# ------------------------------------------------------------------ request rate limiter (G-19)
+from bot.interfaces.auth import RequestRateLimiter  # noqa: E402
+
+T_RATE = datetime(2026, 10, 1, 12, 0, tzinfo=UTC)
+
+
+def test_rate_limiter_allows_requests_up_to_the_limit() -> None:
+    limiter = RequestRateLimiter(max_requests=3)
+    ip = "10.0.0.1"
+    assert limiter.is_allowed(ip, T_RATE)
+    assert limiter.is_allowed(ip, T_RATE)
+    assert limiter.is_allowed(ip, T_RATE)
+    assert not limiter.is_allowed(ip, T_RATE)  # 4th is refused
+
+
+def test_rate_limiter_resets_after_the_window() -> None:
+    limiter = RequestRateLimiter(max_requests=2, window=timedelta(seconds=60))
+    ip = "10.0.0.2"
+    assert limiter.is_allowed(ip, T_RATE)
+    assert limiter.is_allowed(ip, T_RATE)
+    assert not limiter.is_allowed(ip, T_RATE)
+    later = T_RATE + timedelta(seconds=61)
+    assert limiter.is_allowed(ip, later)  # window expired: counter reset
+
+
+def test_rate_limiter_is_per_key() -> None:
+    limiter = RequestRateLimiter(max_requests=1)
+    assert limiter.is_allowed("a", T_RATE)
+    assert not limiter.is_allowed("a", T_RATE)
+    assert limiter.is_allowed("b", T_RATE)  # independent bucket
+
+
+def test_rate_limiter_purge_removes_idle_buckets() -> None:
+    limiter = RequestRateLimiter(max_requests=5, window=timedelta(seconds=30))
+    limiter.is_allowed("c", T_RATE)
+    later = T_RATE + timedelta(seconds=31)
+    removed = limiter.purge(later)
+    assert removed == 1 and "c" not in limiter._buckets  # noqa: SLF001

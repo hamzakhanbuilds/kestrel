@@ -439,3 +439,49 @@ class AuthService:
     def active_sessions(self) -> int:
         with self._lock:
             return len(self._sessions)
+
+
+class RequestRateLimiter:
+    """Sliding-window request rate limiter per key (IP or UID string) (G-19).
+
+    Keeps a deque of timestamps per key; a request is allowed when fewer than ``max_requests`` timestamps fall inside
+    the ``window``.  Thread-safe via a single lock (the dashboard is async, but this is called synchronously from a
+    middleware; the control socket is also async and similarly synchronous at the admission point)."""
+
+    def __init__(
+        self,
+        max_requests: int = 60,
+        window: timedelta = timedelta(seconds=60),
+    ) -> None:
+        if max_requests < 1:
+            raise ValueError("max_requests must be at least 1")
+        self.max_requests = max_requests
+        self.window = window
+        self._buckets: dict[str, list[datetime]] = {}
+        self._lock = threading.Lock()
+
+    def is_allowed(self, key: str, now: datetime) -> bool:
+        """Return ``True`` and record the request; return ``False`` (do not record) when the limit is exceeded."""
+        cutoff = now - self.window
+        with self._lock:
+            bucket = self._buckets.get(key)
+            if bucket is None:
+                self._buckets[key] = [now]
+                return True
+            # drop old timestamps, then check
+            trimmed = [t for t in bucket if t > cutoff]
+            if len(trimmed) >= self.max_requests:
+                self._buckets[key] = trimmed
+                return False
+            trimmed.append(now)
+            self._buckets[key] = trimmed
+            return True
+
+    def purge(self, now: datetime) -> int:
+        """Remove buckets that have been idle for at least one window; returns the number removed."""
+        cutoff = now - self.window
+        with self._lock:
+            stale = [k for k, v in self._buckets.items() if not v or v[-1] <= cutoff]
+            for k in stale:
+                del self._buckets[k]
+        return len(stale)

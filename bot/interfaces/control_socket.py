@@ -26,6 +26,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+from bot.interfaces.auth import RequestRateLimiter
 from bot.interfaces.ops import OPS, Caller, run_op
 from bot.interfaces.service import ControlError, ControlPlane, FeatureUnavailableError, jsonable
 
@@ -76,10 +77,18 @@ def peer_uid(sock: socket.socket) -> int | None:
 
 class ControlServer:
     def __init__(
-        self, plane: ControlPlane, path: Path | str, *, allow_other_users: bool = False
+        self,
+        plane: ControlPlane,
+        path: Path | str,
+        *,
+        allow_other_users: bool = False,
+        requests_per_minute: int = 60,  # G-19: per-UID rate limit; 0 disables
     ) -> None:
         self.plane, self.path = plane, Path(path)
         self._allow_other = allow_other_users
+        self._rate_limiter = (
+            RequestRateLimiter(max_requests=requests_per_minute) if requests_per_minute > 0 else None
+        )
         self._server: asyncio.AbstractServer | None = None
 
     async def start(self) -> None:
@@ -112,6 +121,11 @@ class ControlServer:
             uid = peer_uid(sock) if sock is not None else None
             if not self._allow_other and uid is not None and uid != os.getuid():
                 reply = {"ok": False, "error": "not allowed"}
+            elif self._rate_limiter is not None and not self._rate_limiter.is_allowed(
+                str(uid) if uid is not None else "unknown",
+                self.plane.clock.now(),
+            ):
+                reply = {"ok": False, "error": "rate limit exceeded"}
             else:
                 reply = await asyncio.wait_for(self._serve(reader, uid), timeout=REQUEST_TIMEOUT)
         except TimeoutError:
