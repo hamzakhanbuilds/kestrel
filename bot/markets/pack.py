@@ -98,6 +98,12 @@ class RulePack(ABC):
         """All reasons the order must not be sent.  Empty list = acceptable."""
 
     @abstractmethod
+    def validate_presend(self, request: OrderRequest, spec: InstrumentSpec) -> list[Violation]:
+        """The structural rules checked again immediately before an order is sent (SPEC §4.2):
+        exchange, instrument, order type, quantity (lot, minimum, freeze) and the price grid.
+        Session and band are judged at approval time, against the market state then."""
+
+    @abstractmethod
     def normalize(self, request: OrderRequest, spec: InstrumentSpec) -> OrderRequest:
         """Round price to tick (safe direction) and quantity down to lot.  May raise
         :class:`NormalizationError` (e.g. quantity rounds to zero)."""
@@ -338,6 +344,29 @@ class DataDrivenRulePack(RulePack):
         """Hook for market-specific rules (overridden by India/US packs)."""
         return []
 
+    def validate_presend(self, request: OrderRequest, spec: InstrumentSpec) -> list[Violation]:
+        instrument = request.instrument
+        if instrument.exchange not in self.exchanges:
+            return [
+                Violation(
+                    ViolationCode.UNKNOWN_EXCHANGE,
+                    f"rule pack '{self.pack_id}' has no rules for exchange {instrument.exchange}",
+                )
+            ]
+        if spec.instrument.key != instrument.key:
+            return [
+                Violation(
+                    ViolationCode.INSTRUMENT_MISMATCH,
+                    f"order is for {instrument.key} but spec is for {spec.instrument.key}",
+                )
+            ]
+        rules = self.exchange_rules(instrument.exchange)
+        return [
+            *self._check_order_type(request, rules),
+            *self._check_quantity(request, spec),
+            *self._check_price_grid(request, spec),
+        ]
+
     def _check_tradable(
         self, spec: InstrumentSpec, state: MarketState, request: OrderRequest
     ) -> list[Violation]:
@@ -456,6 +485,25 @@ class DataDrivenRulePack(RulePack):
     def _check_prices(
         self, request: OrderRequest, spec: InstrumentSpec, state: MarketState
     ) -> list[Violation]:
+        out = self._check_price_grid(request, spec)
+        if request.limit_price is not None and request.order_type in (
+            OrderType.LIMIT,
+            OrderType.STOP_LIMIT,
+        ):
+            band = self.price_band(spec, state)
+            if band is not None and not band.contains(request.limit_price):
+                out.append(
+                    Violation(
+                        ViolationCode.PRICE_BAND,
+                        f"limit price {request.limit_price} is outside the allowed band "
+                        f"[{band.lower}, {band.upper}]",
+                        "limit_price",
+                    )
+                )
+        return out
+
+    def _check_price_grid(self, request: OrderRequest, spec: InstrumentSpec) -> list[Violation]:
+        """Prices positive (unless the instrument allows negatives) and on the tick grid."""
         out: list[Violation] = []
         table = self.tick_table(spec)
         for name, price in (
@@ -491,20 +539,6 @@ class DataDrivenRulePack(RulePack):
                         f"{name} {price} is not a multiple of the tick {table.tick_for(price)}",
                         name,
                         {"tick": str(table.tick_for(price))},
-                    )
-                )
-        if request.limit_price is not None and request.order_type in (
-            OrderType.LIMIT,
-            OrderType.STOP_LIMIT,
-        ):
-            band = self.price_band(spec, state)
-            if band is not None and not band.contains(request.limit_price):
-                out.append(
-                    Violation(
-                        ViolationCode.PRICE_BAND,
-                        f"limit price {request.limit_price} is outside the allowed band "
-                        f"[{band.lower}, {band.upper}]",
-                        "limit_price",
                     )
                 )
         return out

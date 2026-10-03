@@ -21,6 +21,7 @@ from bot.brokers.base import AdapterError, NotSupportedError, OrderChanges
 from bot.core.decimals import ZERO
 from bot.core.enums import OrderStatus, OrderType, ProductType, Side, TimeInForce
 from bot.core.ids import new_client_order_id
+from bot.core.instruments import InstrumentSpec
 from bot.core.market import Quote
 from bot.core.orders import Order, OrderRequest
 from bot.oms.errors import AdapterBlockedError
@@ -289,6 +290,9 @@ class ProtectionManager:
         """Place or resize one protective order.  Returns its client id, or ``None`` if the broker
         cannot hold this order type (the caller falls back to a synthetic stop)."""
         kind = "stop" if otype is OrderType.STOP else "target"
+        spec = self.m.spec_for(key)
+        if spec is not None and pos.quantity != 0:
+            price = self._on_tick_grid(spec, _closing(pos.quantity), price)
         existing = self.m.get_order(cid) if cid else None
         if existing is None or existing.status.is_terminal:
             # a crash (or the broker) may have left a live order the protection row does not
@@ -436,6 +440,16 @@ class ProtectionManager:
             adapter=adapter,
         )
         return None
+
+    def _on_tick_grid(self, spec: InstrumentSpec, closing: Side, price: Decimal) -> Decimal:
+        """The exchange's tick grid, rounded the safe way for the closing side: a sell stop rounds
+        up and a buy stop down, so the stop fires earlier, never later (``safe_direction``)."""
+        registry = self.m.registry
+        pack = registry.pack_for_exchange(spec.instrument.exchange) if registry else None
+        table = pack.tick_table(spec) if pack is not None else None
+        if table is None or price <= 0:
+            return price  # nothing known: the pre-send check refuses an off-grid price
+        return table.round_for_side(price, closing)
 
     async def _resize(
         self, adapter: str, order: Order, qty: Decimal, price: Decimal, otype: OrderType

@@ -339,6 +339,24 @@ class OrderManager:
                 return await self._submit_sliced(verified, adapter, meta, chunks)
             return await self._send(req, adapter, meta)
 
+    def _presend_problem(self, request: OrderRequest) -> str | None:
+        """Structural market rules (order type, lot, freeze, tick grid) for the order as it will be
+        sent: slices, reprices and protective orders are built here, after the Risk Engine's check.
+        Without a rule registry (unit tests of the order system alone) nothing is checked."""
+        if self.registry is None:
+            return None
+        spec = self.spec_for(request.instrument.key)
+        pack = self.registry.pack_for_exchange(request.instrument.exchange)
+        if spec is None or pack is None:
+            return f"no market rules or instrument data for {request.instrument.key}"
+        try:
+            violations = pack.validate_presend(request, spec)
+        except Exception as exc:  # a broken check refuses the order (fail closed)
+            return f"market-rule check failed ({type(exc).__name__}: {exc})"
+        if not violations:
+            return None
+        return "; ".join(v.message for v in violations)
+
     def _expected_price(self, req: OrderRequest) -> Decimal | None:
         """The price an entry expects as it goes out: the touch (ask for a buy, bid for a sell).
 
@@ -492,6 +510,22 @@ class OrderManager:
         approved_row = Order(request=request, status=S.APPROVED, created_at=now, updated_at=now)
         self.store.save_order(approved_row, meta)  # 1. persisted before anything else
         self.faults.hit("after_approved")
+        problem = self._presend_problem(request)
+        if problem is not None:  # the market rules again, just before sending (SPEC §4.2)
+            check_transition(request.client_order_id, S.APPROVED, S.REJECTED)
+            refused = approved_row.with_update(
+                status=S.REJECTED, reject_reason=f"RULES: {problem}", updated_at=self.clock.now()
+            )
+            self.store.save_order(refused)
+            self.alert(
+                AlertLevel.WARNING if meta.kind in ("stop", "target") else AlertLevel.CRITICAL,
+                "oms.presend_rejected",
+                f"{meta.kind} {request.instrument.key} not sent: {problem}",
+                client_order_id=request.client_order_id,
+            )
+            if meta.parent_id:
+                self.derive_parent(meta.parent_id)
+            return refused
         order = approved_row.with_update(status=S.SUBMITTING)
         check_transition(request.client_order_id, S.APPROVED, S.SUBMITTING)
         intent = self.wa.begin(  # 2. SUBMITTING + the write-ahead intent, atomically
