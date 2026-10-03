@@ -1,0 +1,94 @@
+# US rule pack: NYSE (XNYS), Nasdaq (XNAS), CME Globex (XCME), Cboe options (XCBO).
+# Times are exchange-local.  Holidays and half-days come from the exchange_calendars baseline
+# (NYSE/CME calendars) unless listed here.
+schema_version: 1
+pack: us
+name: United States
+effective_from: 2026-01-01
+reference_baseline: true
+source: >-
+  Session hours per exchange rule books (NYSE/Nasdaq core 09:30-16:00 ET, extended
+  04:00-20:00 ET; CME Globex equity-index futures Sun-Fri 17:00-16:00 CT with a daily break).
+  VERIFY current hours.  Tick: Reg NMS Rule 612 ($0.01 at/above $1, $0.0001 below); the
+  instrument master's tick table (e.g. half-penny pilots, penny-pilot options) always wins.
+
+exchanges:
+  XNYS: &us_equity
+    name: New York Stock Exchange
+    currency: USD
+    timezone: America/New_York
+    order_types: [MARKET, LIMIT, STOP, STOP_LIMIT, TRAILING_STOP]
+    schedules:
+      - id: equities
+        kind: daily
+        weekdays: [MON, TUE, WED, THU, FRI]
+        baseline_calendar: XNYS
+        sessions:
+          - {name: premarket, kind: extended, start: "04:00", end: "09:30", order_types: [LIMIT]}
+          - {name: regular, kind: continuous, start: "09:30", end: "16:00"}
+          - {name: afterhours, kind: extended, start: "16:00", end: "20:00", order_types: [LIMIT]}
+    tick_defaults:
+      EQUITY: [[0, "0.0001"], [1, "0.01"]]
+      ETF: [[0, "0.0001"], [1, "0.01"]]
+    settlement_days: {EQUITY: 1, ETF: 1, OPTION: 1}   # T+1 since 28 May 2024
+    default_short_sale: allowed                        # still needs spec.allows_short (locates)
+    allowed_products:
+      EQUITY: [CASH, MARGIN]
+      ETF: [CASH, MARGIN]
+    notes: >-
+      Early-close days come from the baseline calendar; extended-hours sessions are dropped on
+      those days (conservative).  Pattern-day-trader checks live in bot/compliance.
+
+  XNAS:
+    <<: *us_equity
+    name: Nasdaq
+
+  # Other US equity venues Alpaca lists (same sessions, ticks and rules as NYSE/Nasdaq).
+  ARCX:
+    <<: *us_equity
+    name: NYSE Arca
+  XASE:
+    <<: *us_equity
+    name: NYSE American (AMEX)
+  BATS:
+    <<: *us_equity
+    name: Cboe BZX
+
+  XCME:
+    name: CME Group (Globex)
+    currency: USD
+    timezone: America/Chicago
+    order_types: [MARKET, LIMIT, STOP, STOP_LIMIT]
+    schedules:
+      - id: futures
+        kind: daily
+        weekdays: [MON, TUE, WED, THU, FRI]            # trade dates; Sunday evening belongs to Monday
+        baseline_calendar: CMES
+        sessions:
+          - {name: globex, kind: continuous, start: "17:00", end: "16:00", start_day_offset: -1}
+    settlement_days: {FUTURE: 0}
+    default_short_sale: allowed
+    notes: >-
+      Tick size and multiplier are per contract and come from the instrument master only.
+      Metals/energy/agri products have different hours; give them per-product schedules (TODO).
+
+  XCBO:
+    name: Cboe Options Exchange
+    currency: USD
+    timezone: America/New_York
+    order_types: [MARKET, LIMIT, STOP, STOP_LIMIT]
+    schedules:
+      - id: options
+        kind: daily
+        weekdays: [MON, TUE, WED, THU, FRI]
+        baseline_calendar: XNYS
+        sessions:
+          # Index options trade to 16:15; 16:00 is used for all (conservative).
+          - {name: regular, kind: continuous, start: "09:30", end: "16:00"}
+    # Non-penny default; penny-pilot classes carry their own table in the instrument master.
+    tick_defaults:
+      OPTION: [[0, "0.05"], [3, "0.10"]]
+    settlement_days: {OPTION: 1}
+    default_short_sale: allowed
+    allowed_products:
+      OPTION: [CASH, MARGIN]

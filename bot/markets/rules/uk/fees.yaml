@@ -1,0 +1,9 @@
+schema_version: 1
+pack: uk
+versions:
+  - effective_from: 2020-01-01
+    source: UK Stamp Duty Reserve Tax 0.5% on purchases of UK-incorporated shares (HMRC).  VERIFY.
+    currency: GBP
+    brokerage_profiles: {default: {}}
+    charges:
+      - {id: sdrt, name: Stamp Duty Reserve Tax, basis: turnover, segments: [equity], sides: [BUY], rate_pct: 0.5}

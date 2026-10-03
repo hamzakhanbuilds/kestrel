@@ -1,0 +1,171 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "trading-bot"
+version = "1.0.0rc1"
+description = "Global multi-market, broker-agnostic trading system (commercial edition)."
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+license = { text = "Proprietary" }
+dependencies = [
+    "pydantic==2.13.5",
+    "sqlalchemy==2.1.1",
+    "alembic==1.20.0",
+    "PyYAML==6.0.3",
+    "structlog==26.1.0",
+    "keyring==25.7.0",
+    "pandas==3.0.6",
+    "pyarrow==25.0.1",
+    "exchange_calendars==4.13.2",
+    "tzdata==2026.4",
+    "httpx==0.28.1",
+    "websockets==17.1",
+    "ib-async==2.0.1",
+    "reportlab==5.0.1",
+    "ccxt==4.5.85",
+    "anthropic==1.11.0",
+    "cryptography==50.0.2",
+    "fastapi==0.142.2",
+    "uvicorn==0.54.0",
+]
+
+[project.scripts]
+bot = "bot.interfaces.cli:main"
+
+[project.optional-dependencies]
+hotkey = ["pynput==1.8.2"]
+
+[dependency-groups]
+docs = ["mkdocs-material>=9.5,<10"]
+dev = [
+    "pytest==9.1.1",
+    "pytest-cov==7.1.0",
+    "pytest-asyncio==1.4.0",
+    "hypothesis==6.168.3",
+    "ruff==0.16.9",
+    "mypy==2.3.1",
+    "pip-audit==2.10.1",
+    "types-PyYAML==6.0.12.20260906",
+    "pandas-stubs==3.0.5.260914",
+    "respx==0.23.1",
+    "bandit==1.8.6",
+    "vulture==2.14",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["bot"]
+
+# ---------------------------------------------------------------- pytest
+[tool.pytest.ini_options]
+minversion = "8.0"
+testpaths = ["tests"]
+addopts = "-ra --strict-markers --strict-config"
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+markers = ["slow: long-running release-blocker tests (CI always runs them)"]
+filterwarnings = ["error::DeprecationWarning:bot.*", "error::UserWarning:bot.*"]
+
+[tool.coverage.run]
+source = ["bot"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+
+# ---------------------------------------------------------------- ruff
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-exclude = ["bot/core/journal/migrations/versions"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "C4", "PIE", "RET", "PL", "RUF", "S", "T20", "DTZ", "TID"]
+ignore = [
+    "PLR0913",  # many-argument functions are normal for domain constructors
+    "PLR2004",  # magic values in comparisons are common in validation code
+    "RET504",
+    "S101",     # assert is used in tests and for invariants
+    "RUF012",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["F811", "S", "PLR", "DTZ", "T20", "E501", "PLC0415", "C408", "SIM300", "RUF100", "B017", "RUF059"]
+"tools/**" = ["T20"]
+"tools/strategy_docs.py" = ["E501", "T20"]
+"tools/copy_check.py" = ["E501", "T20"]  # prose strings
+"tools/gen_quickstarts.py" = ["E501", "T20"]  # prose strings
+"tools/transparency_pack.py" = ["E501", "T20"]  # prose strings
+"tools/live_validation.py" = ["E501", "T20"]  # prose strings
+"tools/security_check.py" = ["E501", "T20", "S603", "S607"]  # prose; runs the audit tools
+"tools/soak.py" = ["E501", "T20", "PLR0913", "PLR0917", "PLC0415", "S603", "S607", "S311"]  # long-run harness: prose, print progress, lazy imports
+"bot/core/journal/migrations/**" = ["PLR", "S608"]
+"bot/brokers/_template/**" = ["E501"]
+"bot/brokers/registry.py" = ["PLC0415"]  # lazy imports: load a broker SDK only when it is used
+"bot/brokers/**/adapter.py" = ["E501", "RUF002"]
+"bot/brokers/**/bridge.py" = ["E501"]
+"bot/licensing/**" = ["E501", "PLR0911"]
+"bot/updates.py" = ["E501", "PLR0913"]  # docstring prose
+"bot/telemetry.py" = ["E501"]  # docstring prose
+"bot/oms/settlement.py" = ["E501"]  # docstring prose
+"bot/oms/corporate.py" = ["E501", "RUF002"]
+"bot/backtest/universe.py" = ["E501"]
+"bot/interfaces/**" = ["E501", "PLR0911", "PLR0912", "PLR0915"]  # user-facing messages
+"tools/seller/**" = ["E501", "T201", "PLR0913", "PLR0917"]  # CLI prose and print output
+"bot/brokers/**/connection.py" = ["E501"]
+"bot/brokers/india.py" = ["E501"]
+"bot/brokers/restbase.py" = ["E501"]  # docs prose in module docstrings
+"bot/oms/**" = ["PLR0911", "PLR0912", "PLR0915", "PLR0917"]  # state-machine style dispatch
+"bot/ai/prompts.py" = ["E501"]  # prompt prose
+"bot/ai/**" = ["PLR0911", "PLR0912"]  # validation guard clauses
+"bot/webhooks/**" = ["PLR0911", "PLR0912"]  # validation guard clauses
+"bot/compliance/**" = ["E501", "PLR0911", "PLR0912", "PLR0913"]  # rule messages and export prose
+"bot/runtime/**" = ["E501", "PLR0911", "PLR0912", "PLR0915", "PLR0917", "S311"]  # composition root: wiring and messages
+"bot/learning/**" = ["E501", "PLR0911", "PLR0912", "PLR0915", "S311", "PLR0917"]  # docstring prose; seeded sampling, not cryptography
+"bot/strategies/**" = ["PLR0911"]  # guard clauses read better than nested conditions
+"bot/backtest/synthetic.py" = ["S311"]  # seeded simulation RNG, not cryptography
+"bot/backtest/montecarlo.py" = ["S311"]
+"bot/backtest/walkforward.py" = ["S311"]
+"bot/backtest/report.py" = ["E501", "PLC0415"]  # inline HTML/SVG strings; reportlab loaded lazily
+
+[tool.ruff.lint.flake8-bugbear]
+extend-immutable-calls = ["fastapi.Depends"]
+
+# DTZ rules enforce timezone-aware datetimes (bug class #5).
+[tool.ruff.lint.flake8-tidy-imports]
+ban-relative-imports = "all"
+
+# ---------------------------------------------------------------- mypy
+[tool.mypy]
+python_version = "3.12"
+plugins = ["pydantic.mypy"]
+warn_unused_configs = true
+warn_redundant_casts = true
+ignore_missing_imports = true
+explicit_package_bases = true
+mypy_path = "."
+
+# Strict typing is mandatory in the safety-critical packages.
+[[tool.mypy.overrides]]
+module = ["bot.core.*", "bot.risk.*", "bot.oms.*", "bot.markets.*"]
+disallow_any_generics = true
+disallow_subclassing_any = true
+disallow_untyped_calls = true
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
+check_untyped_defs = true
+disallow_untyped_decorators = true
+no_implicit_optional = true
+warn_unused_ignores = true
+warn_return_any = true
+no_implicit_reexport = true
+strict_equality = true
+strict_concatenate = true
+extra_checks = true
+
+[tool.pydantic-mypy]
+init_forbid_extra = true
+init_typed = true
+warn_required_dynamic_aliases = true

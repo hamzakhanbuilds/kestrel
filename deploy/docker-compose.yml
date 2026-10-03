@@ -1,0 +1,39 @@
+# One-command install: see deploy/install.sh (Linux, macOS) or deploy/install.ps1 (Windows, Docker Desktop).
+# Secrets are files under ./secrets (mode 0600), mounted read-only at /run/secrets: never environment variables, never the image.
+# State lives in ./data (the journal, signed limits, keys): back it up, and keep it private.
+name: trading-bot
+
+services:
+  bot:
+    image: ${BOT_IMAGE:-trading-bot:1.0.0rc1}
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 60s            # let the bot stop its loops cleanly; stops stay at the broker
+    environment:
+      BOT__DATA_DIR: /data
+      BOT__SECRETS__BACKENDS: '["docker"]'
+      BOT__SECRETS__DOCKER_SECRETS_DIR: /run/secrets
+      BOT_MACHINE_ID: ${BOT_MACHINE_ID:-}   # the host's id, set by the installer: the license is bound to it
+      TZ: UTC
+    ports:
+      - "127.0.0.1:8443:8443"         # the dashboard is reachable from this machine only; put HTTPS + an allowlist in front to expose it
+    volumes:
+      - ./data:/data
+      - ./config.yaml:/app/config.yaml:ro
+      - ./secrets:/run/secrets:ro         # one file per credential, named <broker>.<parameter>; mode 0600, owned by BOT_UID
+    working_dir: /app
+    user: "${BOT_UID:-10001}:${BOT_GID:-10001}"   # the installer sets these to your own user so the 0600 files are readable
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 512
+    mem_limit: 2g
+    logging:
+      driver: json-file
+      options: {max-size: "20m", max-file: "10"}
+

@@ -1,0 +1,24 @@
+schema_version: 1
+pack: sg
+name: Singapore
+effective_from: 2026-01-01
+reference_baseline: true
+source: SGX trading hours (SGT) and tick table.  VERIFY hours, including any lunch break.
+exchanges:
+  XSES:
+    name: Singapore Exchange
+    currency: SGD
+    timezone: Asia/Singapore
+    order_types: [MARKET, LIMIT, STOP, STOP_LIMIT]
+    schedules:
+      - id: equities
+        kind: daily
+        weekdays: [MON, TUE, WED, THU, FRI]
+        baseline_calendar: XSES
+        sessions:
+          - {name: pre_open, kind: pre_open, start: "08:30", end: "09:00", order_types: [LIMIT]}
+          - {name: continuous, kind: continuous, start: "09:00", end: "17:00"}
+    tick_defaults:
+      EQUITY: [[0, "0.001"], ["0.20", "0.005"], ["1", "0.01"]]
+    settlement_days: {EQUITY: 2, ETF: 2}
+    default_short_sale: allowed

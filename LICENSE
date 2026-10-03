@@ -1,0 +1,50 @@
+END USER LICENSE AGREEMENT (TEMPLATE FOR LEGAL REVIEW - NOT YET LEGAL TEXT)
+
+This template must be reviewed and completed by a lawyer in the seller's jurisdiction before the software is sold.
+Bracketed items are for the seller to complete.
+
+1. PARTIES AND DEFINITIONS. "Seller" means [company name, registration number, address]. "Customer" means the person or entity named
+   in the license. "Software" means the trading software, documentation and updates supplied by the Seller. "License Key" means the
+   signed file issued to the Customer.
+
+2. GRANT. Subject to payment and this agreement, the Seller grants the Customer a non-exclusive, non-transferable, revocable license
+   to install and use the Software on the machine(s) and for the tier, broker(s), accounts and term stated in the License Key.
+
+3. RESTRICTIONS. The Customer will not: (a) copy, sell, rent, sublicense or share the Software or License Key, except for
+   backups; (b) remove or bypass license checks, seller ceilings, risk limits or signatures; (c) reverse engineer the Software except
+   where the law forbids this restriction; (d) use the Software to provide a service to third parties or manage third-party money
+   unless the license tier and the law allow it; (e) use it for any unlawful purpose or in breach of a broker's or exchange's rules.
+
+4. SELLER CEILINGS. The License Key contains maximum risk settings. The Customer may set stricter limits but cannot exceed these
+   ceilings. The ceilings exist to limit harm and are not a promise that losses cannot occur.
+
+5. NO INVESTMENT ADVICE; NO GUARANTEES. The Software is a tool that executes the Customer's configured rules. It is not investment,
+   tax or legal advice. The Seller makes no promise of profit, return, win rate or any result. See DISCLAIMER.md, which forms part of
+   this agreement.
+
+6. CUSTOMER RESPONSIBILITY. The Customer is solely responsible for orders placed from their accounts, their configuration, their
+   broker relationship, monitoring, security of credentials and machines, regulatory registrations and tax in their jurisdiction.
+
+7. UPDATES AND SUPPORT. [Seller to define: update period, support channels, response times, supported platforms.] Updates are not
+   applied while live positions are open unless the Customer chooses to.
+
+8. EXPIRY AND SAFE STOP. When a license expires or becomes invalid, the Software freezes new entries; stops, exits and flatten
+   orders keep working so that open positions are not abandoned. The Customer should renew before expiry.
+
+9. WARRANTY DISCLAIMER. To the maximum extent permitted by law, the Software is provided "as is" without warranties of any kind,
+   including merchantability, fitness for a particular purpose, uninterrupted or error-free operation, and accuracy of data.
+   [Seller's lawyer to adjust for consumer-protection law in each sale jurisdiction.]
+
+10. LIMITATION OF LIABILITY. To the maximum extent permitted by law, the Seller is not liable for trading losses, lost profits,
+    indirect or consequential damages, or losses caused by brokers, exchanges, data providers, networks or the Customer's
+    configuration. The Seller's total liability is limited to the fees paid in the [12] months before the claim. Nothing excludes
+    liability that cannot be excluded by law.
+
+11. TERMINATION. The Seller may revoke the license for breach or non-payment; the Customer may stop using the Software at any
+    time. On termination the Customer must stop live trading with the Software and may export their own data.
+
+12. DATA. See PRIVACY.md.
+
+13. GOVERNING LAW AND DISPUTES. [Seller's jurisdiction and venue.]
+
+14. GENERAL. Entire agreement; amendments in writing; severability; no assignment by the Customer without consent.

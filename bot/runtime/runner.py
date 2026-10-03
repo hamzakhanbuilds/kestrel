@@ -1,0 +1,337 @@
+"""The strategy runner: bars in, approved orders out - and nothing in between that can skip the Risk Engine.
+
+On every completed bar the runner shows each bound strategy the bar's instrument (completed bars only, through the same
+``StrategyContext`` the backtester uses), then:
+
+* a **signal** is turned into a Risk Engine context and evaluated; only an *approved* decision's order goes to the OMS, whose own
+  gate verifies the approval token again.  A rejection is journaled by the engine and counted here; it is never retried or
+  rewritten into something that passes;
+* an **exit signal** asks the OMS to close the position, and the OMS asks this runner (as its ``ExitGateway``) for the Risk
+  Engine's reduce-only approval;
+* a strategy's **trailing stop** may only tighten the protective stop (``ProtectionManager.tighten``);
+* a **paused** strategy (a person paused it, or a breaker did) opens nothing but still manages exits and stops.
+
+The runner is also the OMS's ``ExitGateway`` and ``Repricer``.  A bug in one strategy is contained: it is reported and the others
+carry on.  Nothing here calls an adapter.
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
+from decimal import Decimal
+
+from bot.brokers.base import AdapterError
+from bot.core.decimals import RoundDirection
+from bot.core.enums import OrderType, Side
+from bot.core.instruments import InstrumentSpec
+from bot.core.market import Bar
+from bot.core.orders import Order, OrderRequest, Signal
+from bot.interfaces.service import StrategySwitchboard
+from bot.oms.errors import (
+    AdapterBlockedError,
+    ApprovalRejectedError,
+    IllegalTransitionError,
+    NotAcceptingError,
+    PolicyViolationError,
+)
+from bot.oms.manager import OrderManager
+from bot.risk.alerts import AlertLevel
+from bot.risk.system import RiskSystem
+from bot.risk.tokens import ApprovedOrder
+from bot.runtime.context import ContextBuilder, LiveStrategyContext
+from bot.runtime.state import BarStore
+from bot.strategies.base import ExitSignal, Strategy, StrategyAction
+
+__all__ = ["BarReport", "StrategyBinding", "StrategyRunner"]
+
+_OMS_REFUSALS = (
+    AdapterBlockedError,
+    ApprovalRejectedError,
+    IllegalTransitionError,
+    NotAcceptingError,
+    PolicyViolationError,
+    AdapterError,
+)
+
+
+@dataclass
+class StrategyBinding:
+    strategy: Strategy
+    instruments: tuple[str, ...]
+    adapter: str
+    version_tag: str | None = (
+        None  # the immutable version tag of the parameters in use (passed as the signal's version)
+    )
+
+    def __post_init__(self) -> None:
+        if self.version_tag:
+            self.strategy.version = (
+                self.version_tag
+            )  # signals, trades and the ramp-up all key on it
+
+
+@dataclass
+class BarReport:
+    instrument_key: str
+    signals: int = 0
+    approved: int = 0
+    rejected: Counter[str] = field(default_factory=Counter)
+    exits: int = 0
+    stops_tightened: int = 0
+    skipped_paused: int = 0
+    errors: list[str] = field(default_factory=list)
+
+
+class StrategyRunner:
+    def __init__(
+        self,
+        *,
+        oms: OrderManager,
+        system: RiskSystem,
+        builder: ContextBuilder,
+        bars: BarStore,
+        specs: Mapping[str, InstrumentSpec],
+        bindings: Sequence[StrategyBinding],
+        switchboard: StrategySwitchboard,
+        entry_blocked: Callable[[], str | None] = lambda: None,
+        entry_buffer_bps: Decimal = Decimal(10),
+    ) -> None:
+        self.oms, self.system, self.builder, self.bars = oms, system, builder, bars
+        self.specs = dict(specs)
+        self.bindings = list(bindings)
+        self.switchboard = switchboard
+        self._entry_blocked = (
+            entry_blocked  # e.g. the license: a reason string freezes NEW entries only
+        )
+        self.entry_buffer = entry_buffer_bps / Decimal(
+            10_000
+        )  # how far past the touch an entry limit may reach
+        self.ctx = LiveStrategyContext(builder, self.specs)
+        self._signals: dict[
+            str, tuple[Signal, str]
+        ] = {}  # approved entry cid -> (signal, adapter), for chasing
+        self.last_report: dict[str, BarReport] = {}
+
+    # ------------------------------------------------------------------ bars
+    async def on_bar(self, bar: Bar) -> BarReport:
+        """Feed one completed bar.  Never raises: a failing strategy or a refused order is reported in the result."""
+        report = BarReport(bar.instrument_key)
+        if not self.bars.add(bar):
+            return report  # a replayed or out-of-order bar: nothing new to decide on
+        spec = self.specs.get(bar.instrument_key)
+        if spec is None:
+            report.errors.append(f"no instrument spec for {bar.instrument_key}")
+            return report
+        for binding in self.bindings:
+            if bar.instrument_key not in binding.instruments:
+                continue
+            await self._run_binding(binding, spec, report)
+        self.last_report[bar.instrument_key] = report
+        return report
+
+    async def _run_binding(
+        self, binding: StrategyBinding, spec: InstrumentSpec, report: BarReport
+    ) -> None:
+        strategy = binding.strategy
+        try:
+            actions: Sequence[StrategyAction] = list(strategy.on_bar(self.ctx, spec.key))
+        except Exception as exc:  # a broken strategy must not stop the others
+            report.errors.append(f"{strategy.id}: {type(exc).__name__}: {exc}")
+            self.oms.alert(
+                AlertLevel.WARNING,
+                "runtime.strategy_error",
+                f"{strategy.id} raised {type(exc).__name__}: {exc}",
+            )
+            return
+        for action in actions:
+            if isinstance(action, ExitSignal):
+                await self._handle_exit(binding, action, report)
+            else:
+                await self._handle_signal(binding, spec, action, report)
+        await self._trail(binding, spec, report)
+
+    # ------------------------------------------------------------------ entries
+    def _paused(self, strategy_id: str) -> bool:
+        if self.switchboard.is_paused(strategy_id):
+            return True
+        try:
+            return (
+                strategy_id
+                in self.system.breaker_state(self.builder.clock.now().date()).paused_strategies
+            )
+        except Exception:
+            return True  # breaker state unreadable: do not open anything
+
+    async def _handle_signal(
+        self, binding: StrategyBinding, spec: InstrumentSpec, signal: Signal, report: BarReport
+    ) -> None:
+        report.signals += 1
+        if self._paused(signal.strategy_id):
+            report.skipped_paused += 1
+            return
+        blocked = self._entry_blocked()
+        if blocked:
+            report.rejected[f"entries frozen: {blocked[:80]}"] += 1
+            return
+        try:
+            signal = self._priced(signal, spec, binding.adapter)
+        except ValueError as exc:
+            report.rejected[f"entry price: {exc}"] += 1
+            return
+        try:
+            ctx = self.builder.risk_context(spec, binding.adapter, strategy_id=signal.strategy_id)
+            decision = self.system.engine.evaluate(signal, ctx)
+        except Exception as exc:  # building a context failed: reject, never guess
+            report.rejected[f"context: {type(exc).__name__}"] += 1
+            self.oms.alert(
+                AlertLevel.WARNING,
+                "runtime.context_error",
+                f"{spec.key}: {type(exc).__name__}: {exc}",
+            )
+            return
+        if not decision.approved or decision.approved_order is None:
+            report.rejected[f"{decision.rejected_by}: {decision.reason[:80]}"] += 1
+            return
+        await self._submit(decision.approved_order, binding.adapter, signal, report)
+
+    def _priced(self, signal: Signal, spec: InstrumentSpec, adapter: str) -> Signal:
+        """Entries are always limit orders (the OMS refuses market entries).
+
+        A market signal becomes a *marketable* limit: the touch moved ``entry_buffer`` through the market and
+        rounded onto the tick grid in the aggressive direction, then pulled inside the exchange's price band when the market sits at
+        a circuit limit (only ever to a *less* aggressive price: the Risk Engine still decides on what is sent).  No quote means no
+        price, and no entry.
+        """
+        if signal.entry_type is not OrderType.MARKET:
+            return signal
+        quote = self.builder.quotes.get(spec.key)
+        touch = None
+        if quote is not None:
+            touch = quote.ask if signal.side is Side.BUY else quote.bid
+            touch = touch if touch is not None else quote.reference_price
+        if touch is None or touch <= 0:
+            raise ValueError("no quote to price the entry from")
+        table = self.builder.pack(spec).tick_table(spec)
+        if signal.side is Side.BUY:
+            price = touch * (1 + self.entry_buffer)
+            price = table.round(price, RoundDirection.UP) if table is not None else price
+        else:
+            price = touch * (1 - self.entry_buffer)
+            price = table.round(price, RoundDirection.DOWN) if table is not None else price
+        price = self.builder.pack(spec).clamp_price(
+            price, signal.side, spec, self.builder.market_state(spec, adapter)
+        )
+        return Signal(
+            **{**signal.model_dump(), "entry_type": OrderType.LIMIT, "entry_price": price}
+        )
+
+    async def _submit(
+        self, approved: ApprovedOrder, adapter: str, signal: Signal | None, report: BarReport
+    ) -> None:
+        try:
+            await self.oms.submit(approved, adapter=adapter)
+        except _OMS_REFUSALS as exc:
+            report.rejected[f"oms: {type(exc).__name__}"] += 1
+            self.oms.alert(
+                AlertLevel.WARNING,
+                "runtime.order_refused",
+                f"{approved.request.instrument.key}: {exc}",
+            )
+            return
+        report.approved += 1
+        if signal is not None:
+            self._signals[approved.request.client_order_id] = (signal, adapter)
+            while len(self._signals) > 500:
+                self._signals.pop(next(iter(self._signals)))
+
+    # ------------------------------------------------------------------ exits and trailing stops
+    async def _handle_exit(
+        self, binding: StrategyBinding, action: ExitSignal, report: BarReport
+    ) -> None:
+        held = [
+            p
+            for p in self.oms.positions()
+            if p.instrument_key == action.instrument_key and p.quantity != 0
+        ]
+        for position in held:
+            fraction = Decimal(1)
+            if action.quantity is not None and abs(position.quantity) > 0:
+                fraction = min(Decimal(1), action.quantity / abs(position.quantity))
+            try:
+                order = await self.oms.exit_position(
+                    position.adapter,
+                    position.instrument_key,
+                    reason=action.reason,
+                    fraction=fraction,
+                )
+            except _OMS_REFUSALS as exc:
+                report.errors.append(f"exit {action.instrument_key}: {type(exc).__name__}")
+                continue
+            if order is not None:
+                report.exits += 1
+
+    async def _trail(
+        self, binding: StrategyBinding, spec: InstrumentSpec, report: BarReport
+    ) -> None:
+        for position in self.oms.positions(binding.adapter):
+            if position.instrument_key != spec.key or position.quantity == 0:
+                continue
+            if position.strategy_id and position.strategy_id != binding.strategy.id:
+                continue
+            try:
+                new_stop = binding.strategy.update_stop(self.ctx, spec.key)
+            except Exception as exc:
+                report.errors.append(f"{binding.strategy.id}.update_stop: {type(exc).__name__}")
+                continue
+            if new_stop is not None and await self.oms.protection.tighten(
+                binding.adapter, spec.key, new_stop
+            ):
+                report.stops_tightened += 1
+
+    # ------------------------------------------------------------------ the OMS's gateways
+    async def approve_exit(self, request: OrderRequest, adapter: str) -> ApprovedOrder | None:
+        """``ExitGateway``: the Risk Engine's approval of a reduce-only order, or ``None``."""
+        spec = self.specs.get(request.instrument.key) or self.oms.spec_for(request.instrument.key)
+        if spec is None:
+            return None
+        try:
+            ctx = self.builder.risk_context(
+                spec, adapter, product=request.product, strategy_id=request.strategy_id
+            )
+            decision = self.system.engine.evaluate_exit(request, ctx)
+        except Exception as exc:
+            self.oms.alert(
+                AlertLevel.CRITICAL,
+                "runtime.exit_context_error",
+                f"{spec.key}: {type(exc).__name__}: {exc}",
+            )
+            return None
+        return decision.approved_order if decision.approved else None
+
+    async def reprice(self, order: Order, adapter: str) -> ApprovedOrder | None:
+        """``Repricer``: a freshly approved replacement for a stale working entry (a new decision, a new order id)."""
+        remembered = self._signals.get(order.client_order_id)
+        if remembered is None:
+            return None
+        signal, entry_adapter = remembered
+        spec = self.specs.get(signal.instrument.key)
+        if spec is None or entry_adapter != adapter:
+            return None
+        try:
+            decision = self.system.engine.evaluate(
+                signal.model_copy(update={"signal_id": f"{signal.signal_id}-r"}),
+                self.builder.risk_context(
+                    spec,
+                    adapter,
+                    strategy_id=signal.strategy_id,
+                    replacing=frozenset({order.client_order_id}),
+                ),
+            )
+        except Exception:
+            return None
+        if not decision.approved or decision.approved_order is None:
+            return None
+        self._signals[decision.approved_order.request.client_order_id] = (signal, adapter)
+        return decision.approved_order

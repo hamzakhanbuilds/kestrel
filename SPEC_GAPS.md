@@ -1,0 +1,406 @@
+# SPEC gap analysis (Task 7)
+
+Started 2026-10-03. `SPEC.md` is the master specification. One row per requirement, section by section. This file is the working record
+for Task 7: rows move to ✅ only with a passing test or a reproducible check named in the Evidence column.
+
+Legend: ✅ done (evidence named) · 🟡 partial · ❌ missing · ⛔ blocked (needs something outside the repository; the reason is given).
+**Gap ids** (`G-nn`) in the Action column are the Phase B work items, listed with their order at the end.
+
+How this was done: every requirement was checked against the code (not only against `AUDIT.md`), with particular attention to whether a
+component that exists and is unit-tested is actually **used by the running bot** (`bot/runtime/app.py::build_app`). Several are not; those
+rows are 🟡 even though the library code and its tests are complete.
+
+## §0 Role, priorities and working rules
+
+| SPEC § | Requirement | Status | Evidence | Action |
+|---|---|---|---|---|
+| 0 | Priorities: no loss through a software bug, risk limits without exception, risk-adjusted return, polish | ✅ | ordering used in every task; Task 6 `BUGS.md` (33 fixed) | — |
+| 0 | Read each broker's current official docs before writing an adapter | 🟡 | `docs/brokers/*.md` list the docs read and what is UNVERIFIED; Fyers, Saxo, Schwab drafts from partly unreadable docs | G-16 re-read for the adapters touched in Task 7; ⛔ for live behaviour |
+| 0 | Reversible decisions recorded in `DECISIONS.md` | ✅ | `DECISIONS.md` (90 entries) | new decisions 91+ |
+| 0 | Every milestone ends with passing tests and a summary | ✅ | `HANDOFF.md`, `TASK6_REPORT.md` | — |
+
+## §1 Operating modes
+
+| SPEC § | Requirement | Status | Evidence | Action |
+|---|---|---|---|---|
+| 1 | Four modes LIVE, PAPER, BACKTEST, SHADOW | 🟡 | `bot/core/enums.py::Mode`; LIVE/PAPER/BACKTEST run end to end; SHADOW exists in the promotion pipeline but **the running bot never runs a candidate in SHADOW** (no shadow runner in `bot/runtime`) | G-07 |
+| 1 | LIVE is the shipped default | ✅ | `tests/test_core_rules.py` (LIVE default); `config.example.yaml` `mode: live` | — |
+| 1 | PAPER via one setting / one dashboard toggle | ✅ | `tests/interfaces/test_modes.py::test_switch_to_paper_and_back_needs_2fa_each_time` | — |
+| 1 | BACKTEST from CLI and dashboard | ✅ | `bot backtest` op; `tests/interfaces/test_ops_cli_hotkey.py` (parity), dashboard Backtest card | — |
+| 1.1 | Config ships `mode: live` | ✅ | `config.example.yaml`; `tests/test_config_secrets.py::TestConfigLayers` | — |
+| 1.1 | Wizard step 1: connect live account; verify credentials, account type, permissions, base currency | ✅ | `bot/interfaces/wizard.py` (`base_currency`, `permissions` checks); `tests/interfaces/test_wizard.py::test_live_dry_run_walks_the_whole_path_and_saves_nothing_final` | — |
+| 1.1 | Wizard step 2: Live Preflight must pass | ✅ | `tests/interfaces/test_wizard.py`, `tests/interfaces/test_preflight.py` | — |
+| 1.1 | Wizard step 3: risk disclosure, typed acknowledgment, stored with timestamp and license id | ✅ | `bot/interfaces/disclosure.py`; `tests/interfaces/test_wizard.py` | — |
+| 1.1 | Wizard step 4: risk profile, default Balanced | ✅ | `tests/interfaces/test_wizard.py`; `bot/risk/limits.py::profile_limits` | — |
+| 1.1 | Preflight: broker connection, account id match, market-data subscription per instrument | ✅ | `tests/interfaces/test_preflight.py::test_each_failing_check_blocks_live_start` | — |
+| 1.1 | Preflight: NTP drift < 500 ms | ✅ | same (clock case); `bot/core/clock.py` | — |
+| 1.1 | Preflight: book reconciles with broker positions and orders | ✅ | same (reconciliation case) | — |
+| 1.1 | Preflight: risk limits present, valid, signature matches | ✅ | same (limits cases) | — |
+| 1.1 | Preflight: static IP where required (India) | ✅ | same (static-IP case) | — |
+| 1.1 | Preflight: instrument master refreshed today | ✅ | same (instrument-master case) | — |
+| 1.1 | Preflight: kill switch reachable from dashboard and Telegram | ✅ | same (kill-switch case) | — |
+| 1.1 | Preflight: free disk, DB writable, journal writable | ✅ | same (storage cases) | — |
+| 1.1 | Preflight runs at every LIVE start; any failure blocks trading and alerts with the failing check and fix | ✅ | `tests/interfaces/test_modes.py::test_live_start_is_blocked_by_a_failing_preflight_but_paper_is_not`; `bot/runtime/app.py` (`runtime.preflight_failed` alert) | — |
+| 1.2 | Ramp-up 50 % for the first 10 live days | ✅ | `bot/risk/rampup.py`; `tests/risk/test_policy_checks.py` | — |
+| 1.2 | Ramp-up 50 % for 10 days after any strategy version change | ✅ | `RampUpTracker` per-strategy counter; `tests/risk/test_policy_checks.py` | — |
+| 1.2 | Customer may turn it off after acknowledging a warning | ✅ | `tests/interfaces/test_service.py::test_ramp_up_can_only_be_acknowledged_off_with_the_exact_text_and_2fa` | — |
+| 1.3 | Paper uses broker sandbox where available, else the internal simulator | ✅ | `bot/brokers/registry.py::create_for_mode`; `tests/brokers/test_registry.py` | — |
+| 1.3 | Paper and live never share order ids, journals or state (separate DBs) | ✅ | `tests/test_journal.py::TestModeIsolationBug28`; `tests/interfaces/test_modes.py::test_live_and_paper_use_separate_databases_and_id_namespaces` | — |
+| 1.3 | Large coloured mode banner always shown (red LIVE, blue PAPER) | ✅ | `bot/interfaces/static/index.html` `#banner`, `style.css` `.banner-live/.banner-paper`; `tests/interfaces/test_dashboard.py` | — |
+
+## §2 Objective function
+
+| SPEC § | Requirement | Status | Evidence | Action |
+|---|---|---|---|---|
+| 2 | Optimise out-of-sample MAR (Calmar), secondary Sortino, subject to max-drawdown limit, minimum trades, positive after-cost expectancy | ✅ (library) / 🟡 (running bot) | `bot/learning/optimizer.py`, `promotion.py::compare`; `tests/learning/test_optimizer.py`; the running bot never runs the weekly optimiser (no evaluator wired) | G-07 |
+| 2 | Win rate reported, never optimised alone; profit factor and expectancy reported | ✅ | `bot/learning/analytics.py`, `bot/backtest/metrics.py`; `tests/learning/test_analytics_regime.py` | — |
+| 2 | Optimisation uses costs measured from the journal | ✅ (library) | `bot/learning/loop.py::run_weekly` (`calibrate_costs(measured_costs(...))`); `tests/learning/test_loop.py` | G-07 (wire) |
+| 2 | Negative after-cost expectancy over the last N trades → allocator downweights and flags | 🟡 | auto-demotion reverts a *version* (`promotion.py`), but the allocator has no explicit expectancy downweight or flag (`bot/learning/allocation.py`) | G-05 |
+
+## §3 Architecture and stack
+
+| SPEC § | Requirement | Status | Evidence | Action |
+|---|---|---|---|---|
+| 3 | Command Gateway: auth, 2FA, rate limit, audit, injection filter | 🟡 | auth/2FA/audit (`bot/interfaces/service.py::_audit`, `auth.py`), Telegram rate limit, AI injection guard; **no request rate limit on the dashboard API or control socket** | G-19 |
+| 3 | AI layer, strategy engine, learning loop all feed the Risk Engine; learning never touches limits | ✅ | `tests/risk/test_isolation.py` | — |
+| 3 | Risk Engine → OMS → market rules → adapters | ✅ | `tests/test_order_path.py` | — |
+| 3 | Data layer, instrument master, FX, calendars, journal DB, metrics/alerts | 🟡 | all present except **metrics** (no Prometheus) | G-01 |
+| 3 | Python 3.12, asyncio, pydantic v2, Decimal everywhere | ✅ | `pyproject.toml`; `tests/test_no_float_lint.py` | — |
+| 3 | PostgreSQL (SQLite for single-user) | ✅ (schema) / ⛔ (live server) | `tests/test_postgres_schema.py`; a server is needed to run the migrations live | — |
+| 3 | FastAPI; React or HTMX dashboard | ✅ with a recorded deviation | FastAPI dashboard; the front end is dependency-free JavaScript (no React/HTMX build): DECISIONS 91 | — |
+| 3 | Docker Compose, pytest + hypothesis, structlog JSON logs | ✅ | `deploy/`, `tests/`, `bot/core/logging.py` | — |
+| 3 | Prometheus metrics | ❌ | none | G-01 |
+| 3 | Repo layout | ✅ | `tests/test_architecture.py::test_layering` | — |
+
+## §4 Global market coverage
+
+### §4.1 Broker adapters
+
+| SPEC § | Requirement | Status | Evidence | Action |
+|---|---|---|---|---|
+| 4.1 | One `BrokerAdapter` protocol with the listed methods and capabilities | ✅ | `bot/brokers/base.py`, `bot/core/enums.py::Capability` (all 15) | — |
+| 4.1 | Every adapter passes the same contract suite against its paper/sandbox | ✅ (fakes) / ⛔ (sandboxes) | `tests/contract/` all pass against each adapter's stateful fake; 62 provider cases skip without credentials | ⛔ credentials |
+| 4.1 | Interactive Brokers via `ib_async` | ✅ (fake) | `bot/brokers/ibkr/`, `tests/brokers/test_ibkr.py` | — |
+| 4.1 | Saxo OpenAPI | 🟡 | `bot/brokers/saxo/` written from partly unreadable docs (UNVERIFIED list in `docs/brokers/saxo.md`) | ⛔ sandbox to verify |
+| 4.1 | MetaTrader 5 and cTrader Open API | ✅ (fake) | `bot/brokers/mt5/` (+ `tools/mt5_bridge.py`), `bot/brokers/ctrader/` | — |
+| 4.1 | OANDA v20 | ✅ (fake) | `tests/brokers/test_oanda.py` | ⛔ practice account |
+| 4.1 | CCXT (spot and perpetuals) | ✅ (fake) | `tests/brokers/test_ccxt.py` | ⛔ testnet |
+| 4.1 | Alpaca, Schwab, Tradier, Tradovate | 🟡 | adapters present; **Alpaca crypto quotes/history and Tradovate history/quotes raise `NotSupportedError`**; Schwab from partly unreadable docs | G-16 |
+| 4.1 | Zerodha, Upstox, Angel One, Fyers, Dhan, ICICI Breeze, Kotak Neo | 🟡 | all present; **Breeze has no history** (`_bars` missing); Fyers drafted from partly unreadable docs | G-16 |
+| 4.1 | TradingView webhooks (HMAC), signals still pass the Risk Engine | ✅ | `tests/webhooks/test_tradingview.py` | — |
+| 4.1 | Adapter SDK (template, contract tests, docs) | ✅ | `bot/brokers/_template/`, `docs/adapter-sdk.md` | — |
+
+### §4.2 Market rules layer
+
+| SPEC § | Requirement | Status | Evidence | Action |
+|---|---|---|---|---|
+| 4.2 | Every order validated/normalised by its rule pack before the Risk Engine | ✅ | Risk Engine check 3 (`bot/risk/engine.py`), runner normalises prices (`bot/runtime/runner.py`) | — |
+| 4.2 | ... **and again before sending** | 🟡 | the OMS does not re-validate against the pack before an adapter call (slices, reprices and protective orders are built inside the OMS) | G-13 |
+| 4.2 | Packs load from data files refreshed daily, not constants | 🟡 | data files in `bot/markets/rules/**`; instrument master refreshed only **at start-up** in a long-running bot | G-14 |
+| 4.2 | Each pack defines sessions/auctions, holidays/half-days, tick tables, lots, bands, short rules, settlement, order types, freeze qty, currency, fees | ✅ India, US / 🟡 others | `tests/test_rules.py`, `tests/test_schedule.py`; UK, EU, JP, HK, AU, CA, SG, China, crypto, forex lack most tick, band, short-sale and fee data | G-15 |
+| 4.2 | Required packs: India (NSE, BSE, MCX) | ✅ | `TestIndiaNseEquity`, `TestIndiaIndexFnO`, `TestMCX` | — |
+| 4.2 | US (NYSE, Nasdaq, CME, CBOE) | ✅ | `TestUSEquities`, `TestCME` | — |
+| 4.2 | UK (LSE), EU (Xetra, Euronext), JP (TSE), HK (HKEX), AU (ASX), CA (TSX), SG (SGX), crypto 24/7, forex 24/5 | 🟡 | sessions and settlement present; see row above | G-15 |
+
+### §4.3 India
+
+| SPEC § | Requirement | Status | Evidence | Action |
+|---|---|---|---|---|
+| 4.3 | Segments: cash CNC/MIS, F&O index and stock, MCX, currency derivatives | ✅ | `bot/markets/rules/india/exchanges.yaml`, `tests/test_rules.py` | — |
+| 4.3 | Instrument master from each broker's daily file at start-up; nothing hardcoded | ✅ (start-up) | `bot/data/instrument_master.py`; `TestInstrumentMasterBug6` | G-14 (daily in long runs) |
+| 4.3 | Freeze quantity: auto-slice or reject | ✅ | `tests/oms/test_smart_orders.py` | — |
+| 4.3 | Circuit filters and F&O dynamic bands respected; OMS never places limits outside the band | ✅ | `bot/markets/pack.py::clamp_price`; BUG-015 tests | — |
+| 4.3 | Strategies are told when a stock is locked at a circuit | ❌ | the Risk Engine refuses (`CIRCUIT_LOCK`), but `StrategyContext` exposes no market state, so a strategy keeps signalling | G-04 |
+| 4.3 | MIS square-off before the broker's time (default 10 min earlier) | ✅ | `bot/oms/sessions.py`; `tests/oms/test_reconcile_killswitch_sessions.py` | — |
+| 4.3 | Intraday cash shorts only (MIS), no overnight cash shorts | ✅ | `ShortSaleRule.INTRADAY_ONLY`; `tests/test_rules.py::TestIndiaNseEquity` | — |
+| 4.3 | T+1, unsettled funds tracked | ✅ | `bot/oms/settlement.py`; `tests/oms/test_settlement.py` | — |
+| 4.3 | Full fee model (brokerage, STT/CTT, exchange, SEBI, stamp, GST, DP) from a versioned file | ✅ | `bot/markets/rules/india/fees.yaml`; `tests/test_rules.py::TestFees` | — |
+| 4.3 | Daily session tokens: morning re-login completed by the customer (dashboard/Telegram), no stored password | ✅ | `bot/oms/sessions.py` token expiry, Telegram `/login`; `tests/interfaces/test_telegram_notify.py` | — |
+| 4.3 | SEBI: Algo-ID on every order, static IP, OPS below threshold, 5-year audit, white-box export | ✅ | `tests/compliance/test_gate.py`, `test_exports_oms.py`; `bot/compliance/retention.py` | — |
+
+### §4.4 Multi-currency
+
+| SPEC § | Requirement | Status | Evidence | Action |
+|---|---|---|---|---|
+| 4.4 | FX service converts P&L, exposure and limits to base currency with live rates | ✅ | `bot/data/fx.py`; `TestFXBug19` | — |
+| 4.4 | Limits in base currency and % of equity | ✅ | `bot/risk/limits.py` | — |
+| 4.4 | Cross-currency exposure is a risk bucket | ✅ | per-currency exposure limit (`bot/risk/limits.py`, engine exposure check); `tests/risk/test_policy_checks.py` | — |
+
+## §5 Data layer
+
+| SPEC § | Requirement | Status | Evidence | Action |
+|---|---|---|---|---|
+| 5 | Normalised quotes/OHLCV; Parquet cache with gap detection and repair | ✅ | `bot/data/market_data.py`; `TestMarketDataCache` | — |
+| 5 | Stale-data guard (exchange and receive timestamps; default 5 s) | ✅ | `bot/data/freshness.py`; `TestFreshnessGuardBug12` | — |
+| 5 | Corporate actions applied to history | ✅ | `bot/data/corporate_actions.py`; `TestCorporateActionsBug20` | — |
+| 5 | Survivorship-bias-free universes where the source allows | ✅ | `bot/backtest/universe.py`; `tests/backtest/test_universe.py` | — |
+| 5 | Optional external sources (FMP, Polygon, QuiverQuant, Alpha Vantage, TrueData) behind one interface | 🟡 | `bot/data/sources.py`: every source raises `NotImplementedError` | G-17 |
+| 5 | Exchange calendars overridden by rule-pack data | ✅ | `TestCalendarsBug22` | — |
+| 5 | Economic/event calendar used by the event blackout | 🟡 | `bot/data/events.py` and the blackout check exist (`tests/risk/test_policy_checks.py`), but **the running bot passes an empty calendar** (`StaticEventCalendar([])` in `build_app`) | G-11 |
+
+## §6 Strategy engine
+
+| SPEC § | Requirement | Status | Evidence | Action |
+|---|---|---|---|---|
+| 6 | Plugin interface: on_bar, on_quote, on_fill, on_session_open/close, parameters(), requirements() | ✅ | `bot/strategies/base.py` | — |
+| 6 | Same code path in LIVE, PAPER, SHADOW, BACKTEST | 🟡 | LIVE/PAPER/BACKTEST share it (`tests/backtest/test_paper_parity.py`); SHADOW is not run | G-07 |
+| 6 | Signals carry a stop and a target, never raw orders; sizing by the Risk Engine | ✅ | `tests/strategies/test_logic.py`, `tests/risk/test_adversarial.py` (missing stop) | — |
+| 6 | Each strategy has documentation and walk-forward reports | ✅ docs / ⛔ real-data reports | `docs/strategies/*`; reports in `docs/strategies/reports/` use **synthetic** data; real reports need a historical data subscription | ⛔ data |
+| 6.1 | Trend following | ✅ | `bot/strategies/trend_following.py` | — |
+| 6.2 | Mean reversion | ✅ | `mean_reversion.py` | — |
+| 6.3 | Opening-range breakout | ✅ | `opening_range_breakout.py` | — |
+| 6.4 | Cross-sectional momentum rotation | ✅ | `cross_sectional_momentum.py` | — |
+| 6.5 | Volatility-targeted index core | ✅ | `vol_targeted_core.py` | — |
+| 6.6 | Pairs / statistical arbitrage | ✅ | `pairs_stat_arb.py` | — |
+| 6.7 | Options premium selling with defined risk (spreads only), off by default, Aggressive + opt-in | ❌ | `options_spreads.py` is "planned, not executable": no option-chain model and no multi-leg execution | G-03 |
+| 6.8 | AI-assisted swing: rule-based candidates, **Claude review**, Risk Engine sizing | 🟡 | `ai_swing.py` uses a deterministic rule-based advisor; the Claude trade reviewer is not wired into the running bot | G-08 |
+| 6 | Uncorrelated strategies combined; allocator and correlation limits enforce it | 🟡 | allocator ✅; the running bot provides **no correlation or sector data**, so the engine treats the whole book as one cluster (safe but it caps the book at the cluster limit) | G-12 |
+
+## §7 Self-learning loop
+
+| SPEC § | Requirement | Status | Evidence | Action |
+|---|---|---|---|---|
+| 7 | Tunes parameters and allocation only; never limits, profiles or ceilings | ✅ | `tests/risk/test_isolation.py`, `tests/learning/test_loop.py::test_the_loop_never_calls_approve_and_the_package_never_writes_limits_or_touches_keys` | — |
+| 7.1 | Per-trade: strategy+version, parameters hash, market, regime, signal vs order vs fill time, expected vs actual fill, all costs, MAE/MFE, holding time, AI verdict and thesis, exit reason, P&L in instrument and base currency | 🟡 | `TradeRecord` has every field, but `OrderManager._record_trade` leaves **parameters hash, slippage, MAE/MFE, AI verdict/thesis** empty, takes signal/order time from the *closing* order, and leaves the **entry fees** out of costs and net P&L (BUG-034, BUG-035) | G-06 |
+| 7.1 | Nightly analytics per strategy × market × regime (expectancy, win rate, payoff, PF, Sharpe, Sortino, MAR, max DD, slippage drift, cost drag) | ✅ | `bot/learning/analytics.py`; `tests/learning/test_analytics_regime.py` | (slippage depends on G-06) |
+| 7.2 | Explainable daily regime label (trend × volatility, optional HMM), stored on bars and trades | ✅ | `bot/learning/regime.py`; `tests/oms/test_core.py::test_the_regime_label_known_at_entry_is_stored_on_the_trade` | — |
+| 7.3 | Thompson-sampling allocation by regime, after-cost risk-adjusted rewards, cap, floor, weekly change, correlation penalty | ✅ | `tests/learning/test_allocation.py` | — |
+| 7.4 | Weekly walk-forward re-optimisation with min trades, plateaus, DSR, PBO, OOS ≥ 30 %, measured costs | ✅ (library) / 🟡 (running bot) | `tests/learning/test_optimizer.py`, `test_stats.py`; `build_app` passes no `evaluator_for`, so the weekly job skips every strategy | G-07 |
+| 7.5 | Monthly AI lesson distillation → candidates only | ✅ (library) / 🟡 (running bot) | `tests/learning/test_distill.py`; `build_app` passes no `distiller` | G-07 |
+| 7.6 | Promotion: candidate → walk-forward → SHADOW → customer approval → LIVE ramp → full | 🟡 | `tests/learning/test_versions_promotion.py`; the SHADOW stage never receives shadow signals in the running bot and ramp completion is not advanced (`ramp_active` not wired) | G-07 |
+| 7.6 | Advance only if it beats the incumbent on OOS MAR without worse max DD | ✅ | `promotion.py::compare`; tests above | — |
+| 7.6 | Immutable tagged versions; one-click rollback | ✅ | `bot/learning/versions.py`; `rollback` op | — |
+| 7.6 | Auto-demotion on live DD > 1.5× backtested max or negative expectancy over N trades | ✅ | `tests/learning/test_loop.py`, `test_versions_promotion.py` | — |
+
+## §8 Risk Engine
+
+### §8.1 Design rules
+
+| SPEC § | Requirement | Status | Evidence | Action |
+|---|---|---|---|---|
+| 8.1 | Deterministic, no LLM calls | ✅ | `tests/risk/test_determinism.py`, `test_isolation.py` | — |
+| 8.1 | Fail closed on exception, missing data, stale quote, unknown state | ✅ | `tests/risk/test_chaos.py`, `test_edge_paths.py` | — |
+| 8.1 | Single chokepoint: approval token verified by the OMS; no direct adapter calls (tested) | ✅ | `tests/risk/test_tokens.py`, `tests/test_order_path.py`, `tests/oms/test_core.py::test_only_the_oms_and_the_adapters_call_place_order` | — |
+| 8.1 | Signed `risk_limits.yaml` (HMAC, key in OS keychain); dashboard signs on save; refuse on mismatch | ✅ | `tests/risk/test_limits_signing.py`; `limits` op re-signs (2FA) | — |
+| 8.1 | Seller ceilings in the license, cannot be exceeded by config | ✅ | `bot/risk/ceilings.py`; `tests/runtime/test_licensing_wiring.py` | — |
+| 8.1 | Every decision logged with inputs, rule and result | ✅ | `tests/risk/test_engine_baseline.py` | — |
+
+### §8.2 Profiles
+
+| SPEC § | Requirement | Status | Evidence | Action |
+|---|---|---|---|---|
+| 8.2 | Conservative / Balanced (default) / Aggressive values as tabled | ✅ | `bot/risk/limits.py::_PROFILE_TABLE` matches the table; `tests/risk/test_components.py` | — |
+| 8.2 | Customisation only within seller ceilings | ✅ | `tests/risk/test_limits_signing.py` | — |
+| 8.2 | Reasoning documented in `docs/risk.md` | ✅ | `docs/risk.md` | — |
+
+### §8.3 Checks
+
+| SPEC § | Requirement | Status | Evidence | Action |
+|---|---|---|---|---|
+| 8.3.1 | Mode and kill-switch state allow trading | ✅ | `tests/risk/test_adversarial.py` | — |
+| 8.3.2 | Whitelisted, tradeable now (session, not halted, not circuit-locked, fresh data) | ✅ | `tests/risk/test_adversarial.py` (halted, after-hours, stale) | — |
+| 8.3.3 | Market rules (tick, lot, band, freeze, order type, short sale) | ✅ | `tests/risk/test_adversarial.py` | — |
+| 8.3.4 | Stop present, distance sane (not zero, ≤ N × ATR) | ✅ | same | — |
+| 8.3.5 | Size = equity × risk ÷ (stop × multiplier × FX), rounded down to lot; zero lots → reject | ✅ | `tests/risk/test_sizing.py` (100k property test) | — |
+| 8.3.6 | Per-instrument, per-sector, per-currency, gross, net exposure | 🟡 | engine checks exist (`tests/risk/test_policy_checks.py`); the running bot never supplies **sector** | G-12 |
+| 8.3.7 | Margin check (broker estimate) ≤ available × 80 % | ✅ | `tests/risk/test_policy_checks.py`; `ContextBuilder._margin_estimator` | — |
+| 8.3.8 | Cash/settlement check | ✅ | `tests/oms/test_settlement.py`, `tests/risk/test_policy_checks.py` | — |
+| 8.3.9 | Fat finger (price vs last/mid, notional % equity, quantity % ADV) | ✅ | `tests/risk/test_adversarial.py` | — |
+| 8.3.10 | Order rate per second and per minute (and jurisdiction OPS) | ✅ | `bot/risk/ratelimit.py`; adversarial runaway loop (1,000/s) | — |
+| 8.3.11 | Duplicate guard | ✅ | `tests/risk/test_adversarial.py` | — |
+| 8.3.12 | Event blackout | 🟡 | check tested; the running bot's calendar is empty | G-11 |
+| 8.3.13 | Correlation check | 🟡 | check tested; the running bot supplies no correlations (everything counts as one cluster) | G-12 |
+| 8.3 in-trade | Every position has a live protective stop: native where supported, else synthetic with heartbeat; watchdog flattens if the stop process dies | ✅ | `tests/oms/test_protection.py`, `test_crash_chaos.py` | — |
+| 8.3 in-trade | Trailing and time stops per strategy | ✅ | `bot/risk/stops.py`; `tests/risk/test_components.py` | — |
+| 8.3 in-trade | Gap through stop: market exit (limit-with-offset configurable) | ✅ | `bot/risk/stops.py::GapMode`; `tests/oms/test_protection.py` | — |
+| 8.3 in-trade | Margin monitor: warning blocks new entries | ✅ | engine margin level check; `tests/risk/test_policy_checks.py` | — |
+| 8.3 in-trade | Margin monitor: critical → reduce largest-risk positions first | ❌ | `bot/risk/margin.py::reduce_actions` computes the order but **nothing in the running bot acts on it** | G-09 |
+| 8.3 breakers | Daily, weekly, max-DD halts on equity incl. unrealised P&L, base currency | ✅ | `tests/risk/test_breakers.py` | — |
+| 8.3 breakers | Consecutive-loss breaker per strategy per day | ✅ | same | — |
+| 8.3 breakers | Volatility breaker halves new sizes | ✅ | `bot/risk/engine.py` (volatility multiplier); `tests/risk/test_breakers.py` | — |
+| 8.3 system | Heartbeats for feeds, brokers, OMS, Risk Engine; missing → block new orders | ✅ | `bot/risk/heartbeat.py`; `tests/risk/test_chaos.py` | — |
+| 8.3 system | Prolonged outage → alert | 🟡 | the alert is emitted only while an order is being evaluated; with no orders a dead feed is never reported | G-10 |
+| 8.3 system | Configurable auto-flatten on prolonged outage | ❌ | `HeartbeatStatus.flatten` is computed but nothing acts on it and nothing in the configuration enables it | G-10 |
+| 8.3 system | Clock drift check | ✅ | `feeds.watch_clock` (hourly); `tests/risk/test_chaos.py` | — |
+| 8.3 system | Reconciliation mismatch → halt that adapter | ✅ | `tests/oms/test_reconcile_killswitch_sessions.py` | — |
+
+### §8.4 Kill switch and §8.5 tests
+
+| SPEC § | Requirement | Status | Evidence | Action |
+|---|---|---|---|---|
+| 8.4 | Dashboard, CLI, Telegram `/kill`, local hotkey | ✅ | `tests/interfaces/test_dashboard.py`, `test_telegram_notify.py`, `test_ops_cli_hotkey.py` | — |
+| 8.4 | Freeze and Flatten (respecting market rules and slicing) | ✅ | `tests/risk/test_killswitch.py`, `tests/oms/test_reconcile_killswitch_sessions.py` | — |
+| 8.4 | < 5 s across all adapters in tests | ✅ (simulated latency) / ⛔ real | `::test_kill_switch_finishes_inside_five_seconds_across_six_adapters` | ⛔ sandboxes |
+| 8.4 | Re-arm needs dashboard login + 2FA | ✅ | `tests/risk/test_killswitch.py`, `tests/interfaces/test_service.py` | — |
+| 8.5 | Property tests: risk never exceeds the limit | ✅ | `tests/risk/test_sizing.py` (100k, `-m slow`) | — |
+| 8.5 | Adversarial suite (oversize, wrong tick, outside band, missing stop, zero stop, stale, duplicate, runaway 1,000/s, negative prices, NaN/None, currency mismatch, halted, after-hours) → 100 % rejected | ✅ | `tests/risk/test_adversarial.py` | Phase C re-check |
+| 8.5 | Chaos: kill the engine mid-order, drop the broker, corrupt the limits file → fail closed | ✅ | `tests/risk/test_chaos.py` | Phase C re-check |
+
+## §9 Execution / OMS
+
+| SPEC § | Requirement | Status | Evidence | Action |
+|---|---|---|---|---|
+| 9.1 | State machine with the listed states plus UNKNOWN; write-ahead | ✅ | `bot/oms/states.py`, `bot/core/enums.py::OrderStatus`; `tests/oms/test_core.py`, `test_crash.py` | — |
+| 9.2 | client_order_id generated and persisted before submission | ✅ | `tests/oms/test_crash.py` | — |
+| 9.2 | On timeout/loss: query order_status before any retry | ✅ | `tests/oms/test_core.py`; BUG-001/030 tests | — |
+| 9.2 | Backoff with jitter; circuit breaker per adapter | ✅ | `bot/brokers/backoff.py`, `bot/oms/circuit.py`; tests in `tests/oms/` | — |
+| 9.3 | Auto-slice above freeze qty or % of ADV; children of one parent | ✅ (freeze) / 🟡 (ADV in the running bot) | `tests/oms/test_smart_orders.py`; `build_app` passes no `adv` to the OMS, so ADV slicing is off at run time | G-12 (same bars-derived data) |
+| 9.3 | Limit-first with configurable chase | ✅ | `OmsConfig.chase_after`; `tests/oms/test_smart_orders.py` | — |
+| 9.3 | Market orders only for exits and kill switch, with venue protection | ✅ | `tests/oms/test_smart_orders.py`; Zerodha `market_protection` | — |
+| 9.3 | Bracket/OCO emulation | ✅ | `tests/oms/test_protection.py` | — |
+| 9.4 | Reconcile every 30-60 s; mismatch → halt adapter, alert, resolution screen | ✅ | `OmsConfig.reconcile_interval` 45 s; dashboard Reconciliation card and `resolve_reconciliation` op | — |
+| 9.4 | Start-up: load, pull, reconcile, adopt or cancel orphans per config, rebuild stops before new signals | ✅ | `bot/oms/recovery.py`; `tests/oms/test_crash.py`, `test_crash_chaos.py` | — |
+| 9.4 | Fills while disconnected recovered from execution history | ✅ | `OrderManager` `executions_since`; `tests/oms/test_handle_and_recovery_paths.py` | — |
+
+## §10 Backtester
+
+| SPEC § | Requirement | Status | Evidence | Action |
+|---|---|---|---|---|
+| 10 | Event-driven, same strategy + Risk Engine + rules code | ✅ | `tests/backtest/test_engine.py`, `test_paper_parity.py` | — |
+| 10 | Fill models: spread, volume slippage, partial fills, queue approximation, gap-through-stop, full cost models | ✅ | `bot/backtest/fills.py`; `tests/backtest/test_engine.py` | — |
+| 10 | No look-ahead; leaky strategy must fail | ✅ | `tests/backtest/test_metrics_lookahead.py` | — |
+| 10 | Walk-forward, Monte Carlo reshuffle and bootstrap, sensitivity heatmaps | ✅ | `walkforward.py`, `montecarlo.py`, `sensitivity.py`; `tests/backtest/test_analysis.py` | — |
+| 10 | HTML + PDF report with IS vs OOS separated and cost breakdown | ✅ | `tests/backtest/test_report.py` | — |
+
+## §11 Compliance
+
+| SPEC § | Requirement | Status | Evidence | Action |
+|---|---|---|---|---|
+| 11 | `jurisdiction` (customer) and `seller_jurisdictions` (license) | ✅ | `bot/core/config.py`; `tests/compliance/test_gate.py` | — |
+| 11 | India: Algo-ID, static IP, OPS, 5-year retention, white-box export, `docs/india-compliance.md`, SELLING_CHECKLIST items | ✅ | `tests/compliance/*`; docs present | — |
+| 11 | US: PDT checks, SSR and LULD awareness, wash-sale tagging | ✅ | `tests/compliance/test_gate.py`, `bot/markets/us.py`, `bot/compliance/tax.py` | — |
+| 11 | EU/UK product eligibility (broker rejects + blocklist) | ✅ | `tests/compliance/test_gate.py` | — |
+| 11 | China Stock Connect / restricted markets: no day trading, daily limits | ✅ | `bot/markets/rules/china/exchanges.yaml` (`day_trading: prohibited`, 10 %); `tests/test_rules.py` | — |
+| 11 | Audit trail export, tax-lot CSV, data retention settings | ✅ | `tests/compliance/test_exports_oms.py`; `bot/compliance/retention.py` | — |
+
+## §12 AI layer
+
+| SPEC § | Requirement | Status | Evidence | Action |
+|---|---|---|---|---|
+| 12 | Advisory only, never in the order path | ✅ | `tests/risk/test_isolation.py`, `tests/ai/test_safety_and_injection.py` | — |
+| 12.1 | Trade reviewer (opt-in per strategy), strict JSON, 10 s timeout, malformed twice → skip | ✅ (library) / 🟡 (running bot) | `tests/ai/test_reviewer.py`; **not called by the strategy runner**; there is no per-strategy opt-in setting | G-08 |
+| 12.2 | Reflection after each closed trade and end of day | ✅ (library) / 🟡 (running bot) | `bot/ai/reflection.py`; nothing in the running bot calls it | G-08 |
+| 12.3 | Research assistant | ✅ | `ask` op; `tests/ai/test_budget_commands_memory.py` | — |
+| 12.4 | Natural-language control → whitelisted commands, confirm for trades/settings | ✅ | `command` / `command_confirm` ops; `tests/ai/test_safety_and_injection.py` | — |
+| 12 | Model routing Haiku 4.5 / Sonnet 5.5 / Opus 5.5, customer's own key | ✅ | `bot/ai/config.py` | — |
+| 12 | Token efficiency: rule-filtered candidates only, prompt caching, Batch API for nightly/monthly, 5-10 lessons, summarised features, short JSON, daily budget with graceful degradation | ✅ | `bot/ai/client.py` (`cache_control`, batches), `budget.py`; `tests/ai/test_budget_commands_memory.py` | — |
+| 12 | Injection defence for news, webhooks, Telegram, external text (fixtures) | ✅ | `tests/ai/test_safety_and_injection.py` | — |
+
+## §13 Control surfaces
+
+| SPEC § | Requirement | Status | Evidence | Action |
+|---|---|---|---|---|
+| 13 | Dashboard (responsive): banner, equity/P&L, positions, limit gauges, breakers, allocation, journal, backtest runner, promotion approve/reject, compliance exports, kill switch | ✅ | `bot/interfaces/static/index.html` (all cards), `tests/interfaces/test_dashboard.py` | — |
+| 13 | Telegram: whitelist, `/status /pnl /positions /risk /pause /resume /freeze /kill /login /ask`, 60 s inline confirms | ✅ | `tests/interfaces/test_telegram_notify.py` | — |
+| 13 | Telegram push alerts: fills, breaker trips, reconciliation, token expiry, preflight failures | 🟡 | everything except **fills**: no fill notification exists | G-18 |
+| 13 | Daily and weekly reports | ✅ | `_report_loop`; `tests/interfaces/test_reports_pdf.py` | — |
+| 13 | CLI parity | ✅ | `tests/interfaces/test_ops_cli_hotkey.py::test_every_operation_exists_on_the_dashboard_the_cli_and_nowhere_else_unlisted` | — |
+| 13 | Webhooks HMAC, timestamped, replay-protected | ✅ | `tests/webhooks/test_tradingview.py` | — |
+| 13 | E-mail, Telegram, optional SMS | ✅ (fakes) / ⛔ live delivery | `bot/interfaces/notify.py` | ⛔ SMTP/SMS accounts |
+
+## §14 Security
+
+| SPEC § | Requirement | Status | Evidence | Action |
+|---|---|---|---|---|
+| 14 | Secrets in keychain / Docker secrets / env; never in code, logs, DB, prompts (canary) | ✅ | `tests/security/test_system_canary.py`, `tests/test_config_secrets.py` | — |
+| 14 | Dashboard password + TOTP, HTTPS, session timeout, IP allowlist | ✅ | `tests/interfaces/test_auth.py`, `tests/runtime/test_feeds_app.py::test_the_dashboard_really_serves_over_https_from_the_running_app` | — |
+| 14 | Broker sockets bound to localhost | ✅ | IBKR/MT5 bridge default `127.0.0.1`; `tests/brokers/test_ibkr.py`, `test_mt5.py` | — |
+| 14 | Crypto keys withdrawals disabled (preflight checks) | ✅ | `tests/interfaces/test_preflight.py` (crypto keys), `tests/brokers/test_ccxt.py` | — |
+| 14 | **Encrypted DB backups** | ❌ | none | G-02 |
+| 14 | pip-audit and pinning in CI; signed releases | ✅ / ⛔ (signing key) | `.github/workflows/ci.yml`, `uv.lock`, `bot/updates.py` | — |
+
+## §15 Known bug classes
+
+All 30 rows have prevention code and a named passing test (`docs/bug-matrix.md`, guarded by `tests/test_bug_matrix.py`). Rows whose
+*running-bot* wiring is incomplete are listed here; Phase C re-checks each row's test against SPEC's wording.
+
+| SPEC § | Requirement | Status | Evidence | Action |
+|---|---|---|---|---|
+| 15.1-5, 7-12, 14-19, 21-25, 27-30 | as tabled | ✅ | `docs/bug-matrix.md` | Phase C re-check |
+| 15.6 | Daily instrument-master refresh | 🟡 | start-up only in a long-running bot | G-14 |
+| 15.13 | Token buckets per adapter per endpoint, from docs | ✅ / ⛔ | several brokers' limits are UNVERIFIED until live | ⛔ |
+| 15.20 | Corporate actions: detect, adjust stops and history, alert | 🟡 | `bot/oms/corporate.py` (`tests/oms/test_corporate_actions.py`) is never called by the running bot; no source of actions is wired | G-23 |
+| 15.26 | 14-day soak | ⛔ | harness ready, 2-hour soak passed (`TASK6_REPORT.md`); the 14-day run is the seller's | ⛔ hardware/time |
+
+## §16 Commercial packaging
+
+| SPEC § | Requirement | Status | Evidence | Action |
+|---|---|---|---|---|
+| 16 | One-command Docker Compose for Linux/macOS/Windows; VPS and small-PC guides | ✅ / ⛔ (never built here) | `deploy/`, `tests/test_packaging.py`, `docs/guides/` | ⛔ Docker host |
+| 16 | First-run wizard: connect → preflight → profile → strategies → live or paper | ✅ | `tests/interfaces/test_wizard.py` | — |
+| 16 | Signed license keys, machine binding with transfer allowance, offline grace, seller ceilings | ✅ | `tests/licensing/test_licensing.py`, `test_machine.py` | — |
+| 16 | Tiers: Standard (1 broker, core strategies, dashboard, Telegram), Pro (all adapters, full library, learning, AI) | 🟡 | claims and checks exist, but they are enforced **only in the wizard**: the running bot does not refuse a second broker, an unlicensed adapter, a non-core strategy, or the AI/learning features without Pro | G-20 |
+| 16 | Enterprise / white-label: branding, multi-account, priority support | 🟡 | `Feature.WHITE_LABEL`, `branding` claim exist; nothing applies branding; multi-account (several accounts of one broker) is not supported by the configuration | G-20 |
+| 16 | Daily/weekly PDF and Telegram reports, monthly statement, tax-lot export | ✅ | `tests/interfaces/test_reports_pdf.py`, `tests/compliance/test_exports_oms.py` | — |
+| 16 | Docs site: per-broker quick-starts (every Indian broker), risk guide, strategies, troubleshooting, FAQ, video outlines | ✅ | `mkdocs.yml`, `docs/`, `tests/test_docs.py` | — |
+| 16 | Transparency pack: reproducible walk-forward with OOS labelled; dated track record from the seller's account | ✅ tooling / ⛔ data | `tools/transparency_pack.py`, `bot/compliance/track_record.py`; real data and the seller's account needed | ⛔ |
+| 16 | Legal files: EULA, DISCLAIMER (all listed points), privacy notice, opt-in telemetry | ✅ / ⛔ lawyer | `LICENSE`, `DISCLAIMER.md`, `PRIVACY.md`, `tests/test_telemetry.py` | ⛔ lawyer |
+| 16 | Signed releases with changelog; no auto-apply with LIVE positions open; rollback | ✅ | `tests/test_updates.py`, `tests/runtime/test_update_cmd.py` | — |
+| 16 | No promised returns anywhere | ✅ | `tools/copy_check.py`, `tests/test_copy_check.py` | — |
+
+## §17 Milestones and §19 deliverables
+
+| SPEC § | Requirement | Status | Evidence | Action |
+|---|---|---|---|---|
+| 17 | Milestones 1-13 | 🟡 | everything above; milestone 14 hardening repeats in Phase C | gaps above |
+| 17.14 | 14-day soak across ≥ 4 adapters in paper + small live validation on the seller's account | ⛔ | `tools/soak.py`, `tools/live_validation.py`; seller | ⛔ |
+| 19 | Source, tests, Docker, dashboard, Telegram, CLI, Adapter SDK, rule packs, strategy library with reports, docs site, DECISIONS, bug matrix, DISCLAIMER, LICENSE, SELLING_CHECKLIST, release scripts | ✅ (rule packs 🟡, strategy reports on synthetic data) | repository root; `tools/seller/releasectl.py` | G-15 |
+
+## §18 Acceptance criteria
+
+Evaluated one by one in Phase E (`RELEASE_READINESS.md`). Current state: as in `RELEASE_REPORT.md` (criteria 1, 2, 6, 12 partly ⛔).
+
+## Contradictions between SPEC.md and what Tasks 1-6 built
+
+| # | Where | SPEC says | Built | Resolution |
+|---|---|---|---|---|
+| C-1 | §3 stack | React or HTMX dashboard | plain JavaScript front end, no build step | Keep: SPEC lists stack *defaults*, and §0 allows reversible defaults recorded in DECISIONS (91). |
+| C-2 | §6.8 | AI-assisted swing = rule-based candidates + **Claude review** | rule-based advisor only | Follow SPEC: G-08 wires the Claude reviewer into the runner for strategies that opt in; `ai_swing` opts in by default when the AI layer is enabled (DECISIONS 92). |
+| C-3 | §8.3 / §8.4 | every position keeps a live protective stop; a reconciliation mismatch halts the adapter | the Risk Engine also refuses a *synthetic stop's exit* during the circuit breaker's 30 s cool-off after a dropped connection (Task 2 decision 30) | Follow SPEC priority 1: a protective exit that only reduces a position is allowed through the circuit cool-off; it is still refused during a reconciliation mismatch (the quantity is unknown). Decided in DECISIONS 93, implemented with G-24. |
+| C-4 | §1 | SHADOW mode is used by the learning loop alongside LIVE | the pipeline has a SHADOW stage, but nothing runs it | Follow SPEC: G-07. |
+| C-5 | §16 tiers | Standard is limited to 1 broker and core strategies; Pro unlocks AI and learning | enforced only when the wizard writes the configuration | Follow SPEC: G-20 enforces at start-up of the running bot (LIVE). |
+
+## Phase B work list (safety-first order)
+
+| Gap | Area | Work |
+|---|---|---|
+| G-09 | Risk/OMS | margin monitor: on CRITICAL margin, reduce largest-risk positions first through the OMS, alert |
+| G-10 | Risk/system | heartbeat monitor loop: prolonged-outage alerts independent of orders; configurable auto-flatten wired to the kill switch |
+| G-24 | OMS | protective exits pass the circuit cool-off (C-3) |
+| G-13 | OMS/rules | rule-pack validation of every order immediately before it is sent |
+| G-11 | Risk data | event calendar file (+ provider interface) loaded by the running bot |
+| G-12 | Risk data | sector map (configuration / instrument master) and bars-based correlation provider; ADV to the OMS |
+| G-23 | OMS | corporate actions from a data file applied by the running bot (stops adjusted, alert) |
+| G-14 | Rules | daily instrument-master refresh in a long-running bot |
+| G-04 | Rules/strategies | market state (circuit lock, halt) visible to strategies |
+| G-15 | Rules | international packs: tick tables, price limits, short-sale rules and fees from current official sources |
+| G-16 | Adapters | Tradovate history and quotes, Breeze history, Alpaca crypto data |
+| G-06 | OMS/learning | complete trade attribution (entry fees, entry signal/order time, slippage, MAE/MFE, AI verdict, parameters hash) |
+| G-05 | Learning | allocator downweights and flags negative after-cost expectancy |
+| G-07 | Learning/runtime | weekly optimiser evaluator, monthly distiller, SHADOW runner, ramp advance in the running bot |
+| G-08 | AI | trade reviewer per-strategy opt-in in the runner; reflection after closed trades and end of day |
+| G-03 | Strategies/OMS | executable defined-risk options spreads (option chain, legged execution long-leg first, max-loss sizing) |
+| G-18 | Interfaces | fill notifications |
+| G-19 | Interfaces | request rate limit on the dashboard API and control socket |
+| G-17 | Data | external sources implemented from current docs (FMP, Polygon, Alpha Vantage; TrueData/Quiver where the docs allow) |
+| G-20 | Licensing | tier enforcement in the running bot; white-label branding in the dashboard; multi-account |
+| G-01 | Packaging | Prometheus metrics endpoint |
+| G-02 | Security | encrypted database backups (and restore) |
+
+## Totals
+
+Counted over the requirement rows above (a row with two statuses counts as its worse code status; "✅, live check ⛔" means the code and its
+tests are complete and only a check against a real service remains).
+
+| Status | After Phase A |
+|---|---|
+| ✅ | 155 |
+| ✅, live check ⛔ | 10 |
+| 🟡 partial | 36 |
+| ❌ missing | 6 |
+| ⛔ blocked | 2 |
+| **Rows** | **209** |
+
+## Phase B log
+
+(entries are added as each gap closes)

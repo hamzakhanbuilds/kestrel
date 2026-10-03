@@ -1,0 +1,23 @@
+schema_version: 1
+pack: jp
+name: Japan
+effective_from: 2026-01-01
+reference_baseline: true
+source: TSE trading hours (morning 09:00-11:30, afternoon 12:30-15:30 JST since Nov 2024).  VERIFY.
+exchanges:
+  XTKS:
+    name: Tokyo Stock Exchange
+    currency: JPY
+    timezone: Asia/Tokyo
+    order_types: [MARKET, LIMIT, STOP, STOP_LIMIT]
+    schedules:
+      - id: equities
+        kind: daily
+        weekdays: [MON, TUE, WED, THU, FRI]
+        baseline_calendar: XTKS
+        sessions:
+          - {name: morning, kind: continuous, start: "09:00", end: "11:30"}
+          - {name: afternoon, kind: continuous, start: "12:30", end: "15:30"}
+    settlement_days: {EQUITY: 2, ETF: 2}
+    default_short_sale: allowed
+    notes: Price-dependent tick table and daily price limits come from the instrument master.

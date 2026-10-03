@@ -1,0 +1,28 @@
+# Nothing private or machine-specific ever enters the image build context.
+.git
+.venv
+venv
+__pycache__
+*.pyc
+.mypy_cache
+.ruff_cache
+.pytest_cache
+.hypothesis
+.coverage
+htmlcov
+# state and secrets
+data
+secrets
+deploy/secrets
+deploy/data
+.env
+**/.env
+config.yaml
+*.pem
+*.key
+*.db
+*.sqlite
+# seller-only material and tests do not ship in the customer image
+tools
+tests
+seller-keys

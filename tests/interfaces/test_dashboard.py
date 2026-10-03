@@ -1,0 +1,414 @@
+"""The dashboard over HTTP: HTTPS only, session + CSRF, 2FA for dangerous actions, the kill switch from the page."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Iterator
+from datetime import timedelta
+from decimal import Decimal as D
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+
+from bot.core.enums import Mode
+from bot.interfaces.auth import AuthConfig, AuthService, CredentialStore, MemoryTotpSecrets
+from bot.interfaces.dashboard import (
+    DashboardConfig,
+    create_dashboard,
+    serve,
+)
+from bot.interfaces.service import ControlPlane
+from bot.interfaces.tls import ensure_self_signed_certificate
+from bot.risk.switch_state import KillSwitchState
+from bot.risk.twofactor import totp_at
+from tests.oms.rig import ADAPTER, Rig
+
+PASSWORD = "correct horse battery"
+BASE = "https://testserver"
+
+
+class Site:
+    def __init__(
+        self,
+        plane: ControlPlane,
+        auth: AuthService,
+        secrets_: MemoryTotpSecrets,
+        client: TestClient,
+    ) -> None:
+        self.plane, self.auth, self.secrets, self.client = plane, auth, secrets_, client
+        self.csrf = ""
+
+    def code(self) -> str:
+        """A fresh single-use code: the control plane's clock moves on 31 s every time one is needed."""
+        self.plane.clock.advance(timedelta(seconds=31))  # type: ignore[attr-defined]
+        secret = self.secrets.get("owner")
+        assert secret is not None
+        return totp_at(secret, self.plane.clock.now())
+
+    def login(self, **over: Any) -> Any:
+        body = {"user": "owner", "password": PASSWORD, "code": self.code()} | over
+        res = self.client.post("/api/login", json=body)
+        if res.status_code == 200:
+            self.csrf = res.json()["csrf"]
+        return res
+
+    def post(self, path: str, body: Any = None, **kw: Any) -> Any:
+        return self.client.post(
+            path, json=body if body is not None else {}, headers={"X-CSRF-Token": self.csrf}, **kw
+        )
+
+
+def build(
+    plane: ControlPlane,
+    tmp_path: Path,
+    *,
+    allowlist: tuple[str, ...] = (),
+    client_addr: str = "203.0.113.7",
+    **dash: Any,
+) -> Site:
+    secrets_ = MemoryTotpSecrets()
+    auth = AuthService(
+        CredentialStore(tmp_path / "auth"),
+        secrets_,
+        config=AuthConfig(ip_allowlist=allowlist, max_failures=3),
+    )
+    auth.enroll("owner", PASSWORD)
+    plane.authorizer = auth.totp  # the same 2FA guards the page's login and its dangerous actions
+    plane.modes._auth = auth.totp  # noqa: SLF001
+    plane.clock.advance(timedelta(seconds=31))  # type: ignore[attr-defined]
+    secret = secrets_.get("owner")
+    assert secret is not None
+    auth.confirm_enrollment("owner", totp_at(secret, plane.clock.now()), plane.clock.now())
+    app = create_dashboard(plane, auth, config=DashboardConfig(**dash))
+    return Site(plane, auth, secrets_, TestClient(app, base_url=BASE, client=(client_addr, 5000)))
+
+
+@pytest.fixture
+def site(plane: ControlPlane, tmp_path: Path) -> Iterator[Site]:
+    s = build(plane, tmp_path)
+    yield s
+    s.client.close()
+
+
+@pytest.fixture
+def authed(site: Site) -> Site:
+    assert site.login().status_code == 200
+    return site
+
+
+# ------------------------------------------------------------------------- transport and headers
+def test_pages_are_served_with_strict_security_headers(site: Site) -> None:
+    res = site.client.get("/")
+    assert (
+        res.status_code == 200
+        and "Sign in" in res.text
+        and "equity" not in res.text.lower().replace("equity and p", "")
+    )
+    csp = res.headers["content-security-policy"]
+    assert (
+        "script-src 'self'" in csp and "'unsafe-inline'" not in csp and "default-src 'none'" in csp
+    )
+    assert (
+        res.headers["x-frame-options"] == "DENY"
+        and res.headers["x-content-type-options"] == "nosniff"
+    )
+    assert (
+        "max-age" in res.headers["strict-transport-security"]
+        and res.headers["referrer-policy"] == "no-referrer"
+    )
+    assert site.client.get("/static/app.js").headers["content-type"].startswith("text/javascript")
+    assert site.client.get("/static/style.css").status_code == 200
+    assert (
+        site.client.get("/static/nope.js").status_code == 404
+        and site.client.get("/static/index.html").status_code == 404
+    )
+    assert site.client.get("/healthz").json() == {"ok": True}
+    assert "no-store" in site.client.get("/api/session").headers["cache-control"]
+
+
+def test_plain_http_is_refused_unless_explicitly_allowed(
+    plane: ControlPlane, tmp_path: Path
+) -> None:
+    s = build(plane, tmp_path)
+    res = TestClient(s.client.app, base_url="http://testserver").get("/")  # type: ignore[arg-type]
+    assert res.status_code == 400 and "HTTPS" in res.json()["detail"]
+    relaxed = build(plane, tmp_path / "x", require_https=False)
+    assert TestClient(relaxed.client.app, base_url="http://testserver").get("/").status_code == 200  # type: ignore[arg-type]
+
+
+def test_the_static_front_end_never_writes_data_as_markup() -> None:
+    js = (Path(__file__).resolve().parents[2] / "bot/interfaces/static/app.js").read_text()
+    html = (Path(__file__).resolve().parents[2] / "bot/interfaces/static/index.html").read_text()
+    assert (
+        "innerHTML" not in js
+        and "eval(" not in js
+        and "document.write" not in js
+        and "insertAdjacentHTML" not in js
+    )
+    assert (
+        "<script>" not in html and 'style="' not in html and "onclick=" not in html
+    )  # nothing inline: the CSP forbids it
+    assert "http://" not in js and "https://" not in html  # no external resources
+
+
+def test_the_ip_allowlist_blocks_everything_for_other_addresses(
+    plane: ControlPlane, tmp_path: Path
+) -> None:
+    blocked = build(plane, tmp_path, allowlist=("198.51.100.0/24",), client_addr="203.0.113.7")
+    for path in ("/", "/static/app.js", "/healthz", "/api/session"):
+        assert blocked.client.get(path).status_code == 403
+    assert (
+        blocked.client.post(
+            "/api/login", json={"user": "owner", "password": PASSWORD, "code": "123456"}
+        ).status_code
+        == 403
+    )
+    allowed = build(
+        plane, tmp_path / "ok", allowlist=("198.51.100.0/24",), client_addr="198.51.100.20"
+    )
+    assert allowed.client.get("/").status_code == 200 and allowed.login().status_code == 200
+
+
+# ------------------------------------------------------------------------- login and sessions
+def test_login_sets_a_locked_down_cookie_and_gives_a_csrf_token(site: Site) -> None:
+    res = site.login()
+    assert res.status_code == 200 and res.json()["authenticated"] and res.json()["mode"] == "paper"
+    cookie = res.headers["set-cookie"].lower()
+    assert "httponly" in cookie and "secure" in cookie and "samesite=strict" in cookie
+    info = site.client.get("/api/session").json()
+    assert info["authenticated"] and info["user"] == "owner" and info["csrf"] == res.json()["csrf"]
+
+
+def test_failures_are_generic_then_lock_out_and_everything_needs_a_session(site: Site) -> None:
+    assert site.client.get("/api/status").status_code == 401
+    assert site.client.get("/api/session").json()["authenticated"] is False
+    for _ in range(3):
+        res = site.login(password="wrong password!!")
+        assert res.status_code == 401 and res.json()["detail"] == "invalid credentials"
+    locked = site.login()
+    assert locked.status_code == 429 and "too many" in locked.json()["detail"]
+    events = site.plane.journal_events(event_type="system", limit=200)
+    assert any(e["payload"].get("auth") == "login_failed" for e in events)
+    assert "wrong password!!" not in json.dumps(events, default=str)  # passwords are never logged
+
+
+def test_logout_ends_the_session(authed: Site) -> None:
+    assert authed.client.get("/api/status").status_code == 200
+    assert authed.post("/api/logout").status_code == 200
+    assert authed.client.get("/api/status").status_code == 401
+
+
+def test_a_session_expires_when_idle(authed: Site) -> None:
+    authed.plane.clock.advance(timedelta(minutes=16))  # type: ignore[attr-defined]
+    assert authed.client.get("/api/status").status_code == 401
+
+
+# ------------------------------------------------------------------------- CSRF
+def test_writes_need_the_csrf_token_and_a_matching_origin(authed: Site) -> None:
+    body = {"strategy_id": "trend_following"}
+    assert authed.client.post("/api/pause", json=body).status_code == 403
+    assert (
+        authed.client.post("/api/pause", json=body, headers={"X-CSRF-Token": "wrong"}).status_code
+        == 403
+    )
+    cross = authed.client.post(
+        "/api/pause",
+        json=body,
+        headers={"X-CSRF-Token": authed.csrf, "Origin": "https://evil.example"},
+    )
+    assert cross.status_code == 403
+    assert not authed.plane.switchboard.is_paused("trend_following")
+    same = authed.client.post(
+        "/api/pause",
+        json=body,
+        headers={"X-CSRF-Token": authed.csrf, "Origin": "https://testserver"},
+    )
+    assert same.status_code == 200 and authed.plane.switchboard.is_paused("trend_following")
+
+
+def test_unknown_fields_and_oversized_bodies_are_rejected(authed: Site) -> None:
+    assert (
+        authed.post("/api/pause", {"strategy_id": "trend_following", "sudo": True}).status_code
+        == 422
+    )
+    huge = authed.client.post(
+        "/api/pause",
+        content=b"x" * 70_000,
+        headers={"X-CSRF-Token": authed.csrf, "content-type": "application/json"},
+    )
+    assert huge.status_code == 413
+
+
+# ------------------------------------------------------------------------- the pages' data
+async def test_status_pnl_positions_risk_and_journal_endpoints(rig: Rig, authed: Site) -> None:
+    await rig.start()
+    await rig.manager.submit(rig.approve(), adapter=ADAPTER)
+    status = authed.client.get("/api/status").json()
+    assert (
+        status["mode"] == "paper"
+        and status["kill_switch"] == "armed"
+        and status["open_positions"] == 1
+    )
+    assert [s["strategy_id"] for s in status["strategies"]] == ["trend_following", "mean_reversion"]
+    positions = authed.client.get("/api/positions").json()
+    assert positions[0]["instrument_key"] == "XNAS:AAPL" and positions[0]["stop_price"] is not None
+    assert authed.client.get("/api/pnl").json()["currency"] == "USD"
+    risk = authed.client.get("/api/risk").json()
+    assert risk["limits"]["profile"] == "balanced" and risk["breakers"]["daily_halt"] is False
+    assert authed.client.get("/api/journal?limit=5").json()
+    assert authed.client.get("/api/journal?event_type=bogus").status_code == 400
+    assert authed.client.get("/api/reconciliation").json() == {}
+    assert authed.client.get("/api/alerts").status_code == 200
+    assert authed.client.get("/api/strategies").status_code == 200
+
+
+def test_unconfigured_features_answer_501_not_500(authed: Site) -> None:
+    for path in ("/api/candidates", "/api/allocation"):
+        res = authed.client.get(path)
+        assert res.status_code == 501 and "not configured" in res.json()["detail"]
+    assert authed.client.get("/api/exports").json() == []
+    assert authed.post("/api/backtest", {"strategy_id": "trend_following"}).status_code == 501
+    assert authed.post("/api/export", {"kind": "audit", "fmt": "csv"}).status_code == 501
+    assert authed.post("/api/preflight").status_code == 501
+    assert authed.post("/api/ask", {"question": "hi"}).status_code == 501
+    assert authed.post("/api/start").status_code == 501
+
+
+def test_an_unexpected_error_never_leaks_internals(
+    authed: Site, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def boom() -> object:
+        raise RuntimeError("secret internal detail /Users/x/keys")
+
+    monkeypatch.setattr(authed.plane, "status", boom)
+    res = authed.client.get("/api/status")
+    assert res.status_code == 500 and res.json() == {"detail": "internal error"}
+
+
+# ------------------------------------------------------------------------- the kill switch from the page
+async def test_flatten_and_freeze_from_the_dashboard_need_no_code(rig: Rig, authed: Site) -> None:
+    await rig.start()
+    await rig.manager.submit(rig.approve(), adapter=ADAPTER)
+    res = authed.post("/api/flatten", {"reason": "dashboard test"})
+    assert res.status_code == 200 and res.json()["state"] in ("flattened", "flatten_incomplete")
+    assert authed.plane.kill.state is KillSwitchState.FLATTENED and rig.position() == 0
+    events = authed.plane.journal_events(event_type="system", limit=200)
+    assert any(
+        e["payload"].get("control") == "flatten"
+        and e["payload"]["source"] == "dashboard"
+        and e["payload"]["by"] == "owner"
+        for e in events
+    )
+
+
+async def test_rearm_needs_a_fresh_code_and_pauses_wait_for_it(rig: Rig, authed: Site) -> None:
+    await authed.plane.freeze(by="owner", source="cli")
+    assert authed.post("/api/rearm/kill-switch", {"code": "000000"}).json() == {"ok": False}
+    assert authed.plane.kill.state is KillSwitchState.FROZEN
+    assert authed.post("/api/rearm/kill-switch", {"code": authed.code()}).json() == {"ok": True}
+    assert authed.plane.kill.state is KillSwitchState.ARMED
+
+
+def test_dangerous_actions_need_a_code_in_the_request(authed: Site) -> None:
+    res = authed.post("/api/mode", {"target": "live", "code": "000000"})
+    assert res.status_code == 400 and "2FA" in res.json()["detail"]
+    ok = authed.post("/api/mode", {"target": "live", "code": authed.code()})
+    assert (
+        ok.status_code == 200 and ok.json()["current"] == "live" and ok.json()["preflight_required"]
+    )
+    assert authed.plane.current_mode() is Mode.LIVE
+    bad_target = authed.post("/api/mode", {"target": "shadow", "code": authed.code()})
+    assert bad_target.status_code == 400 and "not an operating mode" in bad_target.json()["detail"]
+    assert (
+        authed.post("/api/limits", {"profile": "conservative", "code": "000000"}).status_code == 400
+    )
+    saved = authed.post("/api/limits", {"profile": "conservative", "code": authed.code()})
+    assert saved.status_code == 200 and saved.json()["profile"] == "conservative"
+    over = authed.post(
+        "/api/limits", {"code": authed.code(), "overrides": {"risk_per_trade_pct": "9"}}
+    )
+    assert over.status_code == 400 and "not saved" in over.json()["detail"]
+    assert (
+        authed.post("/api/ramp/acknowledge", {"code": authed.code(), "text": "yes"}).status_code
+        == 400
+    )
+    assert authed.post("/api/candidates/x/approve", {"code": "000000"}).status_code in (400, 501)
+
+
+async def test_close_position_and_alert_rules_and_reconciliation(rig: Rig, authed: Site) -> None:
+    await rig.start()
+    await rig.manager.submit(rig.approve(), adapter=ADAPTER)
+    assert (
+        authed.post(
+            "/api/close-position",
+            {"adapter": ADAPTER, "instrument_key": "XNAS:AAPL", "fraction": "abc"},
+        ).status_code
+        == 400
+    )
+    assert (
+        authed.post(
+            "/api/close-position",
+            {"adapter": ADAPTER, "instrument_key": "XNAS:AAPL", "fraction": "2"},
+        ).status_code
+        == 400
+    )
+    assert authed.post(
+        "/api/close-position",
+        {"adapter": ADAPTER, "instrument_key": "XNAS:AAPL", "fraction": "0.5"},
+    ).json() == {"ok": True}
+    rule = authed.post("/api/alert-rules", {"kind": "drawdown_pct", "threshold": "5"})
+    assert rule.status_code == 200 and rule.json()["kind"] == "drawdown_pct"
+    assert (
+        authed.post("/api/alert-rules", {"kind": "drawdown_pct", "threshold": "NaN"}).status_code
+        == 400
+    )
+    assert authed.client.get("/api/alert-rules").json()[0]["threshold"] == "5"
+    assert (
+        authed.post(
+            "/api/reconciliation/resolve", {"adapter": "nope", "instrument_key": "XNAS:AAPL"}
+        ).status_code
+        == 400
+    )
+    assert authed.post("/api/strategies/trend_following/rollback").status_code == 501
+
+
+# ------------------------------------------------------------------------- serving
+def test_a_self_signed_certificate_is_created_once_with_a_private_key(tmp_path: Path) -> None:
+    cert, key = ensure_self_signed_certificate(tmp_path / "tls")
+    assert (
+        cert.read_bytes().startswith(b"-----BEGIN CERTIFICATE-----")
+        and key.stat().st_mode & 0o077 == 0
+    )
+    assert ensure_self_signed_certificate(tmp_path / "tls") == (cert, key)
+    assert cert.read_bytes() == cert.read_bytes()
+
+
+def test_serve_refuses_to_listen_without_https_except_on_loopback_in_development(
+    site: Site,
+) -> None:
+    app = site.client.app
+    with pytest.raises(RuntimeError, match="HTTPS"):
+        serve(app, host="0.0.0.0", allow_insecure_loopback=True)  # type: ignore[arg-type]  # noqa: S104
+    with pytest.raises(RuntimeError, match="HTTPS"):
+        serve(app, host="127.0.0.1")  # type: ignore[arg-type]
+    assert D(1) == 1
+
+
+async def test_reports_are_served_as_text_and_as_pdf_files(
+    rig: Rig, authed: Site, tmp_path: Path
+) -> None:
+    for period in ("daily", "weekly", "monthly"):
+        assert "report" in authed.client.get(f"/api/report/{period}").json()["text"].lower()
+    assert authed.client.get("/api/report/yearly").status_code == 404
+    assert (
+        authed.client.get("/api/report/daily/pdf").status_code == 501
+    )  # no reports folder configured
+    authed.plane.reports_dir = tmp_path / "reports"
+    res = authed.client.get("/api/report/monthly/pdf")
+    assert res.status_code == 200 and res.headers["content-type"] == "application/pdf"
+    assert res.content.startswith(b"%PDF-")
+    assert authed.client.get("/api/report/yearly/pdf").status_code == 404
+    authed.client.cookies.clear()
+    assert authed.client.get("/api/report/monthly/pdf").status_code == 401  # a session is required

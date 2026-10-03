@@ -1,0 +1,19 @@
+schema_version: 1
+pack: forex
+name: Forex (24/5)
+effective_from: 2026-01-01
+reference_baseline: true
+source: "Interbank FX market week - opens Sunday 17:00 New York, closes Friday 17:00 New York."
+exchanges:
+  FOREX:
+    name: Forex (aggregate pseudo-venue)
+    currency: USD
+    timezone: America/New_York
+    order_types: [MARKET, LIMIT, STOP, STOP_LIMIT]
+    schedules:
+      - id: weekly
+        kind: weekly
+        weekly_open: {day: SUN, time: "17:00"}
+        weekly_close: {day: FRI, time: "17:00"}
+    settlement_days: {FX: 2}
+    default_short_sale: allowed

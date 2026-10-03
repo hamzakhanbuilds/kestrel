@@ -1,0 +1,54 @@
+schema_version: 1
+pack: china
+name: China (Stock Connect)
+effective_from: 2026-01-01
+reference_baseline: true
+source: >-
+  Shanghai and Shenzhen Stock Connect trading hours, daily price limits (10 % main board, 20 % STAR/ChiNext, 5 % ST) and
+  the T+1 rule (no day trading).  VERIFY every figure with your broker and HKEX's Stock Connect pages before use.
+  This pack exists so the bot knows these markets are *restricted*: compliance refuses entries unless the customer enabled them.
+exchanges:
+  XSHG:
+    name: Shanghai Stock Exchange (Stock Connect northbound)
+    currency: CNY
+    timezone: Asia/Shanghai
+    order_types: [LIMIT]
+    day_trading: prohibited
+    daily_price_limit_pct: 10
+    schedules:
+      - id: equities
+        kind: daily
+        weekdays: [MON, TUE, WED, THU, FRI]
+        baseline_calendar: XSHG
+        sessions:
+          - {name: opening_auction, kind: opening_auction, start: "09:15", end: "09:25", order_types: [LIMIT]}
+          - {name: morning, kind: continuous, start: "09:30", end: "11:30"}
+          - {name: afternoon, kind: continuous, start: "13:00", end: "14:57"}
+          - {name: closing_auction, kind: closing_auction, start: "14:57", end: "15:00", order_types: [LIMIT]}
+    tick_defaults:
+      EQUITY:
+        - [0, "0.01"]
+    settlement_days: {EQUITY: 1, ETF: 1}
+    default_short_sale: not_allowed
+  XSHE:
+    name: Shenzhen Stock Exchange (Stock Connect northbound)
+    currency: CNY
+    timezone: Asia/Shanghai
+    order_types: [LIMIT]
+    day_trading: prohibited
+    daily_price_limit_pct: 10
+    schedules:
+      - id: equities
+        kind: daily
+        weekdays: [MON, TUE, WED, THU, FRI]
+        baseline_calendar: XSHG
+        sessions:
+          - {name: opening_auction, kind: opening_auction, start: "09:15", end: "09:25", order_types: [LIMIT]}
+          - {name: morning, kind: continuous, start: "09:30", end: "11:30"}
+          - {name: afternoon, kind: continuous, start: "13:00", end: "14:57"}
+          - {name: closing_auction, kind: closing_auction, start: "14:57", end: "15:00", order_types: [LIMIT]}
+    tick_defaults:
+      EQUITY:
+        - [0, "0.01"]
+    settlement_days: {EQUITY: 1, ETF: 1}
+    default_short_sale: not_allowed

@@ -1,0 +1,37 @@
+schema_version: 1
+pack: hk
+name: Hong Kong
+effective_from: 2026-01-01
+reference_baseline: true
+source: HKEX trading hours and Part A spread table.  VERIFY; board lots are per stock (instrument master).
+exchanges:
+  XHKG:
+    name: Hong Kong Exchanges and Clearing
+    currency: HKD
+    timezone: Asia/Hong_Kong
+    order_types: [MARKET, LIMIT, STOP, STOP_LIMIT]
+    schedules:
+      - id: equities
+        kind: daily
+        weekdays: [MON, TUE, WED, THU, FRI]
+        baseline_calendar: XHKG
+        sessions:
+          - {name: pre_open, kind: pre_open, start: "09:00", end: "09:30", order_types: [LIMIT]}
+          - {name: morning, kind: continuous, start: "09:30", end: "12:00"}
+          - {name: afternoon, kind: continuous, start: "13:00", end: "16:00"}
+          - {name: closing_auction, kind: closing_auction, start: "16:00", end: "16:10", order_types: [LIMIT]}
+    tick_defaults:
+      EQUITY:
+        - [0, "0.001"]
+        - ["0.25", "0.005"]
+        - ["0.50", "0.01"]
+        - ["10", "0.02"]
+        - ["20", "0.05"]
+        - ["100", "0.1"]
+        - ["200", "0.2"]
+        - ["500", "0.5"]
+        - ["1000", "1"]
+        - ["2000", "2"]
+        - ["5000", "5"]
+    settlement_days: {EQUITY: 2, ETF: 2}
+    default_short_sale: allowed

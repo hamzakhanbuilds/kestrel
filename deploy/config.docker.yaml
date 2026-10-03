@@ -1,0 +1,14 @@
+# Starting configuration for the Docker install (install.sh copies it to config.yaml; `bot setup` then fills in your broker and strategies).
+# Secrets never go in this file: they are files in ./secrets.
+mode: live
+base_currency: USD
+jurisdiction: null
+dashboard:
+  enabled: true
+  host: 0.0.0.0        # inside the container; docker-compose.yml publishes it on 127.0.0.1 only
+  port: 8443
+telegram:
+  enabled: false
+  allowed_user_ids: []
+brokers: []
+strategies: []

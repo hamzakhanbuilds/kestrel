@@ -1,0 +1,612 @@
+"""The web dashboard (TASK 4 Part D): FastAPI, one responsive page, password + TOTP login.
+
+Everything the page does goes through :class:`bot.interfaces.service.ControlPlane`, the same operations the CLI and Telegram use.
+Security, in the order a request meets it:
+
+1. **HTTPS only.**  A plain-HTTP request is refused (``require_https``); behind a TLS-terminating proxy the scheme is believed only
+   from a configured trusted proxy.  Cookies are ``Secure``, ``HttpOnly`` and ``SameSite=Strict``.
+2. **IP allowlist** (optional): other addresses get 403 before anything else, including the login page's data endpoints.
+3. **Session:** every ``/api`` route except login needs a valid session (idle timeout, absolute lifetime, bound to the address).
+4. **CSRF:** every state-changing request needs the session's token in ``X-CSRF-Token`` and, when the browser sends an ``Origin``,
+   it must match the host.
+5. **Re-authentication for dangerous actions:** re-arming, switching mode, saving limits, approving a strategy version and turning
+   the ramp-up off need a fresh single-use 2FA code in the request itself.  The kill switch (freeze, flatten) does not: it only
+   ever makes the account safer.
+
+Responses carry a strict Content-Security-Policy (no inline script or style, no external resources), ``no-store`` caching for the
+API and the usual hardening headers.  Error messages never include stack traces.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import ipaddress
+import secrets
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from datetime import datetime
+from decimal import Decimal, InvalidOperation
+from pathlib import Path
+from typing import Any
+
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi.responses import FileResponse, JSONResponse
+from pydantic import BaseModel, ConfigDict, Field
+
+from bot.core.enums import Mode
+from bot.core.journal import EventType, NewEvent
+from bot.core.money import Money
+from bot.interfaces.auth import AuthService, LoginFailedError, Session, resolve_client_ip
+from bot.interfaces.pdf_reports import write_report_pdf
+from bot.interfaces.reports import PERIODS, build_report
+from bot.interfaces.service import ControlError, ControlPlane, FeatureUnavailableError, jsonable
+
+__all__ = ["DashboardConfig", "create_dashboard", "serve"]
+
+STATIC = Path(__file__).parent / "static"
+CONTENT_TYPES = {
+    "index.html": "text/html; charset=utf-8",
+    "app.js": "text/javascript; charset=utf-8",
+    "style.css": "text/css; charset=utf-8",
+}
+CSP = (
+    "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; "
+    "base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+)
+
+
+@dataclass(frozen=True)
+class DashboardConfig:
+    require_https: bool = True
+    cookie_name: str = "bot_session"
+    max_body_bytes: int = 64 * 1024
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class LoginBody(_Strict):
+    user: str = Field(max_length=64)
+    password: str = Field(max_length=256)
+    code: str = Field(max_length=8)
+
+
+class StrategyBody(_Strict):
+    strategy_id: str = Field(max_length=64)
+
+
+class ReasonBody(_Strict):
+    reason: str = Field(default="from the dashboard", max_length=200)
+
+
+class CodeBody(_Strict):
+    code: str = Field(max_length=8)
+
+
+class DrawdownBody(CodeBody):
+    equity: str = Field(max_length=32)
+    currency: str = Field(max_length=8)
+
+
+class ModeBody(CodeBody):
+    target: Mode
+    flatten: bool = False
+    confirm_open_positions: bool = False
+
+
+class CloseBody(_Strict):
+    adapter: str = Field(max_length=64)
+    instrument_key: str = Field(max_length=80)
+    fraction: str = Field(default="1", max_length=12)
+
+
+class RejectBody(_Strict):
+    reason: str = Field(min_length=1, max_length=200)
+
+
+class ResolveBody(_Strict):
+    adapter: str = Field(max_length=64)
+    instrument_key: str = Field(max_length=80)
+
+
+class ExportBody(_Strict):
+    kind: str = Field(max_length=40)
+    fmt: str = Field(default="csv", pattern="^(csv|json)$")
+
+
+class LimitsBody(CodeBody):
+    profile: str | None = Field(default=None, max_length=16)
+    overrides: dict[str, Any] = Field(default_factory=dict, max_length=40)
+
+
+class RampBody(CodeBody):
+    text: str = Field(max_length=500)
+
+
+class AlertBody(_Strict):
+    kind: str = Field(max_length=24)
+    threshold: str = Field(max_length=24)
+    instrument_key: str | None = Field(default=None, max_length=80)
+
+
+class TextBody(_Strict):
+    text: str = Field(min_length=1, max_length=500)
+
+
+class QuestionBody(_Strict):
+    question: str = Field(min_length=1, max_length=500)
+
+
+class TokenBody(_Strict):
+    token: str = Field(min_length=1, max_length=64)
+
+
+class BacktestBody(StrategyBody):
+    pass
+
+
+def _decimal(text: str, what: str) -> Decimal:
+    try:
+        value = Decimal(text)
+    except InvalidOperation:
+        raise HTTPException(400, f"{what} is not a number") from None
+    if not value.is_finite():
+        raise HTTPException(400, f"{what} is not a finite number")
+    return value
+
+
+def create_dashboard(
+    plane: ControlPlane,
+    auth: AuthService,
+    *,
+    config: DashboardConfig | None = None,
+    now: Callable[[], datetime] | None = None,
+) -> FastAPI:
+    cfg = config or DashboardConfig()
+    clock: Callable[[], datetime] = now or plane.clock.now
+    app = FastAPI(title="Trading Bot", docs_url=None, redoc_url=None, openapi_url=None)
+    pages = {name: (STATIC / name).read_bytes() for name in CONTENT_TYPES}
+
+    def client_ip(request: Request) -> str:
+        peer = request.client.host if request.client else "unknown"
+        return resolve_client_ip(
+            peer, request.headers.get("x-forwarded-for"), auth.config.trusted_proxies
+        )
+
+    def scheme(request: Request) -> str:
+        peer = request.client.host if request.client else ""
+        if auth.config.trusted_proxies and request.headers.get("x-forwarded-proto"):
+            try:
+                peer_ip = ipaddress.ip_address(peer)
+                if any(
+                    peer_ip in ipaddress.ip_network(p, strict=False)
+                    for p in auth.config.trusted_proxies
+                ):
+                    return request.headers["x-forwarded-proto"].split(",")[-1].strip()
+            except ValueError:
+                pass
+        return request.url.scheme
+
+    def record(event: str, **details: object) -> None:
+        with contextlib.suppress(
+            Exception
+        ):  # auditing a login must not itself take the dashboard down
+            plane.journal.append(
+                NewEvent(event_type=EventType.SYSTEM, payload={"auth": event, **details})
+            )
+
+    @app.middleware("http")
+    async def guard(
+        request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        ip = client_ip(request)
+        if auth.config.ip_allowlist and not auth._address_allowed(ip):
+            response: Response = JSONResponse({"detail": "forbidden"}, status_code=403)
+        elif cfg.require_https and scheme(request) != "https":
+            response = JSONResponse({"detail": "HTTPS is required"}, status_code=400)
+        elif int(request.headers.get("content-length", "0") or 0) > cfg.max_body_bytes:
+            response = JSONResponse({"detail": "request too large"}, status_code=413)
+        else:
+            try:
+                response = await call_next(request)
+            except Exception:  # never leak internals
+                response = JSONResponse({"detail": "internal error"}, status_code=500)
+        response.headers["Content-Security-Policy"] = CSP
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+        if request.url.path.startswith("/api"):
+            response.headers["Cache-Control"] = "no-store"
+        if cfg.require_https:
+            response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+        return response
+
+    # ------------------------------------------------------------------ static
+    def page(name: str) -> Response:
+        return Response(
+            pages[name],
+            media_type=CONTENT_TYPES[name].split(";")[0],
+            headers={"Cache-Control": "no-cache"},
+        )
+
+    @app.get("/", include_in_schema=False)
+    async def index() -> Response:
+        return page("index.html")
+
+    @app.get("/static/{name}", include_in_schema=False)
+    async def static(name: str) -> Response:
+        if name not in pages or name == "index.html":
+            raise HTTPException(404, "not found")
+        return page(name)
+
+    @app.get("/healthz", include_in_schema=False)
+    async def healthz() -> dict[str, bool]:
+        return {
+            "ok": True
+        }  # the kill switch is reachable through this process: used by the live preflight
+
+    # ------------------------------------------------------------------ auth
+    def current(request: Request) -> Session:
+        session = auth.authenticate(
+            request.cookies.get(cfg.cookie_name), client_ip(request), clock()
+        )
+        if session is None:
+            raise HTTPException(401, "sign in required")
+        return session
+
+    def writer(request: Request, session: Session = Depends(current)) -> Session:
+        sent = request.headers.get("x-csrf-token", "")
+        if not secrets.compare_digest(sent.encode(), session.csrf.encode()):
+            raise HTTPException(403, "missing or wrong CSRF token")
+        origin = request.headers.get("origin")
+        if origin is not None and origin.split("://", 1)[-1] != request.headers.get("host", ""):
+            raise HTTPException(403, "cross-origin request refused")
+        return session
+
+    @app.post("/api/login")
+    async def login(body: LoginBody, request: Request, response: Response) -> dict[str, Any]:
+        ip = client_ip(request)
+        try:
+            token, session = auth.login(body.user, body.password, body.code, ip, clock())
+        except LoginFailedError as exc:
+            record("login_failed", user=body.user[:64], ip=ip, reason=exc.reason)
+            raise HTTPException(
+                403 if exc.forbidden_address else 429 if exc.locked else 401, str(exc)
+            ) from None
+        response.set_cookie(
+            cfg.cookie_name, token, httponly=True, secure=cfg.require_https, samesite="strict",
+            max_age=int(auth.config.session_max.total_seconds()), path="/",
+        )  # fmt: skip
+        record("login", user=session.user, ip=ip)
+        return {
+            "authenticated": True,
+            "user": session.user,
+            "csrf": session.csrf,
+            "mode": plane.current_mode().value,
+        }
+
+    @app.post("/api/logout")
+    async def logout(request: Request, session: Session = Depends(writer)) -> dict[str, bool]:
+        auth.logout(request.cookies.get(cfg.cookie_name))
+        record("logout", user=session.user)
+        return {"ok": True}
+
+    @app.get("/api/session")
+    async def session_info(request: Request) -> dict[str, Any]:
+        session = auth.authenticate(
+            request.cookies.get(cfg.cookie_name), client_ip(request), clock()
+        )
+        if session is None:
+            return {"authenticated": False, "setup_needed": not auth.has_users()}
+        return {
+            "authenticated": True,
+            "user": session.user,
+            "csrf": session.csrf,
+            "mode": plane.current_mode().value,
+        }
+
+    def run(call: Callable[[], Any]) -> Any:
+        try:
+            return call()
+        except FeatureUnavailableError as exc:
+            raise HTTPException(501, str(exc)) from None
+        except ControlError as exc:
+            raise HTTPException(400, str(exc)) from None
+
+    async def arun(call: Callable[[], Awaitable[Any]]) -> Any:
+        try:
+            return await call()
+        except FeatureUnavailableError as exc:
+            raise HTTPException(501, str(exc)) from None
+        except ControlError as exc:
+            raise HTTPException(400, str(exc)) from None
+
+    # ------------------------------------------------------------------ reads
+    @app.get("/api/status")
+    async def status(_: Session = Depends(current)) -> Any:
+        return jsonable(run(plane.status))
+
+    @app.get("/api/pnl")
+    async def pnl(_: Session = Depends(current)) -> Any:
+        return jsonable(await arun(plane.pnl))
+
+    @app.get("/api/positions")
+    async def positions(_: Session = Depends(current)) -> Any:
+        return jsonable(run(plane.positions))
+
+    @app.get("/api/risk")
+    async def risk(_: Session = Depends(current)) -> Any:
+        return jsonable(await arun(plane.risk))
+
+    @app.get("/api/strategies")
+    async def strategies(_: Session = Depends(current)) -> Any:
+        return jsonable(run(plane.strategy_views))
+
+    @app.get("/api/journal")
+    async def journal(
+        event_type: str | None = None,
+        since_seq: int = 0,
+        limit: int = 100,
+        _: Session = Depends(current),
+    ) -> Any:
+        return jsonable(
+            run(
+                lambda: plane.journal_events(
+                    event_type=event_type, since_seq=since_seq, limit=limit
+                )
+            )
+        )
+
+    @app.get("/api/allocation")
+    async def allocation(_: Session = Depends(current)) -> Any:
+        return jsonable(run(plane.allocation))
+
+    @app.get("/api/reconciliation")
+    async def reconciliation(_: Session = Depends(current)) -> Any:
+        return jsonable(run(plane.reconciliation))
+
+    @app.get("/api/candidates")
+    async def candidates(_: Session = Depends(current)) -> Any:
+        return jsonable(run(plane.candidates))
+
+    @app.get("/api/alerts")
+    async def alerts(_: Session = Depends(current)) -> Any:
+        return jsonable(run(plane.alerts))
+
+    @app.get("/api/alert-rules")
+    async def alert_rules(_: Session = Depends(current)) -> Any:
+        return jsonable(run(plane.alert_rules))
+
+    @app.get("/api/report/{period}")
+    async def report(period: str, _: Session = Depends(current)) -> Any:
+        if period not in PERIODS:
+            raise HTTPException(404, "unknown report")
+        return {"text": (await build_report(plane, period)).as_text()}
+
+    @app.get("/api/report/{period}/pdf")
+    async def report_pdf(period: str, s: Session = Depends(current)) -> Any:
+        if period not in PERIODS:
+            raise HTTPException(404, "unknown report")
+        path = await arun(lambda: write_report_pdf(plane, period, by=s.user, source=source()))
+        return FileResponse(path, media_type="application/pdf", filename=path.name)
+
+    @app.get("/api/exports")
+    async def exports(_: Session = Depends(current)) -> Any:
+        try:
+            return plane.export_kinds()
+        except FeatureUnavailableError:
+            return []
+
+    # ------------------------------------------------------------------ writes
+    def source() -> str:
+        return "dashboard"
+
+    @app.post("/api/pause")
+    async def pause(body: StrategyBody, s: Session = Depends(writer)) -> dict[str, bool]:
+        run(lambda: plane.pause(body.strategy_id, by=s.user, source=source()))
+        return {"ok": True}
+
+    @app.post("/api/resume")
+    async def resume(body: StrategyBody, s: Session = Depends(writer)) -> dict[str, bool]:
+        run(lambda: plane.resume(body.strategy_id, by=s.user, source=source()))
+        return {"ok": True}
+
+    @app.post("/api/freeze")
+    async def freeze(body: ReasonBody, s: Session = Depends(writer)) -> Any:
+        report = await arun(lambda: plane.freeze(by=s.user, source=source(), reason=body.reason))
+        return {"state": report.state.value, "cancelled": report.cancelled, "errors": report.errors}
+
+    @app.post("/api/flatten")
+    async def flatten(body: ReasonBody, s: Session = Depends(writer)) -> Any:
+        report = await arun(lambda: plane.flatten(by=s.user, source=source(), reason=body.reason))
+        return {
+            "state": report.state.value,
+            "submitted": report.submitted,
+            "pending": report.pending,
+            "errors": report.errors,
+        }
+
+    @app.post("/api/rearm/kill-switch")
+    async def rearm(body: CodeBody, s: Session = Depends(writer)) -> dict[str, bool]:
+        return {
+            "ok": run(lambda: plane.rearm_kill_switch(user=s.user, code=body.code, source=source()))
+        }
+
+    @app.post("/api/rearm/drawdown")
+    async def rearm_drawdown(body: DrawdownBody, s: Session = Depends(writer)) -> dict[str, bool]:
+        hwm = Money(amount=_decimal(body.equity, "equity"), currency=body.currency.upper())
+        return {
+            "ok": run(
+                lambda: plane.rearm_drawdown(
+                    user=s.user, code=body.code, source=source(), new_high_water_mark=hwm
+                )
+            )
+        }
+
+    @app.post("/api/mode")
+    async def mode(body: ModeBody, s: Session = Depends(writer)) -> Any:
+        result = await arun(
+            lambda: plane.switch_mode(
+                body.target, user=s.user, code=body.code, source=source(),
+                confirm_open_positions=body.confirm_open_positions, flatten=body.flatten,
+            )
+        )  # fmt: skip
+        return {"previous": result.previous.value, "current": result.current.value, "flattened": result.flattened,
+                "preflight_required": result.preflight_required, "message": result.message}  # fmt: skip
+
+    @app.post("/api/start")
+    async def start(s: Session = Depends(writer)) -> dict[str, bool]:
+        await arun(lambda: plane.start_trading(by=s.user, source=source()))
+        return {"ok": True}
+
+    @app.post("/api/stop")
+    async def stop(s: Session = Depends(writer)) -> dict[str, bool]:
+        await arun(lambda: plane.stop_trading(by=s.user, source=source()))
+        return {"ok": True}
+
+    @app.post("/api/preflight")
+    async def preflight(s: Session = Depends(writer)) -> Any:
+        report = await arun(lambda: plane.run_preflight(by=s.user, source=source()))
+        return {"passed": report.passed, "text": report.as_text()}
+
+    @app.post("/api/close-position")
+    async def close_position(body: CloseBody, s: Session = Depends(writer)) -> dict[str, bool]:
+        fraction = _decimal(body.fraction, "fraction")
+        ok = await arun(
+            lambda: plane.close_position(
+                body.adapter, body.instrument_key, by=s.user, source=source(), fraction=fraction
+            )
+        )
+        return {"ok": ok}
+
+    @app.post("/api/candidates/{candidate_id}/approve")
+    async def approve(candidate_id: str, body: CodeBody, s: Session = Depends(writer)) -> Any:
+        return jsonable(
+            run(
+                lambda: plane.approve_candidate(
+                    candidate_id, user=s.user, code=body.code, source=source()
+                )
+            )
+        )
+
+    @app.post("/api/candidates/{candidate_id}/reject")
+    async def reject(candidate_id: str, body: RejectBody, s: Session = Depends(writer)) -> Any:
+        return jsonable(
+            run(
+                lambda: plane.reject_candidate(
+                    candidate_id, by=s.user, source=source(), reason=body.reason
+                )
+            )
+        )
+
+    @app.post("/api/strategies/{strategy_id}/rollback")
+    async def rollback(strategy_id: str, s: Session = Depends(writer)) -> dict[str, str]:
+        return {
+            "version": run(lambda: plane.rollback_strategy(strategy_id, by=s.user, source=source()))
+        }
+
+    @app.post("/api/reconciliation/resolve")
+    async def resolve(body: ResolveBody, s: Session = Depends(writer)) -> dict[str, bool]:
+        clean = await arun(
+            lambda: plane.resolve_reconciliation(
+                body.adapter, body.instrument_key, by=s.user, source=source()
+            )
+        )
+        return {"clean": clean}
+
+    @app.post("/api/backtest")
+    async def backtest(body: BacktestBody, s: Session = Depends(writer)) -> Any:
+        return jsonable(
+            await arun(lambda: plane.run_backtest(body.strategy_id, by=s.user, source=source()))
+        )
+
+    @app.post("/api/export")
+    async def export(body: ExportBody, s: Session = Depends(writer)) -> Response:
+        data = run(lambda: plane.export(body.kind, body.fmt, by=s.user, source=source()))
+        media = "text/csv" if body.fmt == "csv" else "application/json"
+        return Response(
+            data,
+            media_type=media,
+            headers={"Content-Disposition": f'attachment; filename="{body.kind}.{body.fmt}"'},
+        )
+
+    @app.post("/api/limits")
+    async def limits(body: LimitsBody, s: Session = Depends(writer)) -> Any:
+        saved = run(
+            lambda: plane.set_limits(
+                user=s.user,
+                code=body.code,
+                source=source(),
+                profile=body.profile,
+                overrides=body.overrides,
+            )
+        )
+        return jsonable(saved.model_dump(mode="json"))
+
+    @app.post("/api/ramp/acknowledge")
+    async def ramp(body: RampBody, s: Session = Depends(writer)) -> dict[str, bool]:
+        run(
+            lambda: plane.acknowledge_ramp_disable(
+                user=s.user, code=body.code, source=source(), text=body.text
+            )
+        )
+        return {"ok": True}
+
+    @app.post("/api/alert-rules")
+    async def add_alert(body: AlertBody, s: Session = Depends(writer)) -> Any:
+        threshold = _decimal(body.threshold, "threshold")
+        return jsonable(
+            run(
+                lambda: plane.set_alert(
+                    body.kind, threshold, body.instrument_key, by=s.user, source=source()
+                )
+            )
+        )
+
+    @app.post("/api/ask")
+    async def ask(body: QuestionBody, s: Session = Depends(writer)) -> dict[str, str]:
+        return {"answer": await arun(lambda: plane.ask(body.question, user=s.user))}
+
+    @app.post("/api/command")
+    async def command(body: TextBody, s: Session = Depends(writer)) -> dict[str, Any]:
+        reply = await arun(lambda: plane.command(body.text, user=s.user))
+        return {"text": reply.text, "confirm_token": reply.pending.token if reply.pending else None}
+
+    @app.post("/api/command/confirm")
+    async def confirm(body: TokenBody, s: Session = Depends(writer)) -> dict[str, str]:
+        return {"text": await arun(lambda: plane.confirm_command(body.token, user=s.user))}
+
+    return app
+
+
+# ---------------------------------------------------------------------------------- serving
+def serve(
+    app: FastAPI,
+    *,
+    host: str = "127.0.0.1",
+    port: int = 8443,
+    certfile: Path | None = None,
+    keyfile: Path | None = None,
+    allow_insecure_loopback: bool = False,
+) -> None:
+    """Run the dashboard.  Without a certificate it refuses to listen, except on loopback when explicitly allowed (development)."""
+    import uvicorn  # noqa: PLC0415
+
+    loopback = host in ("127.0.0.1", "::1", "localhost")
+    if certfile is None or keyfile is None:
+        if not (allow_insecure_loopback and loopback):
+            raise RuntimeError(
+                "the dashboard needs HTTPS: pass a certificate and key, or use bot.interfaces.tls.ensure_self_signed_certificate()"
+            )
+        uvicorn.run(app, host=host, port=port, log_level="warning")
+        return
+    uvicorn.run(
+        app,
+        host=host,
+        port=port,
+        ssl_certfile=str(certfile),
+        ssl_keyfile=str(keyfile),
+        log_level="warning",
+    )

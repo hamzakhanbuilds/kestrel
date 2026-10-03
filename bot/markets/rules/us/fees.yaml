@@ -1,0 +1,29 @@
+# US regulatory fees (sell side).  Broker commissions are customer-specific: use a profile.
+schema_version: 1
+pack: us
+versions:
+  - effective_from: 2026-04-04
+    effective_to: 2026-09-30
+    source: >-
+      SEC Section 31 rate $20.60 per $1M effective 4 Apr 2026 (SEC fee advisory FY2026; NYSE/FINRA
+      notices); FINRA TAF $0.000195/share, max $9.79/trade (FINRA fee schedule 2026).  VERIFY.
+    currency: USD
+    brokerage_profiles: &us_brokerage
+      default: {}
+      per_share_example:
+        default: {type: per_unit, amount: 0.005, minimum: 1}
+    charges: &us_charges_active
+      - {id: sec_fee, name: SEC Section 31 fee, basis: turnover, segments: [equity, etf], sides: [SELL], rate_pct: 0.00206}
+      - {id: finra_taf, name: FINRA TAF, basis: quantity, segments: [equity, etf], sides: [SELL], rate_fixed: 0.000195, maximum: 9.79}
+  - effective_from: 2026-10-01
+    effective_to: 2026-12-31
+    source: >-
+      FINRA temporarily pauses the Trading Activity Fee for transactions 1 Oct - 31 Dec 2026
+      (FINRA filing SR-FINRA, Federal Register 2026-09-23).  SEC fee carried over; VERIFY the FY2027
+      Section 31 rate when published.
+    currency: USD
+    brokerage_profiles: *us_brokerage
+    charges:
+      - {id: sec_fee, name: SEC Section 31 fee, basis: turnover, segments: [equity, etf], sides: [SELL], rate_pct: 0.00206}
+  # No version beyond 2026-12-31 on purpose: estimating fees then raises FeeRulesMissingError,
+  # forcing an update of this file (see docs/rules-data-updates.md).

@@ -1,0 +1,133 @@
+# India rule pack: NSE (XNSE), BSE (XBOM), MCX (XMCX).
+# Times are exchange-local (Asia/Kolkata).  Quote every time ("09:15").
+schema_version: 1
+pack: india
+name: India
+effective_from: 2026-01-01
+reference_baseline: true
+source: >-
+  Holiday list and session times compiled from broker/exchange-published 2026 calendars
+  (Groww, Bajaj AMC, Sahi, Kotak Neo summaries of the NSE holiday circular), retrieved
+  2026-10-01.  VERIFY against the NSE/BSE/MCX circulars before selling in India.
+  Lot sizes, freeze quantities and price bands are NOT here: they come from the daily
+  instrument master (bug class #6).
+
+exchanges:
+  XNSE: &india_cash_fo
+    name: National Stock Exchange of India
+    currency: INR
+    timezone: Asia/Kolkata
+    order_types: [MARKET, LIMIT, STOP, STOP_LIMIT]
+    schedules:
+      - id: cash_and_fo
+        kind: daily
+        weekdays: [MON, TUE, WED, THU, FRI]
+        baseline_calendar: XBOM          # approximation for years the pack has no list for
+        holiday_coverage_years: [2026]
+        sessions:
+          - {name: pre_open, kind: pre_open, start: "09:00", end: "09:15", order_types: [LIMIT]}
+          - {name: continuous, kind: continuous, start: "09:15", end: "15:30"}
+        holidays: &india_holidays_2026
+          - {date: 2026-01-15, name: Municipal Corporation Election (Maharashtra)}
+          - {date: 2026-01-26, name: Republic Day}
+          - {date: 2026-03-03, name: Holi}
+          - {date: 2026-03-26, name: Shri Ram Navami}
+          - {date: 2026-03-31, name: Shri Mahavir Jayanti}
+          - {date: 2026-04-03, name: Good Friday}
+          - {date: 2026-04-14, name: Dr. Baba Saheb Ambedkar Jayanti}
+          - {date: 2026-05-01, name: Maharashtra Day}
+          - {date: 2026-05-28, name: Bakri Id}
+          - {date: 2026-06-26, name: Muharram}
+          - {date: 2026-09-14, name: Ganesh Chaturthi}
+          - {date: 2026-10-02, name: Mahatma Gandhi Jayanti}
+          - {date: 2026-10-20, name: Dussehra}
+          - {date: 2026-11-10, name: Diwali-Balipratipada}
+          - {date: 2026-11-24, name: Prakash Gurpurb Sri Guru Nanak Dev}
+          - {date: 2026-12-25, name: Christmas}
+    # Fallback ticks; the instrument master's tick table always wins.
+    tick_defaults:
+      EQUITY: [[0, "0.05"]]
+      ETF: [[0, "0.01"]]
+      FUTURE: [[0, "0.05"]]
+      OPTION: [[0, "0.05"]]
+    settlement_days: {EQUITY: 1, ETF: 1, FUTURE: 1, OPTION: 1}   # T+1
+    short_sale: {EQUITY: intraday_only, ETF: intraday_only}     # no overnight cash shorts
+    default_short_sale: allowed
+    allowed_products:
+      EQUITY: [CNC, MIS]
+      ETF: [CNC, MIS]
+      FUTURE: [MIS, NRML]
+      OPTION: [MIS, NRML]
+    currency_underlyings: [USDINR, EURINR, GBPINR, JPYINR]
+    mis:
+      default_square_off: "15:20"      # configurable per broker via broker_square_off
+      buffer_minutes: 10               # stop opening new MIS this long before square-off
+      broker_square_off: {}
+    notes: >-
+      Currency derivatives (09:00-17:00) share the equity F&O schedule here, so orders after
+      15:30 are rejected (conservative).  AMO (after-market orders) are not supported in v1.
+
+  XBOM:
+    name: BSE Ltd
+    currency: INR
+    timezone: Asia/Kolkata
+    order_types: [MARKET, LIMIT, STOP, STOP_LIMIT]
+    schedules:
+      - id: cash_and_fo
+        kind: daily
+        weekdays: [MON, TUE, WED, THU, FRI]
+        baseline_calendar: XBOM
+        holiday_coverage_years: [2026]
+        sessions:
+          - {name: pre_open, kind: pre_open, start: "09:00", end: "09:15", order_types: [LIMIT]}
+          - {name: continuous, kind: continuous, start: "09:15", end: "15:30"}
+        holidays: *india_holidays_2026
+    tick_defaults:
+      EQUITY: [[0, "0.05"]]
+      ETF: [[0, "0.01"]]
+      FUTURE: [[0, "0.05"]]
+      OPTION: [[0, "0.05"]]
+    settlement_days: {EQUITY: 1, ETF: 1, FUTURE: 1, OPTION: 1}
+    short_sale: {EQUITY: intraday_only, ETF: intraday_only}
+    default_short_sale: allowed
+    allowed_products:
+      EQUITY: [CNC, MIS]
+      ETF: [CNC, MIS]
+      FUTURE: [MIS, NRML]
+      OPTION: [MIS, NRML]
+    currency_underlyings: [USDINR, EURINR, GBPINR, JPYINR]
+    mis:
+      default_square_off: "15:20"
+      buffer_minutes: 10
+      broker_square_off: {}
+
+  XMCX:
+    name: Multi Commodity Exchange of India
+    currency: INR
+    timezone: Asia/Kolkata
+    order_types: [MARKET, LIMIT, STOP, STOP_LIMIT]
+    schedules:
+      - id: commodities
+        kind: daily
+        weekdays: [MON, TUE, WED, THU, FRI]
+        baseline_calendar: XBOM          # APPROXIMATION: MCX publishes its own holiday list
+        holiday_coverage_years: []
+        sessions:
+          - {name: morning, kind: continuous, start: "09:00", end: "17:00"}
+          # Evening close follows US daylight saving: 23:55 while New York is on DST, else 23:30.
+          - {name: evening, kind: continuous, start: "17:00", end: "23:30", end_dst: "23:55", dst_zone: America/New_York}
+    settlement_days: {FUTURE: 1, OPTION: 1, COMMODITY: 1}
+    default_short_sale: allowed
+    allowed_products:
+      FUTURE: [MIS, NRML]
+      OPTION: [MIS, NRML]
+      COMMODITY: [MIS, NRML]
+    mis:
+      default_square_off: "23:25"
+      buffer_minutes: 10
+      broker_square_off: {}
+    notes: >-
+      Tick sizes differ per contract and come only from the instrument master (no default, so a
+      missing tick fails closed).  Agricultural contracts close earlier (17:00): give those
+      instruments a per-instrument schedule override (TODO in HANDOFF.md).  MCX holidays are
+      approximated by the BSE calendar until the official MCX list is loaded.

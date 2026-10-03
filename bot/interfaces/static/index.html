@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trading Bot</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header id="banner" class="banner banner-unknown" role="banner">
+  <span id="mode-label" class="mode">&mdash;</span>
+  <span id="kill-label" class="pill">kill switch: &mdash;</span>
+  <span id="trading-label" class="pill">trading: &mdash;</span>
+  <span id="license-label" class="pill hidden"></span>
+  <span class="spacer"></span>
+  <span id="user-label"></span>
+  <button id="logout" class="link hidden" type="button">Sign out</button>
+</header>
+
+<main>
+  <section id="login-card" class="card narrow hidden">
+    <h1>Sign in</h1>
+    <form id="login-form" autocomplete="off">
+      <label>User <input id="login-user" name="user" required autocomplete="username"></label>
+      <label>Password <input id="login-password" name="password" type="password" required autocomplete="current-password"></label>
+      <label>Authenticator code <input id="login-code" name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required autocomplete="one-time-code"></label>
+      <button type="submit">Sign in</button>
+      <p id="login-error" class="error" role="alert"></p>
+    </form>
+  </section>
+
+  <div id="app" class="grid hidden">
+    <section class="card wide" id="killcard">
+      <h2>Kill switch</h2>
+      <div class="row">
+        <button id="freeze" type="button" class="warn">Freeze (stop new orders)</button>
+        <button id="flatten" type="button" class="danger">Flatten (close everything)</button>
+        <input id="rearm-code" placeholder="2FA code" inputmode="numeric" maxlength="6" aria-label="2FA code to re-arm">
+        <button id="rearm" type="button">Re-arm</button>
+      </div>
+      <p id="kill-msg" class="note" role="status"></p>
+    </section>
+
+    <section class="card"><h2>Equity and P&amp;L</h2><dl id="pnl" class="kv"></dl></section>
+    <section class="card"><h2>Breakers and ramp-up</h2><dl id="breakers" class="kv"></dl></section>
+
+    <section class="card wide"><h2>Positions</h2>
+      <div class="scroll"><table id="positions"><thead><tr><th>Broker</th><th>Instrument</th><th>Qty</th><th>Avg</th><th>Stop</th><th>Mark</th><th>P&amp;L</th><th></th></tr></thead><tbody></tbody></table></div>
+    </section>
+
+    <section class="card"><h2>Risk limit use</h2><div id="gauges"></div></section>
+    <section class="card"><h2>Strategies</h2><div class="scroll"><table id="strategies"><thead><tr><th>Strategy</th><th>Version</th><th>Size</th><th>State</th><th></th></tr></thead><tbody></tbody></table></div></section>
+
+    <section class="card wide"><h2>Promotion pipeline</h2><div class="scroll"><table id="candidates"><thead><tr><th>Strategy</th><th>Version</th><th>Stage</th><th>Summary</th><th></th></tr></thead><tbody></tbody></table></div>
+      <div class="row"><input id="approve-code" placeholder="2FA code to approve" inputmode="numeric" maxlength="6" aria-label="2FA code to approve"></div></section>
+
+    <section class="card wide"><h2>Reconciliation</h2><div id="recon"></div></section>
+
+    <section class="card"><h2>Mode</h2>
+      <div class="row">
+        <select id="mode-target" aria-label="Mode"><option value="paper">paper</option><option value="live">live</option></select>
+        <input id="mode-code" placeholder="2FA code" inputmode="numeric" maxlength="6" aria-label="2FA code for mode switch">
+        <label class="inline"><input id="mode-flatten" type="checkbox"> flatten first</label>
+        <label class="inline"><input id="mode-confirm" type="checkbox"> leave positions open</label>
+        <button id="mode-switch" type="button">Switch</button>
+      </div>
+      <div class="row"><button id="preflight" type="button">Run live preflight</button> <button id="start" type="button">Start trading</button> <button id="stop" type="button">Stop trading</button></div>
+      <pre id="mode-msg" class="note"></pre>
+    </section>
+
+    <section class="card"><h2>Backtest</h2>
+      <div class="row"><select id="bt-strategy" aria-label="Strategy"></select><button id="bt-run" type="button">Run</button></div>
+      <pre id="bt-out" class="note"></pre></section>
+
+    <section class="card wide"><h2>Journal</h2>
+      <div class="row"><select id="j-type" aria-label="Event type"><option value="">all events</option></select><button id="j-load" type="button">Load</button></div>
+      <div class="scroll"><table id="journal"><thead><tr><th>#</th><th>Time</th><th>Type</th><th>Details</th></tr></thead><tbody></tbody></table></div></section>
+
+    <section class="card"><h2>Compliance exports</h2>
+      <div class="row"><select id="x-kind" aria-label="Export"></select><select id="x-fmt" aria-label="Format"><option>csv</option><option>json</option></select><button id="x-run" type="button">Download</button></div>
+      <p id="x-msg" class="note"></p></section>
+
+    <section class="card"><h2>Alerts</h2><ul id="alerts" class="list"></ul></section>
+
+    <section class="card wide"><h2>Ask</h2>
+      <div class="row"><input id="ask-text" class="grow" placeholder="Ask about the account, or say &quot;pause trend_following&quot;" aria-label="Question or command"><button id="ask-run" type="button">Run as command</button><button id="ask-q" type="button">Ask as question</button></div>
+      <pre id="ask-out" class="note"></pre><div id="ask-confirm" class="row hidden"><button id="ask-yes" type="button">Confirm</button><button id="ask-no" type="button" class="link">Cancel</button></div></section>
+  </div>
+</main>
+<script src="/static/app.js" defer></script>
+</body>
+</html>

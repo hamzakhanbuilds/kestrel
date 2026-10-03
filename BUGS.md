@@ -1,0 +1,339 @@
+# Bugs found in Tasks 6 and 7
+
+Format per TASK_6. Hunts are numbered as in TASK_6 Phase 2. Entries found while finishing Phase 1 are marked "Found by: Phase 1 (hunt N)".
+Fixes are made in Phase 3 in severity order.
+
+### BUG-001 — An adapter exception that is not an `AdapterError` escapes the send path and leaves the order SUBMITTING
+- Severity: CRITICAL
+- Area: oms
+- Found by: Phase 1 (hunt 4, fail-closed audit), reading `OrderManager._place`
+- Reproduction: an adapter whose `place_order` raises `KeyError` (e.g. a broker reply without the expected id field, after the request reached the broker). To be turned into a failing test in Phase 3.
+- Expected vs actual: expected that the outcome is treated as UNKNOWN (maybe sent), the status is queried before any retry, and the order and intent are finalised. Actual: the exception propagates out of `submit`, the order stays SUBMITTING with an open write-ahead intent, and nothing at runtime resolves it until the next startup recovery.
+- Root cause: `_place` catches only the `AdapterError` taxonomy; `AdapterHandle.call` re-raises anything else.
+- Fix: `_place` and `_query_until_known` now treat any other exception as the ambiguous case: ask the broker (found means placed); otherwise UNKNOWN with the reason, never resent blind, resolved by the next cycle; `AdapterHandle.call` counts such an exception against the adapter's circuit breaker.
+- Regression test: `tests/oms/test_core.py::test_an_exception_that_is_not_an_adapter_error_is_ambiguous_not_fatal`, `::test_an_unexpected_exception_with_no_trace_at_the_broker_is_unknown_and_never_resent`, `::test_a_broken_adapter_counts_against_its_circuit_breaker`
+- Status: fixed (Phase 3)
+
+### BUG-002 — `OmsConfig.max_adv_fraction` was configured but never used
+- Severity: MEDIUM
+- Area: oms
+- Found by: Phase 1 (completion audit, TASK_3 A.4)
+- Reproduction: set `max_adv_fraction`; orders were never sliced by ADV.
+- Expected vs actual: entries sliced to ≤ fraction × ADV; actual: setting ignored.
+- Root cause: the slicing plan only used the freeze quantity.
+- Fix: `_slice_plan` now caps entry slices at `max_adv_fraction × ADV` (ADV from the new `adv=` provider) and refuses plans above `max_slices`.
+- Regression test: `tests/oms/test_smart_orders.py::test_entries_are_sliced_by_average_daily_volume`, `::test_unknown_adv_or_no_provider_does_not_slice`, `::test_too_many_slices_is_refused_before_anything_is_sent`
+- Status: fixed (during Phase 1, because it was an incomplete Task 3 item)
+
+### BUG-003 — Contract-suite history test skipped for every adapter
+- Severity: LOW
+- Area: brokers (tests)
+- Found by: Phase 0 skip scan
+- Reproduction: `test_history_returns_bars_in_order` skipped unless the adapter had a public `clock` (none did).
+- Fix: runs for every provider with the provider's clock (`ContractEnv.now`); fakes must return bars; only `NotSupportedError` skips, with the reason.
+- Regression test: `tests/contract/test_contract.py::test_history_returns_bars_in_order`
+- Status: fixed
+
+### BUG-004 — The runner would have sent market-order entries, which the OMS refuses (no entry could ever trade)
+- Severity: HIGH
+- Area: oms / runtime
+- Found by: Phase 1 (new runner test), integration of Task 4 runtime
+- Reproduction: `tests/runtime/test_runner_context.py::test_a_signal_is_evaluated_by_the_risk_engine_and_submitted_through_the_oms`
+- Expected vs actual: expected an approved entry to reach the broker; actual `PolicyViolationError: market orders are only for exits and the kill switch`.
+- Root cause: HANDOFF said the runner must give entries marketable limit prices; nothing did.
+- Fix: `StrategyRunner._priced` converts a market signal to a marketable limit (touch + buffer, tick grid, aggressive direction); no quote means rejection.
+- Regression test: the test above, `::test_without_a_quote_the_engine_rejects_and_no_order_exists`
+- Status: fixed
+
+### BUG-005 — Repricing a stale entry was rejected as a duplicate of itself (order chasing could never work)
+- Severity: HIGH
+- Area: runtime / risk integration
+- Found by: Phase 1 (runner test)
+- Reproduction: `tests/runtime/test_runner_context.py::test_repricing_creates_a_fresh_decision_and_forgets_unknown_orders`
+- Expected vs actual: expected a fresh approved replacement; actual the engine counted the still-pending original as a duplicate.
+- Root cause: the repricing context included the order being replaced in `pending`.
+- Fix: `ContextBuilder.risk_context(replacing=...)` excludes it. (The chase delay, 20 s, is longer than the duplicate window, 10 s, by design: DECISIONS #75.)
+- Regression test: the test above
+- Status: fixed
+
+### BUG-006 — Adapter options for optional constructor parameters were silently ignored
+- Severity: MEDIUM
+- Area: runtime (credentials)
+- Found by: Phase 1 (`tests/runtime/test_supervisor_credentials_state.py`)
+- Reproduction: `options: {feed: sip}` for Alpaca never reached the adapter.
+- Root cause: only required and `Secret`-typed parameters were read.
+- Fix: every constructor parameter may be set through `options` (converted by its annotation); a `Secret`-typed one in the config is refused.
+- Regression test: `test_credentials_come_from_the_secrets_chain_by_name_and_options_from_the_config`, `test_option_values_are_converted_to_the_constructors_types`
+- Status: fixed
+
+### BUG-007 — The control socket accepted `"args": []` (and any falsy non-object) as "no arguments"
+- Severity: LOW
+- Area: interfaces
+- Found by: Phase 1 (socket test)
+- Fix: only an absent or null `args` means no arguments; anything else that is not an object is a malformed request.
+- Regression test: `tests/interfaces/test_ops_cli_hotkey.py::test_refusals_travel_as_errors_and_a_client_cannot_pose_as_another_source`
+- Status: fixed
+
+### BUG-008 — A deep data directory made the control socket path longer than the OS allows; a shared /tmp fallback could be squatted
+- Severity: MEDIUM
+- Area: interfaces
+- Found by: Phase 1 (CLI test on a long pytest temp path)
+- Fix: `socket_path` falls back to a per-user private directory (0700, owner-checked, re-tightened); the client refuses a socket owned by another user.
+- Regression test: `test_a_deep_data_directory_gets_a_short_private_socket_path`, `test_the_private_fallback_directory_is_created_closed_and_cannot_be_squatted`, `test_the_client_refuses_a_socket_another_user_owns`
+- Status: fixed
+
+### BUG-009 — Outbound alerts only redacted *registered* secrets
+- Severity: HIGH
+- Area: core / interfaces (secrets in messages)
+- Found by: Phase 1 (notification test with an unregistered `api_key=sk-ant-...`)
+- Fix: `redact_secret_patterns` (registered values plus credential-looking patterns) used for every outbound notification.
+- Regression test: `tests/test_config_secrets.py::test_pattern_redaction_masks_credentials_that_were_never_registered`, `tests/interfaces/test_telegram_notify.py::test_secrets_are_redacted_before_any_channel_sees_a_message`
+- Status: fixed (other outbound paths, e.g. exports and logs, are covered by hunt 14)
+
+### BUG-010 — The dashboard's TLS private key was briefly world-readable
+- Severity: MEDIUM
+- Area: interfaces (security)
+- Found by: Phase 1 (code review while moving the code for the licensing guard test)
+- Root cause: `write_bytes` then `chmod(0o600)`.
+- Fix: created with `O_EXCL` and mode 0600 from the first byte, in a 0700 folder.
+- Regression test: `tests/interfaces/test_dashboard.py::test_a_self_signed_certificate_is_created_once_with_a_private_key`
+- Status: fixed
+
+### BUG-011 — A distillation proposal could smuggle a risk change through its text ("raise the daily loss limit")
+- Severity: HIGH
+- Area: learning / ai
+- Found by: Phase 1 (distillation test)
+- Fix: the risk-text screen covers loss limits, drawdown, leverage, exposure caps, ceilings, kill switch, stops and approvals, in names and in prose.
+- Regression test: `tests/learning/test_distill.py::test_unsafe_or_invalid_proposals_are_discarded_with_a_reason`
+- Status: fixed
+
+### BUG-012 — A rollback could be repeated, and a version rolled back as bad could be reinstalled
+- Severity: MEDIUM
+- Area: updates (Task 5 C)
+- Found by: Phase 1 (first run of the rollback test)
+- Root cause: rollback picked the last "applied" entry without consuming it, so a second rollback restored the same link again, and nothing remembered which versions had been rolled back.
+- Fix: applied and rolled-back entries are paired like a stack; `apply` refuses a version in `bad_versions()`.
+- Regression test: `tests/test_updates.py::test_rollback_restores_the_previous_release`
+- Status: fixed
+
+### BUG-013 — `bot auth` always used the OS keychain, so it failed inside the Docker image
+- Severity: HIGH (a customer on the Docker install could not enrol a dashboard user at all)
+- Area: runtime (Task 5 C packaging)
+- Found by: Phase 1 (reviewing the container install path end to end)
+- Root cause: `cli_auth` constructed `KeyringTotpSecrets` directly instead of using the secret store chosen by `secrets.backends`.
+- Fix: it now uses `stores_for(config).totp` (owner-only file under `<data_dir>/keys` for the `docker` backend).
+- Regression test: `tests/runtime/test_cli_entrypoints.py::test_auth_in_a_container_keeps_the_authenticator_secret_in_an_owner_only_file`
+- Status: fixed
+
+### BUG-014 — `poll_bars` re-fed the whole look-back window to the runner on every poll
+- Severity: MEDIUM (cost grows with the window: a 1-minute timeframe and a 5-day window is thousands of bars per instrument every poll; the runner de-duplicated, so results were right)
+- Area: runtime feeds
+- Found by: Phase 1 (the soak harness counted 224,000 `on_bar` calls in 12 seconds for 8 instruments)
+- Fix: the newest delivered bar is remembered per instrument and older or equal bars are skipped before the runner.
+- Regression test: `tests/runtime/test_feeds_app.py::test_the_history_window_is_not_re_fed_to_the_runner_on_every_poll`
+- Status: fixed
+
+### BUG-015 — A marketable entry priced past the circuit band was refused instead of being kept inside it
+- Severity: MEDIUM (a missed entry at a circuit limit, never an unsafe order: the Risk Engine's market-rules check refused it)
+- Area: runtime entry pricing / market rules (bug-matrix row 7: "rule-pack validation + clamp")
+- Found by: Phase 1 (bug-matrix review: the pack's `clamp_to_band` had no caller anywhere in the product)
+- Root cause: the entry buffer (10 bp past the touch) can push a limit beyond the exchange's band when the market is at a limit; nothing pulled it back.
+- Fix: `DataDrivenRulePack.clamp_price` (safe direction only: a buyer pays less, a seller asks more) is applied by `StrategyRunner._priced` using `ContextBuilder.market_state`; the clamp happens *before* the Risk Engine decides, never after approval (a change after approval would break the signed approval).
+- Regression test: `tests/runtime/test_runner_context.py::test_a_marketable_entry_is_pulled_inside_the_price_band_at_a_circuit_limit`, `tests/test_rules.py::TestIndiaNseEquity::test_clamp_never_moves_price_to_a_worse_level`
+- Status: fixed
+
+### BUG-016 — Every recorded trade carried the exit price as its entry price, and no trade had an expected price
+- Severity: HIGH (the entry price feeds the tax-lot export, the learning loop's analytics and the track record; slippage could never be measured)
+- Area: OMS trade recording (`OrderManager._record_trade`)
+- Found by: Phase 1 (the backtest-versus-paper parity test printed entry == exit for every paper trade)
+- Root cause: after a position is fully closed its stored average price is zero, so `_record_trade` fell back to the closing fill's price for the entry price; and `expected_entry_price` was never populated anywhere.
+- Fix: `FillOutcome` carries the average price (and expected price) *before* the closing fill; entries record the touch as their expected price (migration 0004 adds `expected_price` to `oms_orders` and `oms_positions`; scale-ins weight it like the average price); an entry with no quote has no expected price rather than a guess.
+- Regression test: `tests/oms/test_core.py::test_a_recorded_trade_keeps_the_real_entry_price_and_the_price_that_was_expected`, `::test_scaling_in_averages_both_the_entry_price_and_the_expected_price`, `::test_an_entry_with_no_quote_has_no_expected_price_rather_than_a_guess`; `tests/backtest/test_paper_parity.py`
+- Status: fixed
+
+### BUG-017 — One broken cancel aborted the whole freeze for that adapter
+- Severity: HIGH (the kill switch's freeze is a safety path)
+- Area: oms kill switch (`OmsKillSwitch.cancel_all_orders`)
+- Found by: Phase 3 (the same-pattern sweep after BUG-001: every `except (AdapterError, AdapterBlockedError)` in a safety path)
+- Root cause: the per-order helper caught only adapter errors, and `asyncio.gather` re-raised the first other exception, so the remaining cancels' results (and the orphan sweep) were lost; one unknown order that could not be cancelled also hid every later orphan.
+- Fix: each cancel and each orphan cancel is isolated and reported (`oms.freeze_cancel_failed` / `oms.freeze_orphans`); the controller already isolated adapters from each other.
+- Regression test: `tests/oms/test_reconcile_killswitch_sessions.py::test_one_broken_cancel_never_stops_the_others_from_being_cancelled`
+- Status: fixed
+
+### BUG-018 — Broker adapters turned Decimal prices and quantities into floats without checking the value survived
+- Severity: MEDIUM (lossless for every realistic price; a value with more digits than a float holds would have been sent rounded, off the tick grid)
+- Area: brokers (bug class #1: float rounding)
+- Found by: Phase 2 (hunt 5, money-math audit: `float(` outside the lint-banned packages)
+- Fix: `bot.brokers.wire.wire_number` converts only if the float equals the Decimal exactly, otherwise a definite `OrderRejectedError("UNREPRESENTABLE")` before anything is sent; all order-body conversions in the Upstox, Saxo, IBKR, Tradovate, Fyers, Dhan and cTrader adapters use it.
+- Regression test: `tests/brokers/test_wire.py` (including an AST guard: no adapter may call a bare `float(...)` on an order field)
+- Status: fixed
+
+### BUG-019 — A broker timestamp without a time zone was read as the computer's local time
+- Severity: MEDIUM (a wrong instant on fills, quotes and expiries; only when a broker omits the zone, but the same reply meant different times on different machines)
+- Area: brokers (bug class #5: timezone errors)
+- Found by: Phase 2 (hunt 6, time audit: `datetime.fromisoformat(...).astimezone(UTC)` on naive values)
+- Fix: `bot.brokers.timeparse.utc_from` refuses a value with no zone (`ValueError`); used by the Alpaca, OANDA, Schwab, Tradier, Tradovate and Saxo timestamp parsers.
+- Regression test: `tests/brokers/test_timeparse.py` (runs with the machine's clock set to India)
+- Status: fixed
+
+### BUG-020 — Alerts raised in a worker thread (auto-demotion in the nightly learning run) were never delivered to the customer
+- Severity: HIGH (a strategy was reverted automatically and the owner was never told)
+- Area: interfaces / runtime (concurrency audit, hunt 7)
+- Found by: Phase 2 (hunt 7: `NotifierSink.emit` needs a running loop in the calling thread; the learning loop runs in `asyncio.to_thread`)
+- Fix: the sink remembers the application's loop (`bind()`, called in `TradingApp.start`) and hands thread-raised alerts to it with `run_coroutine_threadsafe`; before binding it keeps them as before.
+- Regression test: `tests/interfaces/test_telegram_notify.py::test_an_alert_raised_in_a_worker_thread_still_reaches_the_customer`
+- Status: fixed
+
+### BUG-021 — A protective target hit in fragments re-armed new targets on a stale position and drove the book short
+- Severity: CRITICAL (an oversell opens a short position nobody asked for, with no stop)
+- Area: oms protection (`ProtectionManager.sync` / `_ensure_order` / `_resize`)
+- Found by: Phase 2 (hunt 8, randomised crash/restart chaos: seed 6 ended at -79 shares after a 37-share long)
+- Root causes (three, each sufficient to misprice the protection): (1) `sync` could run twice at once for one instrument: placing a stop makes the order system catch up fills, which re-enters `sync`; the outer call then resumed with its older, smaller position and resized the stop/target back down; (2) `_resize` sent the order's *remaining* quantity as the broker's quantity, which is the order's *total* including fills; (3) when a modify failed (the order had already filled) it cancelled and placed a replacement sized to a stale position, and each fragment of the old fill repeated that, so five replacements each sold about a position's worth.
+- Fix: `sync` is guarded per instrument (a nested call only marks it dirty and the running pass goes round again, at most five times, then alerts); the quantity sent on a resize is `filled + remaining`; after a failed modify the order system first catches up fills, re-reads the position, and only then replaces (`_place` always sizes to the position *now* and refuses a flat one).
+- Regression tests: `tests/oms/test_protection.py::test_a_target_hit_in_fragments_never_sells_more_than_the_position`, `::test_a_resize_of_a_partly_filled_protective_order_keeps_the_fills_in_its_total`; the chaos suite `tests/oms/test_crash_chaos.py` (150 seeds)
+- Status: fixed
+
+### BUG-022 — Stops and targets stayed live at the broker after a crash had interrupted the closing of a position
+- Severity: CRITICAL (a stale stop that fires opens a short position the bot does not know about)
+- Area: oms recovery (`startup_recovery`, `run_cycle`)
+- Found by: Phase 2 (hunt 8, chaos seed 22: crash while booking an exit's fills; after restart the book and broker were flat but a stop and a target were still working)
+- Root cause: start-up protected every open position, but never looked for protection that belonged to a position that was no longer open (the teardown that cancels it ran after the closing fill was recorded, and the crash fell in between).
+- Fix: `ProtectionManager.clear_orphans` cancels stops and targets (named by a protection row or not) for any instrument with no position, and runs at start-up and in every periodic cycle, with a WARNING alert.
+- Regression test: `tests/oms/test_crash.py::test_a_crash_between_the_closing_fill_and_the_teardown_leaves_no_live_protection`; `tests/oms/test_crash_chaos.py`
+- Status: fixed
+
+### BUG-023 — A crash after a stop was replaced left two live stops (and two targets could follow the same way)
+- Severity: CRITICAL (two stops that both fire sell twice the position: a short with no protection)
+- Area: oms protection (`_ensure_order`)
+- Found by: Phase 2 (hunt 8, chaos seed 43 after widening it with broker-side cancels and outages)
+- Root cause: `_ensure_order` looked for a live protective order only when the protection row named *no* order; if it named one that was now dead (cancelled by the broker) it placed a replacement without considering the live one a crash had just placed.
+- Fix: a missing or terminal order makes it adopt any live protective order of that kind for the instrument; after each pass `_cancel_extras` cancels every live stop or target other than the one kept, with a WARNING alert.
+- Regression test: `tests/oms/test_crash.py::test_a_crash_after_replacing_a_cancelled_stop_never_leaves_two_live_stops`; `tests/oms/test_crash_chaos.py`
+- Status: fixed
+
+### BUG-024 — The Telegram poll loop spun without yielding when the server answered instantly with nothing
+- Severity: MEDIUM (100 % CPU, every other task starved, the API hammered; it showed as a 15-minute hang of one test in the full suite)
+- Area: interfaces / telegram (concurrency audit, hunt 7)
+- Found by: Phase 2 (the full-suite run hung inside `FakeApi.get_updates`)
+- Fix: `poll_forever` yields after every poll, and when a long poll returns at once with no updates it waits a second (interruptible by the stop flag) before asking again.
+- Regression test: `tests/interfaces/test_telegram_notify.py::test_a_server_that_answers_instantly_with_nothing_cannot_starve_the_bot_or_be_hammered`
+- Status: fixed
+
+### BUG-025 — Alerts shown on the dashboard and the CLI carried whatever secret a log line or broker error had put in them
+- Severity: HIGH (secrets in UI output; found by the first whole-bot canary run)
+- Area: risk alerts / interfaces (hunt 14, canary secrets)
+- Found by: Phase 2 (`tests/security/test_system_canary.py`: the `alerts` read operation returned the canary)
+- Root cause: `MemoryAlertSink` stored the alert text as given; only outbound notifications (BUG-009) and logs were redacted, not what `ControlPlane.alerts()` serves.
+- Fix: the sink redacts every alert's message (registered secrets and credential-shaped text) and its details when it stores it.
+- Regression test: `tests/security/test_system_canary.py::test_canary_secrets_never_leave_the_running_bot`; `tests/risk/test_components.py` (alert sink)
+- Status: fixed
+
+### BUG-026 — The running bot never configured logging: no redaction processor, no log files, no rotation or retention
+- Severity: HIGH (core rule: no secrets in logs; bug class #27: log growth; the redacting, rotating logger existed and was tested, but nothing ever called it)
+- Area: runtime / core logging (hunt 14, canary secrets; hunt 2, core-rules sweep)
+- Found by: Phase 2 (the whole-bot canary test; `grep configure_logging` found no caller in the product)
+- Root cause: `configure_logging` was written in Task 1 and only its own tests used it; `build_app` did not, so structlog ran with its defaults (console renderer, nothing scrubbed, nothing written to disk).
+- Fix: `build_app` configures logging once per start: JSON lines, secrets and credential-shaped text scrubbed (structured events and plain `logging` records both), rotation and retention as configured, files under `<data_dir>/logs`; HTTP client loggers are pinned to WARNING (their INFO lines carry full URLs, and Telegram's carries the bot token).
+- Regression test: `tests/security/test_system_canary.py::test_canary_secrets_never_leave_the_running_bot`, `tests/runtime/test_feeds_app.py::test_the_running_bot_writes_redacted_json_logs_under_its_data_folder`
+- Status: fixed
+
+### BUG-027 — Messages pushed straight to Telegram were not scrubbed (only notifications through the notifier were)
+- Severity: MEDIUM (reports, status replies and pushed text reach the owner's phone; a credential-shaped string in any of them would have gone out)
+- Area: interfaces / telegram (hunt 14)
+- Found by: Phase 2 (the canary test pushed text with canary secrets through `TelegramBot.push`)
+- Fix: every outgoing message passes `TelegramBot.say`, which now applies `redact_secret_patterns` before the API sees it.
+- Regression test: `tests/security/test_system_canary.py::test_canary_secrets_never_leave_the_running_bot`
+- Status: fixed
+
+### BUG-028 — A customer could not obtain the machine fingerprint a license is bound to, and the Docker install could not carry the host's identity
+- Severity: HIGH (the licensing flow in the docs starts with "the customer runs the fingerprint command"; there was none, and the compose file bind-mounted `/etc/machine-id`, which does not exist on a macOS or Windows host)
+- Area: licensing / packaging (Task 5 B, C)
+- Found by: Phase 2 (review of the install path end to end, and a coverage gap in `bot/licensing/machine.py`)
+- Fix: `bot fingerprint` prints the hash (or says exactly how to supply a machine id); the installers read the host's id (Linux machine-id, macOS platform UUID, Windows MachineGuid) into `.env` as `BOT_MACHINE_ID`, which the compose file passes in; the file mount and an unused `BOT_MACHINE_ID_FILE` setting were removed; `docs/licensing.md` and the install guide say how.
+- Regression tests: `tests/licensing/test_machine.py` (every platform branch and the command), `tests/test_packaging.py::test_the_host_identity_reaches_the_container_through_the_installer_not_a_file_mount`
+- Status: fixed
+
+### BUG-029 — `bot update apply` assumed "nothing is open" whenever the running bot could not be asked
+- Severity: MEDIUM (fail-open in an update guard; in Docker the update runs in a separate container whose view of the bot's socket is not guaranteed)
+- Area: updates (fail-closed audit)
+- Found by: Phase 2 (review of the Docker update flow)
+- Fix: a manual apply with unknown positions is refused until a person confirms with `--yes-open-positions` (the automatic path already refused); the docs use `docker compose exec` for commands that talk to the running bot.
+- Regression test: `tests/test_updates.py::test_a_manual_update_when_positions_cannot_be_checked_needs_an_explicit_yes`, `tests/runtime/test_update_cmd.py::test_apply_refuses_when_the_running_bot_cannot_be_asked_unless_a_person_confirms`
+- Status: fixed
+
+### BUG-030 — A non-adapter exception from `connect` or `health` escaped the one place that reconnects (same pattern as BUG-001)
+- Severity: HIGH
+- Area: oms handle (same-pattern sweep after BUG-001)
+- Found by: Phase 3 (looking for every `except AdapterError` in a safety path)
+- Fix: `AdapterHandle.reconnect` treats any failure of a health probe or a connect attempt as "not healthy / failed attempt"; and `AdapterHandle.call`, which every adapter call passes through, now turns any exception that is not an `AdapterError` into `AmbiguousError` (the order system's established "maybe sent: ask the broker" path) and counts it against the adapter's circuit, so no call site can be surprised.
+- Regression test: `tests/oms/test_handle_and_recovery_paths.py::test_reconnect_treats_an_adapter_that_blows_up_as_unreachable_not_as_a_crash`, `tests/oms/test_core.py::test_a_broken_adapter_counts_against_its_circuit_breaker`, `::test_an_unexpected_exception_with_no_trace_at_the_broker_is_never_sent_blind`
+- Status: fixed
+
+### BUG-031 — The whole data-layer package (`bot/data/`) was never committed: a fresh clone could not import the bot
+- Severity: CRITICAL (repository integrity: the product could not be built from version control, and CI could never have passed)
+- Area: repository
+- Found by: Phase 4 (the clean-checkout verification: the clean environment sorted `bot.data` imports differently, and `ls bot/data` failed)
+- Root cause: `.gitignore` had `data/` (meant for the runtime data folder), which also matches `bot/data/`.
+- Fix: the runtime-state rules are anchored to the repository root (`/data/`, `/logs/`, `/config.yaml`, `/.env`) and `bot/data/` is committed.
+- Regression tests: `tests/test_repository.py` (no unanchored ignore rule may match anything in the source folders; the runtime rules must be anchored; every imported `bot.*` package exists); and the clean-checkout run itself, which is part of the release procedure (`HANDOFF.md`).
+- Status: fixed
+
+### BUG-032 — The soak harness's final book-versus-broker check crashed whenever a position was open at the end of a run
+- Severity: LOW (a defect in the seller's tool, not in the product; it made the short-soak test pass or fail depending on whether a position happened to be open when it stopped)
+- Area: tools/soak.py
+- Found by: Phase 4 (the clean-checkout test run failed once, with `Position has no attribute instrument_key`)
+- Fix: read the broker's positions as `p.instrument.key`.
+- Regression test: `tests/test_soak.py::test_the_final_book_check_reads_the_brokers_positions_correctly`
+- Status: fixed
+
+### BUG-033 — The journal, lessons database and log files were created world-readable
+- Severity: MEDIUM (orders, fills, balances and trade notes readable by every other user of the machine; not credentials, which were already private)
+- Area: core journal / ai lessons (hunt 14, file permissions on what a real run creates)
+- Found by: Phase 4 (`security_check permissions` on the data folder of the 2-hour soak: `paper.db` was 0644)
+- Fix: `bot.core.private.ensure_private_file` creates a SQLite file with mode 0600 from the first byte (SQLite gives the `-wal` and `-shm` files the same mode) and tightens an existing one; used by the journal engine and the lessons store; the rotating log handler opens every file (including after a rollover) through the same helper, so log files are 0600 too.
+- Regression test: `tests/test_private_files.py`
+- Status: fixed
+
+## Task 7
+
+Numbering continues from Task 6. "Found by: Task 7 Phase A" means found while comparing the code with SPEC.md.
+
+### BUG-034 — A recorded trade leaves the entry commission out of its costs and its net P&L
+- Severity: MEDIUM
+- Area: oms (trade journal)
+- Found by: Task 7 Phase A (SPEC §7.1 "all costs")
+- Reproduction: open a position with a fill carrying fees, close it with a fill carrying fees; the `TradeRecord` has `costs` = the closing fees only and `pnl_base` = gross − closing fees.
+- Expected vs actual: costs = entry + exit fees, net P&L = gross − all fees; actual: entry fees vanish, so every trade looks better than it was (expectancy, allocation, auto-demotion and the measured-cost calibration all read it).
+- Root cause: `OrderManager._record_trade` only sees the closing fill; positions do not carry the fees paid to open them.
+- Fix: (Phase D)
+- Regression test: (Phase D)
+- Status: open
+
+### BUG-035 — A recorded trade's signal and order times are the closing order's, not the entry's
+- Severity: MEDIUM
+- Area: oms (trade journal)
+- Found by: Task 7 Phase A (SPEC §7.1 "signal time vs order time vs fill time")
+- Reproduction: any trade closed by a stop: `signal_ts` and `order_ts` are clamped to `min(stop order created, entry fill)`, i.e. they equal the entry fill time or the stop's creation time.
+- Expected vs actual: the entry signal's time and the entry order's time; actual: meaningless values, so signal-to-fill latency cannot be measured.
+- Root cause: `_record_trade` uses `order.request.created_at` of the closing order.
+- Fix: (Phase D)
+- Regression test: (Phase D)
+- Status: open
+
+### BUG-036 — The OMS's realised P&L ignores the price divisor (LSE prices in pence)
+- Severity: HIGH
+- Area: oms (positions, trade journal)
+- Found by: Task 7 Phase A (reading every money computation for SPEC §7.1)
+- Reproduction: an LSE instrument with `price_divisor=100` (prices in GBX): buy 100 at 1000p, sell at 1010p. Realised P&L should be £10; the trade records £1,000.
+- Expected vs actual: P&L in the instrument currency = price difference × quantity × multiplier ÷ divisor; actual: the divisor is ignored, so P&L and the trade figures are 100 times too large for every pence-quoted instrument; the learning loop, reports and statements read them.
+- Root cause: `OmsStore.record_fill` multiplies by `multiplier` only; every other money path (`InstrumentSpec.notional`, sizing, settlement, margin) divides by `price_divisor`.
+- Fix: (Phase D)
+- Regression test: (Phase D)
+- Status: open
+
+### Triage of the notes made during Phase 1
+- bandit's 51 `assert` findings (32 in the Risk Engine): all are `... is not None` type narrowing (`tests/risk/test_asserts_are_only_type_narrowing.py` keeps it that way), and every
+  check runs under a handler that turns an exception into a rejection, so stripping them under `python -O` could only make a check fail closed, never approve.
+- `except ...: pass` in `bot/risk/engine.py` (payload logging) and `bot/oms/handle.py` (reconnect): the engine one only affects what is written to the journal about a broken input;
+  the reconnect ones are now deliberate and annotated (BUG-030).
+- CI ran the 100,000-example property test under coverage (slower than ten minutes): CI now runs it in its own step without coverage, and also runs the security checks and a short soak.

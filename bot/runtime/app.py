@@ -1,0 +1,991 @@
+"""The composition root: builds every component from the configuration and runs them under supervision.
+
+``build_app`` wires, in order: the mode (LIVE unless the customer chose PAPER), the journal of that mode, the Risk Engine with the
+signed limits and the license ceilings, the adapters, the OMS, the strategy runner (which is also the OMS's exit gateway and
+repricer), the control plane, and - when enabled - the learning loop, the AI assistant, Telegram, the dashboard, the local control
+socket and the notifiers.  Every collaborator can be injected, which is how the tests run the whole system on the paper simulator.
+
+``TradingApp.start`` follows a fixed, safe order:
+
+1. connect the brokers, load today's instrument master, run the OMS crash recovery (orders, positions, stops rebuilt before any
+   signal is accepted);
+2. start the control surfaces *first* so the kill switch works even if the rest does not come up;
+3. start the feeds (accounts, clock check, fills, quotes) and the OMS maintenance loops;
+4. in LIVE, run the **Live Preflight** and refuse to trade on any failure (the customer is told what to fix, by Telegram and on
+   the dashboard); PAPER needs no preflight;
+5. seed history, start the bar loops: only now can a strategy produce a signal.
+
+``stop`` never closes positions: protective stops stay at the broker.  Closing is the kill switch's job.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import random
+from collections.abc import Awaitable, Callable, Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import date, timedelta
+from decimal import Decimal
+from functools import partial
+from pathlib import Path
+from typing import Any
+
+import httpx
+
+from bot.ai.client import LlmClient
+from bot.ai.config import AiConfig
+from bot.ai.service import AiService, build_ai_service
+from bot.brokers.base import AdapterError, BrokerAdapter
+from bot.brokers.paper import PaperBroker
+from bot.brokers.registry import AdapterRegistry, default_registry
+from bot.compliance.exporter import ComplianceExporterImpl
+from bot.compliance.gate import ComplianceGate, ComplianceState
+from bot.compliance.jurisdiction import apply_jurisdiction_defaults
+from bot.compliance.retention import check_retention
+from bot.core.clock import Clock, SystemClock, check_clock
+from bot.core.config import AppConfig, BrokerSettings
+from bot.core.enums import Mode, Timeframe
+from bot.core.instruments import Instrument, InstrumentSpec
+from bot.core.journal import Journal
+from bot.core.logging import configure_logging
+from bot.core.secrets import ChainSecrets, EnvSecrets, KeyringSecrets, SecretsProvider
+from bot.data.events import StaticEventCalendar
+from bot.data.freshness import FreshnessGuard
+from bot.data.fx import FXService
+from bot.data.instrument_master import InstrumentMaster
+from bot.interfaces.auth import (
+    AuthConfig,
+    AuthService,
+    CredentialStore,
+    TotpSecrets,
+    UserTotp,
+)
+from bot.interfaces.control_socket import ControlServer, socket_path
+from bot.interfaces.dashboard import (
+    DashboardConfig,
+    create_dashboard,
+)
+from bot.interfaces.modes import (
+    ModeController,
+    ModeStore,
+    OpenPositionInfo,
+    StartupBlockedError,
+    StartupGate,
+)
+from bot.interfaces.notify import (
+    Channel,
+    EmailChannel,
+    Notifier,
+    NotifierSink,
+    SmsChannel,
+    TelegramChannel,
+)
+from bot.interfaces.preflight import PreflightInputs, PreflightReport
+from bot.interfaces.service import ControlCommandExecutor, ControlPlane, StrategySwitchboard
+from bot.interfaces.telegram import HttpTelegramApi, TelegramApi, TelegramBot
+from bot.interfaces.tls import ensure_self_signed_certificate
+from bot.learning.loop import AllocationBook, LearningLoop
+from bot.learning.promotion import PromotionPipeline
+from bot.learning.regime import RegimeService
+from bot.learning.store import LearningStore
+from bot.learning.versions import VersionRegistry
+from bot.licensing.manager import LicenseManager
+from bot.markets.registry import RulePackRegistry, build_registry
+from bot.oms import OmsConfig, OmsKillSwitch, OrderManager, SessionWatcher
+from bot.oms.recovery import run_cycle
+from bot.risk.alerts import AlertLevel
+from bot.risk.ceilings import SellerCeilings
+from bot.risk.keys import KeyProvider
+from bot.risk.limits import profile_limits
+from bot.risk.reporting import LimitUtilization
+from bot.risk.signing import write_signed_limits
+from bot.risk.system import RiskSystem
+from bot.runtime import feeds
+from bot.runtime.context import ContextBuilder
+from bot.runtime.credentials import build_adapter_kwargs
+from bot.runtime.runner import StrategyBinding, StrategyRunner
+from bot.runtime.state import AccountBook, BarStore, ClockState, QuoteBook
+from bot.runtime.stores import stores_for
+from bot.runtime.supervisor import Supervisor
+from bot.strategies.registry import create, info
+
+__all__ = ["AdapterInstrumentSource", "BuildError", "StartResult", "TradingApp", "build_app"]
+
+FEED_HEARTBEAT_SECONDS = 60
+ACCOUNT_REFRESH_SECONDS = 30.0
+
+
+class BuildError(RuntimeError):
+    """The configuration cannot be turned into a running bot.  The message says what to change."""
+
+
+@dataclass
+class StartResult:
+    trading: bool
+    mode: Mode
+    preflight: PreflightReport | None = None
+    blocked: str | None = None
+    recovery_ready: bool = False
+    notes: list[str] = field(default_factory=list)
+
+
+class AdapterInstrumentSource:
+    """``InstrumentSource`` over a broker adapter's instrument master."""
+
+    def __init__(self, adapter: BrokerAdapter) -> None:
+        self.adapter, self.name = adapter, adapter.name
+
+    async def fetch(self) -> list[InstrumentSpec]:
+        return await self.adapter.instrument_master()
+
+
+@dataclass
+class TradingApp:
+    config: AppConfig
+    mode_store: ModeStore
+    clock: Clock
+    journal: Journal
+    system: RiskSystem
+    oms: OrderManager
+    runner: StrategyRunner
+    plane: ControlPlane
+    supervisor: Supervisor
+    adapters: dict[str, BrokerAdapter]
+    registry: RulePackRegistry
+    guard: FreshnessGuard
+    bars: BarStore
+    quotes: QuoteBook
+    accounts: AccountBook
+    clock_state: ClockState
+    master: InstrumentMaster
+    gate: StartupGate
+    notifier: Notifier
+    sink: NotifierSink
+    instruments: dict[str, list[Instrument]]  # adapter -> traded instruments
+    timeframes: dict[str, set[Timeframe]]
+    licenses: LicenseManager | None = None
+    control: ControlServer | None = None
+    dashboard: Any = None  # the FastAPI app
+    dashboard_auth: AuthService | None = None
+    telegram: TelegramBot | None = None
+    learning: LearningLoop | None = None
+    ai: AiService | None = None
+    stop_event: asyncio.Event = field(default_factory=asyncio.Event)
+    trading: bool = False
+    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep
+    rng: random.Random | None = None
+    ntp: Callable[..., Any] = check_clock
+    bar_poll_seconds: float = 30.0
+    warmup_seconds: float = 20.0
+    history_bars: int = 300
+
+    @property
+    def mode(self) -> Mode:
+        return self.mode_store.load().mode
+
+    # ------------------------------------------------------------------ preflight inputs
+    def preflight_inputs(self) -> PreflightInputs:
+        cfg = self.config
+        licenses = self.licenses
+        expected = {b.name: b.account_id for b in cfg.brokers if b.account_id}
+        static = {b.name: b.static_ip for b in cfg.brokers if b.static_ip}
+
+        async def dashboard_up() -> bool:
+            status = self.supervisor.status().get("dashboard")
+            return bool(
+                self.dashboard is not None
+                and status is not None
+                and status.state in ("running", "backoff")
+            )
+
+        async def telegram_up() -> bool:
+            return self.telegram is not None and await self.telegram.reachable()
+
+        async def public_ip() -> str | None:
+            return await _public_ip()
+
+        return PreflightInputs(
+            clock=self.clock,
+            journal=self.journal,
+            data_dir=Path(cfg.data_dir),
+            adapters=self.adapters,
+            expected_accounts=expected,
+            instruments=self.instruments,
+            last_quote=self.quotes.get,
+            freshness=self.guard,
+            clock_check=lambda: self.clock_state.check or _unchecked(),
+            reconciliation=lambda: self.system.reconciliation.flagged,
+            load_limits=self.system.limits_source.current,
+            public_ip=public_ip,
+            static_ips=static,
+            master_status=lambda: self.master.status(list(self.adapters)),
+            registry=self.registry,
+            kill_switch_channels={"dashboard": dashboard_up, "telegram": telegram_up},
+            license_gate=(lambda: licenses.entry_gate(Mode.LIVE)) if licenses else None,
+            min_free_mb=cfg.retention.min_free_disk_mb,
+            min_free_percent=cfg.retention.min_free_disk_percent,
+        )
+
+    # ------------------------------------------------------------------ lifecycle
+    async def start(self) -> StartResult:
+        result = StartResult(False, self.mode)
+        self.sink.bind()  # alerts raised in worker threads (the nightly learning run) must still reach the customer
+        for name, adapter in self.adapters.items():
+            try:
+                await adapter.connect()
+            except AdapterError as exc:
+                self.oms.alert(AlertLevel.CRITICAL, "runtime.connect_failed", f"{name}: {exc}")
+                result.notes.append(f"{name} did not connect: {exc}")
+        retention = check_retention(self.config, self.journal, self.clock.now())
+        for problem in retention.problems:
+            self.oms.alert(AlertLevel.CRITICAL, "runtime.retention", problem)
+            result.notes.append(problem)
+        await self._load_specs(result)
+        startup = await self.oms.start()
+        result.recovery_ready = bool(getattr(startup, "ready", False))
+        await self._start_surfaces()
+        self._start_feeds()
+        await self._warm_up()
+        try:
+            mode, report = await self.gate.authorize_start()
+        except StartupBlockedError as exc:
+            result.preflight, result.blocked = exc.report, exc.report.as_text()
+            self.oms.alert(
+                AlertLevel.CRITICAL,
+                "runtime.preflight_failed",
+                "live trading is blocked:\n" + exc.report.as_text(),
+            )
+            if self.telegram is not None:
+                await self.telegram.push(
+                    "LIVE START BLOCKED by the preflight:\n" + exc.report.as_text()
+                )
+            return result
+        result.mode, result.preflight = mode, report
+        if not result.recovery_ready:
+            result.blocked = (
+                "start-up recovery did not finish cleanly: resolve the reconciliation alerts first"
+            )
+            self.oms.alert(AlertLevel.CRITICAL, "runtime.recovery_incomplete", result.blocked)
+            return result
+        await self._seed_history()
+        self._start_trading_loops()
+        self.trading = True
+        result.trading = True
+        return result
+
+    async def _load_specs(self, result: StartResult) -> None:
+        today = self.clock.now().date()
+        wanted = {key for keys in (b.instruments for b in self.config.brokers) for key in keys}
+        for name, adapter in self.adapters.items():
+            refreshed = await self.master.refresh(AdapterInstrumentSource(adapter), today=today)
+            if not refreshed.ok:
+                result.notes.append(f"{name}: instrument master: {refreshed.detail}")
+        for key in sorted(wanted | {k for b in self.config.strategies for k in b.instruments}):
+            spec = self.master.get(key)
+            if spec is None:
+                result.notes.append(
+                    f"instrument {key} is not in the instrument master and will not trade"
+                )
+                continue
+            self.oms.specs[key] = spec
+            self.runner.specs[key] = spec
+        for name in self.adapters:
+            self.instruments[name] = [
+                self.oms.specs[k].instrument for k in self._keys_for(name) if k in self.oms.specs
+            ]
+
+    def _keys_for(self, adapter: str) -> list[str]:
+        keys = [k for b in self.config.brokers if b.name == adapter for k in b.instruments]
+        keys += [
+            k
+            for s in self.config.strategies
+            if (s.broker or adapter) == adapter
+            for k in s.instruments
+        ]
+        return list(dict.fromkeys(keys))
+
+    async def _start_surfaces(self) -> None:
+        cfg = self.config
+        if self.control is not None:
+            await self.control.start()
+        if self.dashboard is not None:
+            self.supervisor.spawn("dashboard", self._serve_dashboard)
+        if self.telegram is not None:
+            self.supervisor.spawn("telegram", partial(self.telegram.poll_forever, self.stop_event))
+            if cfg.telegram.daily_report_hour_utc is not None:
+                self.supervisor.spawn("reports", self._report_loop)
+        self.supervisor.spawn("alert-rules", self._alert_rule_loop)
+        if cfg.telemetry.enabled:  # opt-in only: nothing is spawned, stored or sent otherwise
+            self.supervisor.spawn("telemetry", self._telemetry_loop)
+
+    async def _serve_dashboard(self) -> None:
+        import uvicorn  # noqa: PLC0415
+
+        d = self.config.dashboard
+        kwargs: dict[str, Any] = {"host": d.host, "port": d.port, "log_level": "warning"}
+        if d.tls_cert and d.tls_key:
+            kwargs.update(ssl_certfile=str(d.tls_cert), ssl_keyfile=str(d.tls_key))
+        elif d.allow_insecure_loopback and d.host in ("127.0.0.1", "::1", "localhost"):
+            pass
+        else:
+            cert, key = ensure_self_signed_certificate(Path(self.config.data_dir) / "tls")
+            kwargs.update(ssl_certfile=str(cert), ssl_keyfile=str(key))
+
+        class _Server(uvicorn.Server):
+            def install_signal_handlers(
+                self,
+            ) -> None:  # the app owns signals; uvicorn must not take them over
+                return None
+
+        await _Server(uvicorn.Config(self.dashboard, **kwargs)).serve()
+
+    def _start_feeds(self) -> None:
+        s, cfg = self.supervisor, self.config
+        s.spawn(
+            "accounts",
+            partial(
+                feeds.refresh_accounts,
+                self.oms,
+                self.accounts,
+                self.clock,
+                interval=ACCOUNT_REFRESH_SECONDS,
+                sleep=self.sleep,
+                stop=self.stop_event,
+            ),
+        )
+        s.spawn(
+            "clock",
+            partial(
+                feeds.watch_clock,
+                self.clock_state,
+                self.oms,
+                self.clock,
+                cfg.clock.ntp_servers,
+                cfg.clock.max_drift_ms,
+                check=self.ntp,
+                sleep=self.sleep,
+                stop=self.stop_event,
+            ),
+        )
+        for name in self.adapters:
+            s.spawn(
+                f"fills:{name}",
+                partial(
+                    feeds.pump_fills,
+                    self.oms,
+                    name,
+                    self.clock,
+                    rng=self.rng,
+                    sleep=self.sleep,
+                    stop=self.stop_event,
+                ),
+            )
+            s.spawn(
+                f"quotes:{name}",
+                partial(
+                    feeds.pump_quotes,
+                    self.oms,
+                    name,
+                    self.instruments.get(name, []),
+                    self.guard,
+                    self.quotes,
+                    self.clock,
+                    rng=self.rng,
+                    sleep=self.sleep,
+                    stop=self.stop_event,
+                ),
+            )
+        s.spawn("oms-cycle", self._oms_loop)
+        s.spawn("sessions", self._session_loop)
+
+    def _start_trading_loops(self) -> None:
+        for name in self.adapters:
+            for tf in sorted(self.timeframes.get(name, {Timeframe.D1}), key=lambda t: t.value):
+                self.supervisor.spawn(
+                    f"bars:{name}:{tf.value}",
+                    partial(
+                        feeds.poll_bars,
+                        self.oms,
+                        name,
+                        self.instruments.get(name, []),
+                        tf,
+                        self.runner,
+                        self.clock,
+                        interval=self.bar_poll_seconds,
+                        sleep=self.sleep,
+                        stop=self.stop_event,
+                    ),
+                )
+        if self.learning is not None:
+            self.supervisor.spawn("learning", self._learning_loop)
+
+    async def _warm_up(self) -> None:
+        """Give the feeds a moment to deliver a first quote and account snapshot before the preflight looks for them."""
+        waited = 0.0
+        while waited < self.warmup_seconds:
+            have_accounts = set(self.accounts.adapters()) >= set(self.adapters)
+            have_quotes = all(
+                self.quotes.get(i.key) is not None for v in self.instruments.values() for i in v
+            )
+            if have_accounts and have_quotes:
+                return
+            await self.sleep(0.5)
+            waited += 0.5
+
+    async def _seed_history(self) -> None:
+        now = self.clock.now()
+        for name, handle in self.oms.handles.items():
+            for tf in self.timeframes.get(name, {Timeframe.D1}):
+                for inst in self.instruments.get(name, []):
+                    try:
+                        bars = await handle.call(
+                            partial(
+                                handle.adapter.history,
+                                inst,
+                                tf,
+                                now - tf.duration * self.history_bars * 2,
+                                now,
+                            ),
+                            op="history",
+                        )
+                    except Exception as exc:
+                        self.oms.alert(
+                            AlertLevel.WARNING,
+                            "runtime.history_failed",
+                            f"{inst.symbol}: {type(exc).__name__}",
+                        )
+                        continue
+                    self.bars.seed(
+                        inst.key, [b for b in bars if b.end_ts <= now][-self.history_bars :]
+                    )
+
+    # ------------------------------------------------------------------ maintenance loops
+    async def _oms_loop(self) -> None:
+        while not self.stop_event.is_set():
+            await run_cycle(self.oms)
+            await self.sleep(self.oms.config.reconcile_interval.total_seconds())
+
+    async def _session_loop(self) -> None:
+        watcher = SessionWatcher(self.oms, self.registry)
+        while not self.stop_event.is_set():
+            await watcher.tick()
+            await self.sleep(30)
+
+    async def _alert_rule_loop(self) -> None:
+        while not self.stop_event.is_set():
+            await self.sleep(60)
+            try:
+                pnl = await self.plane.pnl()
+                state = self.system.breaker_state(self.clock.now().date())
+                drawdown: Decimal | None = None
+                daily: Decimal | None = None
+                if pnl.equity is not None and state.high_water_mark:
+                    drawdown = max(
+                        Decimal(0),
+                        (state.high_water_mark - pnl.equity) / state.high_water_mark * 100,
+                    )
+                if pnl.equity is not None and state.day_start_equity:
+                    daily = max(
+                        Decimal(0),
+                        (state.day_start_equity - pnl.equity) / state.day_start_equity * 100,
+                    )
+                for rule in self.plane.evaluate_alert_rules(
+                    drawdown_pct=drawdown, daily_loss_pct=daily
+                ):
+                    await self.notifier.send(
+                        AlertLevel.WARNING,
+                        f"Alert: {rule.kind}",
+                        f"{rule.kind} reached {rule.threshold}",
+                        code=f"rule.{rule.rule_id}",
+                    )
+            except Exception as exc:
+                self.oms.alert(AlertLevel.WARNING, "runtime.alert_rules_failed", type(exc).__name__)
+
+    async def _telemetry_loop(self) -> None:
+        from bot.runtime.update_cmd import post_https  # noqa: PLC0415
+        from bot.telemetry import TelemetryReporter  # noqa: PLC0415
+
+        cfg = self.config.telemetry
+        reporter = TelemetryReporter(
+            enabled=cfg.enabled,
+            endpoint=cfg.endpoint,
+            interval=timedelta(hours=cfg.interval_hours),
+            state_file=Path(self.config.data_dir) / "telemetry_state.json",
+            clock=self.clock,
+            version=_version,
+            adapters=lambda: [b.adapter for b in self.config.brokers],
+            alert_codes=lambda: [a.code for a in getattr(self.system.alerts, "alerts", [])],
+            post=post_https,
+        )
+        while not self.stop_event.is_set():
+            await asyncio.to_thread(reporter.send_if_due)
+            await self.sleep(3600)
+
+    async def _report_loop(self) -> None:
+        sent: date | None = None
+        hour = self.config.telegram.daily_report_hour_utc
+        while not self.stop_event.is_set():
+            now = self.clock.now()
+            if (
+                hour is not None
+                and now.hour == hour
+                and sent != now.date()
+                and self.telegram is not None
+            ):
+                sent = now.date()
+                await self.telegram.daily_report()
+                if now.weekday() == 4:
+                    await self.telegram.weekly_report()
+                if (now + timedelta(days=1)).month != now.month:  # the last day of the month
+                    await self.telegram.monthly_report()
+            await self.sleep(300)
+
+    async def _learning_loop(self) -> None:
+        loop = self.learning
+        assert loop is not None
+        cfg = self.config.learning
+        hour = int(cfg.get("nightly_hour_utc", 22))
+        done: dict[str, date] = {}
+        while not self.stop_event.is_set():
+            now = self.clock.now()
+            if now.hour >= hour and done.get("nightly") != now.date():
+                done["nightly"] = now.date()
+                await asyncio.to_thread(loop.run_nightly, now)
+                if now.weekday() == 6 and done.get("weekly") != now.date():
+                    done["weekly"] = now.date()
+                    await asyncio.to_thread(loop.run_weekly, now)
+                if now.day == 1 and done.get("monthly") != now.date():
+                    done["monthly"] = now.date()
+                    await loop.run_monthly(now)
+            await self.sleep(600)
+
+    # ------------------------------------------------------------------ shutdown
+    async def stop(self) -> None:
+        """Stop trading and every loop.  Positions are left open with their protective stops at the broker."""
+        self.trading = False
+        self.stop_event.set()
+        await self.supervisor.stop()
+        if self.control is not None:
+            await self.control.stop()
+        for adapter in self.adapters.values():
+            with contextlib.suppress(Exception):
+                await adapter.disconnect()
+        await self.sink.drain()
+
+    async def run_until_stopped(self) -> StartResult:
+        result = await self.start()
+        await self.stop_event.wait()
+        await self.stop()
+        return result
+
+
+def _unchecked():  # type: ignore[no-untyped-def]
+    from bot.core.clock import ClockCheck  # noqa: PLC0415
+
+    return ClockCheck(False, None, None, Decimal(500), "the clock has not been checked yet")
+
+
+async def _public_ip(client: httpx.AsyncClient | None = None) -> str | None:
+    own = client or httpx.AsyncClient()
+    try:
+        for url in ("https://api.ipify.org", "https://ifconfig.me/ip"):
+            try:
+                response = await own.get(url, timeout=5)
+                text = response.text.strip()
+                if response.status_code == 200 and 0 < len(text) < 46:
+                    return text
+            except httpx.HTTPError:
+                continue
+        return None
+    finally:
+        if client is None:
+            await own.aclose()
+
+
+# ====================================================================================== the builder
+def _secrets(config: AppConfig) -> SecretsProvider:
+    providers: list[SecretsProvider] = []
+    for backend in config.secrets.backends:
+        if backend == "env":
+            providers.append(EnvSecrets())
+        elif backend == "keyring":
+            providers.append(KeyringSecrets(config.secrets.keyring_service))
+    return ChainSecrets(providers)
+
+
+def build_app(
+    config: AppConfig,
+    *,
+    clock: Clock | None = None,
+    secrets: SecretsProvider | None = None,
+    registry: AdapterRegistry | None = None,
+    adapters: Mapping[str, BrokerAdapter] | None = None,
+    rule_registry: RulePackRegistry | None = None,
+    fx: FXService | None = None,
+    license_manager: LicenseManager | None = None,
+    limits_keys: KeyProvider | None = None,
+    token_keys: KeyProvider | None = None,
+    totp_secrets: TotpSecrets | None = None,
+    llm_client: LlmClient | None = None,
+    telegram_api: TelegramApi | None = None,
+    channels: Sequence[Channel] | None = None,
+    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+    ntp: Callable[..., Any] = check_clock,
+    oms_config: OmsConfig | None = None,
+) -> TradingApp:
+    clock = clock or SystemClock()
+    secrets = secrets or _secrets(config)
+    data_dir = Path(config.data_dir)
+    data_dir.mkdir(parents=True, exist_ok=True)
+    mode_store = ModeStore(
+        data_dir, config.mode if config.mode in (Mode.LIVE, Mode.PAPER) else Mode.LIVE
+    )
+    mode = mode_store.load().mode
+    # structured JSON logs with secret redaction, rotation and retention; files live under the data folder
+    # (the container's own file system is read-only)
+    log_dir = (
+        config.logging.log_dir
+        if config.logging.log_dir.is_absolute()
+        else data_dir / config.logging.log_dir
+    )
+    configure_logging(config.logging, mode, log_dir=log_dir)
+    journal = Journal.open(config, mode)
+    rules = rule_registry or build_registry(clock.now().date())
+
+    # ---- limits, ceilings, keys
+    if license_manager is not None:
+        try:
+            ceilings = license_manager.ceilings()
+        except Exception as exc:
+            if mode is Mode.LIVE:
+                raise BuildError(f"LIVE needs a valid license: {exc}") from exc
+            ceilings = SellerCeilings.product_maximums()
+    elif mode is Mode.LIVE:
+        raise BuildError("LIVE needs a license manager (install the license file); PAPER does not")
+    else:
+        ceilings = SellerCeilings.product_maximums()
+    stores = (
+        stores_for(config)
+        if (limits_keys is None or token_keys is None or totp_secrets is None)
+        else None
+    )
+    lkeys = limits_keys or (stores.limits_keys if stores else None)
+    tkeys = token_keys or (stores.token_keys if stores else None)
+    assert lkeys is not None and tkeys is not None
+    limits_path = data_dir / "risk_limits.yaml"
+    if not limits_path.exists():
+        if mode is Mode.LIVE:
+            raise BuildError("no risk limits: run `bot setup` to choose a risk profile")
+        first = apply_jurisdiction_defaults(
+            profile_limits("balanced"),
+            config.jurisdiction,
+            config.compliance,
+            adapters=tuple(b.adapter for b in config.brokers),
+        )
+        write_signed_limits(first, limits_path, lkeys, ceilings)
+
+    # ---- notifications and alerts
+    http = httpx.AsyncClient()
+    totp = totp_secrets or (stores.totp if stores else None)
+    assert totp is not None
+    channel_list: list[Channel] = (
+        list(channels) if channels is not None else _channels(config, secrets, http)
+    )
+    notifier = Notifier(channel_list, clock.now)
+    sink = NotifierSink(notifier)
+    system = RiskSystem.create(
+        mode=mode, base_currency=config.base_currency, limits_path=limits_path, ceilings=ceilings,
+        limits_keys=lkeys, token_keys=tkeys, registry=rules, journal=journal, alerts=sink,
+    )  # fmt: skip
+    for name in ("feed",):
+        system.heartbeats.register(name, max_silence=timedelta(seconds=FEED_HEARTBEAT_SECONDS))
+
+    # ---- adapters
+    reg = registry or default_registry()
+    built: dict[str, BrokerAdapter] = dict(adapters or {})
+    if not built:
+        if config.brokers:
+            for b in config.brokers:
+                built[b.name] = _create_adapter(b, reg, secrets, mode)
+        elif mode is not Mode.LIVE:
+            built["paper"] = PaperBroker(name="paper", clock=clock, currency=config.base_currency)
+        else:
+            raise BuildError("no broker is configured: run `bot setup`")
+    for name in built:
+        system.heartbeats.register(
+            f"broker:{name}",
+            max_silence=timedelta(seconds=ACCOUNT_REFRESH_SECONDS * 4),
+            adapter=name,
+        )
+
+    # ---- learning (optional)
+    learning_on = bool(config.learning.get("enabled"))
+    store = LearningStore(journal) if learning_on else None
+    versions = VersionRegistry(store) if store else None
+    allocations = AllocationBook(store) if store else None
+    regimes = RegimeService(store) if store else None
+
+    fx_service = fx or FXService(config.base_currency, clock=clock)
+    guard = FreshnessGuard.from_config(config.market_data)
+    bars, quotes, accounts, clock_state = BarStore(), QuoteBook(), AccountBook(), ClockState()
+    switchboard = StrategySwitchboard(journal)
+
+    compliance = ComplianceGate(
+        config.compliance, rules, clock, equity=accounts.equity, trades=lambda since: journal.trades(since=since),
+        state=ComplianceState(journal), alert=lambda code, message: system.alerts.emit(_alert(clock, "warning", code, message)),
+    )  # fmt: skip
+    oms = OrderManager(
+        risk=system, journal=journal, adapters=list(built.values()), clock=clock, config=oms_config or OmsConfig(),
+        specs={}, base_currency=config.base_currency, fx=fx_service,
+        entry_gate=(lambda: license_manager.entry_gate(mode)) if license_manager else None,
+        registry=rules, regime=regimes.label_at if regimes else None, compliance=compliance,
+    )  # fmt: skip
+
+    builder = ContextBuilder(
+        mode=mode, system=system, oms=oms, registry=rules, fx=fx_service, guard=guard, clock=clock, bars=bars,
+        quotes=quotes, accounts=accounts, clock_state=clock_state, events=StaticEventCalendar([]), allocations=allocations,
+    )  # fmt: skip
+    bindings, timeframes, instruments = _bindings(config, built, versions)
+    runner = StrategyRunner(
+        oms=oms, system=system, builder=builder, bars=bars, specs={}, bindings=bindings, switchboard=switchboard,
+        entry_blocked=(lambda: license_manager.entry_gate(mode)) if license_manager else (lambda: None),
+    )  # fmt: skip
+    oms.exit_gateway, oms.repricer = runner, runner
+
+    kill = system.kill_switch(OmsKillSwitch(oms), clock)
+    authorizer = UserTotp(totp)
+
+    async def flatten_all() -> int:
+        report = await kill.flatten("mode switch", "mode-controller")
+        for _ in range(60):
+            if not oms.positions():
+                break
+            await asyncio.sleep(0.5)
+        return len(report.submitted)
+
+    app_holder: dict[str, TradingApp] = {}
+    modes = ModeController(
+        store=mode_store, authorizer=authorizer, clock=clock,
+        trading_active=lambda: app_holder["app"].trading if "app" in app_holder else False,
+        open_positions=lambda: [OpenPositionInfo(p.adapter, p.instrument_key, p.quantity) for p in oms.positions()],
+        journal=journal, flatten=flatten_all,
+    )  # fmt: skip
+
+    def save_limits(limits: Any) -> None:
+        defaults = apply_jurisdiction_defaults(
+            limits,
+            config.jurisdiction,
+            config.compliance,
+            adapters=tuple(b.adapter for b in config.brokers),
+        )
+        write_signed_limits(defaults, limits_path, lkeys, ceilings)
+
+    pipeline = (
+        PromotionPipeline(
+            store, versions, param_space=lambda sid: info(sid).cls.parameters(), base_version=lambda sid: info(sid).cls.version,
+            alert=lambda level, code, message: system.alerts.emit(_alert(clock, level, code, message)),
+        )
+        if store and versions
+        else None
+    )  # fmt: skip
+    plane = ControlPlane(
+        clock=clock, journal=journal, system=system, oms=oms, kill=kill, modes=modes, authorizer=authorizer,
+        switchboard=switchboard, strategies=lambda: [(b.strategy.id, b.strategy.version) for b in runner.bindings],
+        pipeline=pipeline, allocations=allocations,
+        license_status=(lambda: license_manager.evaluate().message) if license_manager else None,
+        save_limits=save_limits, load_limits=lambda: system.limits_source.current().customer,
+        trading_active_flag=lambda: app_holder["app"].trading if "app" in app_holder else False,
+        trading_day=lambda: clock.now().date(),
+    )  # fmt: skip
+
+    async def utilization() -> list[LimitUtilization]:
+        for spec in runner.specs.values():
+            adapter = next(iter(built))
+            return system.read_only_view().utilization(builder.risk_context(spec, adapter))
+        return []
+
+    plane.utilization = utilization
+    plane.reports_dir = Path(config.data_dir) / "reports"
+    plane.exporter = ComplianceExporterImpl(
+        journal, strategies=lambda: [(b.strategy.id, b.strategy.version, b.strategy.params) for b in runner.bindings],
+        limits=system.effective_limits, algo_ids=lambda: config.compliance.india.algo_ids,
+    )  # fmt: skip
+    ai = _ai(config, secrets, plane, clock, llm_client)
+    plane.ai = ai
+
+    learning = None
+    if store and pipeline and versions:
+        learning = LearningLoop(
+            journal=journal, store=store, pipeline=pipeline, clock=clock,
+            strategies=lambda: [b.strategy.id for b in runner.bindings], start_equity=lambda: _equity(accounts, config.base_currency),
+            regimes=regimes, reference_bars=lambda market: _reference_bars(bars, oms, market),
+        )  # fmt: skip
+
+    telegram = _telegram(config, secrets, plane, clock, http, telegram_api)
+    dashboard, dashboard_auth = None, None
+    if config.dashboard.enabled:
+        dashboard_auth = AuthService(
+            CredentialStore(data_dir), totp,
+            config=AuthConfig(ip_allowlist=config.dashboard.ip_allowlist, trusted_proxies=config.dashboard.trusted_proxies),
+        )  # fmt: skip
+        dashboard = create_dashboard(
+            plane,
+            dashboard_auth,
+            config=DashboardConfig(require_https=not config.dashboard.allow_insecure_loopback),
+        )
+
+    master = InstrumentMaster(data_dir / "instrument_master", clock=clock)
+    app = TradingApp(
+        config=config, mode_store=mode_store, clock=clock, journal=journal, system=system, oms=oms, runner=runner, plane=plane,
+        supervisor=Supervisor(sink, clock, sleep=sleep), adapters=built, registry=rules, guard=guard, bars=bars, quotes=quotes,
+        accounts=accounts, clock_state=clock_state, master=master, gate=None, notifier=notifier, sink=sink,  # type: ignore[arg-type]
+        instruments=instruments, timeframes=timeframes, licenses=license_manager,
+        control=ControlServer(plane, socket_path(data_dir)), dashboard=dashboard, dashboard_auth=dashboard_auth,
+        telegram=telegram, learning=learning, ai=ai, sleep=sleep, ntp=ntp,
+    )  # fmt: skip
+    app.gate = StartupGate(mode_store, app.preflight_inputs, clock)
+    app_holder["app"] = app
+    return app
+
+
+# ------------------------------------------------------------------------------------ builder helpers
+def _alert(clock: Clock, level: str, code: str, message: str) -> Any:
+    from bot.risk.alerts import Alert  # noqa: PLC0415
+
+    return Alert(AlertLevel(level), code, message, clock.now())
+
+
+def _create_adapter(
+    setting: BrokerSettings, reg: AdapterRegistry, secrets: SecretsProvider, mode: Mode
+) -> BrokerAdapter:
+    kwargs = build_adapter_kwargs(setting, reg, secrets)
+    if setting.paper is not None:
+        kwargs["paper"] = setting.paper
+    return reg.create_for_mode(setting.adapter, mode, **kwargs)
+
+
+def _bindings(
+    config: AppConfig, adapters: Mapping[str, BrokerAdapter], versions: VersionRegistry | None
+) -> tuple[list[StrategyBinding], dict[str, set[Timeframe]], dict[str, list[Instrument]]]:
+    out: list[StrategyBinding] = []
+    timeframes: dict[str, set[Timeframe]] = {name: set() for name in adapters}
+    for s in config.strategies:
+        if not s.enabled:
+            continue
+        broker = s.broker or (next(iter(adapters)) if len(adapters) == 1 else None)
+        if broker is None or broker not in adapters:
+            raise BuildError(
+                f"strategy {s.id}: choose one of the configured brokers ({', '.join(adapters)})"
+            )
+        try:
+            tf = Timeframe(s.timeframe)
+        except ValueError:
+            raise BuildError(f"strategy {s.id}: unknown timeframe {s.timeframe!r}") from None
+        live = versions.live(s.id) if versions else None
+        params = dict(live.params) if live else dict(s.params)
+        try:
+            strategy = create(s.id, params)
+        except (KeyError, ValueError) as exc:
+            raise BuildError(f"strategy {s.id}: {exc}") from exc
+        out.append(
+            StrategyBinding(strategy, tuple(s.instruments), broker, live.tag if live else None)
+        )
+        timeframes[broker].add(tf)
+    return out, timeframes, {name: [] for name in adapters}
+
+
+def _channels(
+    config: AppConfig, secrets: SecretsProvider, http: httpx.AsyncClient
+) -> list[Channel]:
+    out: list[Channel] = []
+    token = secrets.get("telegram_bot_token")
+    if config.telegram.enabled and token is not None and config.telegram.allowed_user_ids:
+        out.append(TelegramChannel(token, list(config.telegram.allowed_user_ids), http))
+    mail = config.notifications.get("email")
+    if isinstance(mail, dict) and mail.get("host"):
+        out.append(
+            EmailChannel(
+                str(mail["host"]),
+                int(mail.get("port", 587)),
+                str(mail["sender"]),
+                list(mail["recipients"]),
+                username=mail.get("username"),
+                password=secrets.get("smtp_password"),
+            )
+        )
+    sms = config.notifications.get("sms")
+    if isinstance(sms, dict) and sms.get("url"):
+        out.append(
+            SmsChannel(
+                str(sms["url"]),
+                dict(sms.get("body", {})),
+                list(sms["recipients"]),
+                http,
+                token=secrets.get("sms_token"),
+            )
+        )
+    return out
+
+
+def _ai(
+    config: AppConfig,
+    secrets: SecretsProvider,
+    plane: ControlPlane,
+    clock: Clock,
+    client: LlmClient | None,
+) -> AiService | None:
+    if not config.ai.get("enabled"):
+        return None
+    key = secrets.get("anthropic_api_key")
+    if client is None and key is None:
+        return None  # enabled but no key yet: the assistant stays off and says so
+    ai_config = AiConfig(**config.ai)
+    return build_ai_service(
+        ai_config, executor=ControlCommandExecutor(plane), clock=clock, api_key=(key.reveal if key else None),
+        client=client, journal=plane.journal, secrets_in_use=[key.reveal()] if key else [],
+    )  # fmt: skip
+
+
+def _telegram(
+    config: AppConfig,
+    secrets: SecretsProvider,
+    plane: ControlPlane,
+    clock: Clock,
+    http: httpx.AsyncClient,
+    api: TelegramApi | None,
+) -> TelegramBot | None:
+    if not config.telegram.enabled or not config.telegram.allowed_user_ids:
+        return None
+    token = secrets.get("telegram_bot_token")
+    if api is None:
+        if token is None:
+            return None
+        api = HttpTelegramApi(token, http)
+    return TelegramBot(
+        plane, api, allowed_user_ids=frozenset(config.telegram.allowed_user_ids), clock=clock
+    )
+
+
+def _equity(accounts: AccountBook, base: str) -> Decimal:
+    total = Decimal(0)
+    for snap in accounts.snapshots({}):
+        if snap.summary.equity.currency == base:
+            total += snap.summary.equity.amount
+    return total or Decimal(100_000)
+
+
+def _reference_bars(bars: BarStore, oms: OrderManager, market: str) -> Sequence[Any]:
+    for key, spec in oms.specs.items():
+        if spec.instrument.exchange == market and bars.get(key):
+            return bars.get(key)
+    return ()
+
+
+def _version() -> str:
+    from importlib import metadata  # noqa: PLC0415
+
+    try:
+        return metadata.version("trading-bot")
+    except metadata.PackageNotFoundError:
+        return "unknown"

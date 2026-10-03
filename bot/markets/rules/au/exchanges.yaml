@@ -1,0 +1,25 @@
+schema_version: 1
+pack: au
+name: Australia
+effective_from: 2026-01-01
+reference_baseline: true
+source: ASX trading hours (AEST/AEDT) and price-step table.  VERIFY.
+exchanges:
+  XASX:
+    name: Australian Securities Exchange
+    currency: AUD
+    timezone: Australia/Sydney
+    order_types: [MARKET, LIMIT, STOP, STOP_LIMIT]
+    schedules:
+      - id: equities
+        kind: daily
+        weekdays: [MON, TUE, WED, THU, FRI]
+        baseline_calendar: XASX
+        sessions:
+          - {name: pre_open, kind: pre_open, start: "07:00", end: "10:00", order_types: [LIMIT]}
+          - {name: continuous, kind: continuous, start: "10:00", end: "16:00"}
+          - {name: closing_auction, kind: closing_auction, start: "16:10", end: "16:12", order_types: [LIMIT]}
+    tick_defaults:
+      EQUITY: [[0, "0.001"], ["0.10", "0.005"], ["2", "0.01"]]
+    settlement_days: {EQUITY: 2, ETF: 2}
+    default_short_sale: allowed

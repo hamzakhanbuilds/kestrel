@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: ${{ matrix.python }}
+          enable-cache: true
+      - name: Install (frozen lockfile)
+        run: uv sync --frozen
+      - name: Lint (ruff)
+        run: |
+          uv run ruff check bot tests tools
+          uv run ruff format --check bot tests tools
+      - name: Ban float in safety-critical packages (bug class #1)
+        run: uv run python tools/check_no_float.py
+      - name: Copy check (no promised returns anywhere)
+        run: uv run python tools/copy_check.py
+      - name: Types (mypy; strict in core, risk, oms, markets)
+        run: uv run mypy bot
+      - name: Tests with coverage (the 100,000-case property test runs in its own step: under coverage it takes far too long)
+        run: uv run pytest -m "not slow" --cov=bot --cov-branch --cov-report=term-missing --cov-fail-under=80
+      - name: Coverage targets (risk 95 %, OMS 90 %; lines and branches)
+        run: |
+          uv run coverage report --include="bot/risk/*" --fail-under=95
+          uv run coverage report --include="bot/oms/*" --fail-under=90
+      - name: The 100,000-case risk property test (no coverage)
+        run: uv run pytest -m slow --no-cov
+      - name: Security checks (secrets scan, file permissions are checked on a real install, static analysis)
+        run: |
+          uv run python tools/security_check.py secrets bot tools tests deploy config.example.yaml pyproject.toml README.md mkdocs.yml
+          uv run python tools/security_check.py static
+      - name: Dependency audit (locked, non-development set)
+        run: uv run python tools/security_check.py dependencies
+      - name: Short soak of the whole bot across four adapters
+        run: uv run python tools/soak.py run --seconds 90 --chaos-every 25 --out soak-ci

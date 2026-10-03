@@ -1,0 +1,17 @@
+schema_version: 1
+pack: crypto
+name: Crypto (24/7 venues)
+effective_from: 2026-01-01
+reference_baseline: true
+source: Crypto venues trade continuously.  Tick/lot/min-notional come from each venue's instrument list.
+exchanges:
+  CRYPTO:
+    name: Crypto spot and perpetuals (aggregate pseudo-venue)
+    currency: USDT
+    timezone: UTC
+    order_types: [MARKET, LIMIT, STOP, STOP_LIMIT]
+    schedules:
+      - {id: always_open, kind: always}
+    settlement_days: {CRYPTO: 0}
+    default_short_sale: allowed
+    notes: Keep API keys withdrawal-disabled (preflight checks where the venue exposes permissions).

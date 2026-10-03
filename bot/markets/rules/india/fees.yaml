@@ -1,0 +1,87 @@
+# India fees and taxes.  Every change of rate is a NEW version with an effective_from date.
+# See docs/rules-data-updates.md.  `rate_pct` values are percentages (0.1 = 0.1%).
+schema_version: 1
+pack: india
+versions:
+  # ------------------------------------------------------------------------------------
+  - effective_from: 2024-10-01
+    effective_to: 2026-03-31
+    source: >-
+      STT: futures 0.02%, options premium 0.1% (Finance Act 2024 rates in force until 31 Mar 2026).
+      Exchange/SEBI/stamp values per Zerodha charges page retrieved 2026-10-01.  VERIFY.
+    currency: INR
+    brokerage_profiles: &india_brokerage
+      default: {}
+      # Example flat-fee discount broker profile.  Edit to match the customer's broker.
+      discount_flat20:
+        default: {type: flat, amount: 20}
+        segments:
+          equity_delivery: {type: flat, amount: 0}
+          equity_intraday: {type: pct_capped, pct: 0.03, cap: 20}
+          equity_futures: {type: pct_capped, pct: 0.03, cap: 20}
+          equity_options: {type: flat, amount: 20}
+          commodity_futures: {type: pct_capped, pct: 0.03, cap: 20}
+          commodity_options: {type: flat, amount: 20}
+          currency_futures: {type: pct_capped, pct: 0.03, cap: 20}
+          currency_options: {type: flat, amount: 20}
+    charges:
+      - {id: stt_equity_delivery, name: STT, basis: turnover, segments: [equity_delivery], rate_pct: 0.1, round_to: "1"}
+      - {id: stt_equity_intraday, name: STT, basis: turnover, segments: [equity_intraday], sides: [SELL], rate_pct: 0.025, round_to: "1"}
+      - {id: stt_equity_futures, name: STT, basis: turnover, segments: [equity_futures], sides: [SELL], rate_pct: 0.02, round_to: "1"}
+      - {id: stt_equity_options, name: STT, basis: turnover, segments: [equity_options], sides: [SELL], rate_pct: 0.1, round_to: "1"}
+      - {id: ctt_commodity_futures, name: CTT, basis: turnover, segments: [commodity_futures], sides: [SELL], rate_pct: 0.01, round_to: "1"}
+      - {id: ctt_commodity_options, name: CTT, basis: turnover, segments: [commodity_options], sides: [SELL], rate_pct: 0.05, round_to: "1"}
+      - {id: txn_xnse_equity, name: Exchange transaction charges, basis: turnover, exchanges: [XNSE], segments: [equity_delivery, equity_intraday], rate_pct: 0.00307}
+      - {id: txn_xbom_equity, name: Exchange transaction charges, basis: turnover, exchanges: [XBOM], segments: [equity_delivery, equity_intraday], rate_pct: 0.00375}
+      - {id: txn_xnse_futures, name: Exchange transaction charges, basis: turnover, exchanges: [XNSE], segments: [equity_futures], rate_pct: 0.00183}
+      - {id: txn_xnse_options, name: Exchange transaction charges, basis: turnover, exchanges: [XNSE], segments: [equity_options], rate_pct: 0.03553}
+      - {id: txn_xbom_options, name: Exchange transaction charges, basis: turnover, exchanges: [XBOM], segments: [equity_options], rate_pct: 0.0325}
+      - {id: txn_currency_futures, name: Exchange transaction charges, basis: turnover, exchanges: [XNSE], segments: [currency_futures], rate_pct: 0.00035}
+      - {id: txn_xmcx_futures, name: Exchange transaction charges, basis: turnover, exchanges: [XMCX], segments: [commodity_futures], rate_pct: 0.0021}
+      - {id: txn_xmcx_options, name: Exchange transaction charges, basis: turnover, exchanges: [XMCX], segments: [commodity_options], rate_pct: 0.0418}
+      - {id: sebi, name: SEBI turnover fee, basis: turnover, rate_pct: 0.0001}
+      - {id: stamp_equity_delivery, name: Stamp duty, basis: turnover, segments: [equity_delivery], sides: [BUY], rate_pct: 0.015}
+      - {id: stamp_equity_intraday, name: Stamp duty, basis: turnover, segments: [equity_intraday, equity_options, commodity_options], sides: [BUY], rate_pct: 0.003}
+      - {id: stamp_futures, name: Stamp duty, basis: turnover, segments: [equity_futures, commodity_futures], sides: [BUY], rate_pct: 0.002}
+      - {id: stamp_currency, name: Stamp duty, basis: turnover, segments: [currency_futures, currency_options], sides: [BUY], rate_pct: 0.0001}
+      - {id: dp_charges, name: DP charges (incl. GST; broker specific), basis: order, segments: [equity_delivery], sides: [SELL], rate_fixed: 15.34}
+      - id: gst
+        name: GST
+        basis: charges
+        rate_pct: 18
+        of: [brokerage, txn_xnse_equity, txn_xbom_equity, txn_xnse_futures, txn_xnse_options, txn_xbom_options, txn_currency_futures, txn_xmcx_futures, txn_xmcx_options, sebi]
+
+  # ------------------------------------------------------------------------------------
+  - effective_from: 2026-04-01
+    source: >-
+      STT revised from 1 Apr 2026: futures 0.05% (sell), options premium 0.15% (sell)
+      (Zerodha bulletin 'Revision in STT from 1st April 2026'; ClearTax).  Exchange/SEBI/stamp
+      values per Zerodha charges page retrieved 2026-10-01.  VERIFY against exchange circulars.
+    currency: INR
+    brokerage_profiles: *india_brokerage
+    charges:
+      - {id: stt_equity_delivery, name: STT, basis: turnover, segments: [equity_delivery], rate_pct: 0.1, round_to: "1"}
+      - {id: stt_equity_intraday, name: STT, basis: turnover, segments: [equity_intraday], sides: [SELL], rate_pct: 0.025, round_to: "1"}
+      - {id: stt_equity_futures, name: STT, basis: turnover, segments: [equity_futures], sides: [SELL], rate_pct: 0.05, round_to: "1"}
+      - {id: stt_equity_options, name: STT, basis: turnover, segments: [equity_options], sides: [SELL], rate_pct: 0.15, round_to: "1"}
+      - {id: ctt_commodity_futures, name: CTT, basis: turnover, segments: [commodity_futures], sides: [SELL], rate_pct: 0.01, round_to: "1"}
+      - {id: ctt_commodity_options, name: CTT, basis: turnover, segments: [commodity_options], sides: [SELL], rate_pct: 0.05, round_to: "1"}
+      - {id: txn_xnse_equity, name: Exchange transaction charges, basis: turnover, exchanges: [XNSE], segments: [equity_delivery, equity_intraday], rate_pct: 0.00307}
+      - {id: txn_xbom_equity, name: Exchange transaction charges, basis: turnover, exchanges: [XBOM], segments: [equity_delivery, equity_intraday], rate_pct: 0.00375}
+      - {id: txn_xnse_futures, name: Exchange transaction charges, basis: turnover, exchanges: [XNSE], segments: [equity_futures], rate_pct: 0.00183}
+      - {id: txn_xnse_options, name: Exchange transaction charges, basis: turnover, exchanges: [XNSE], segments: [equity_options], rate_pct: 0.03553}
+      - {id: txn_xbom_options, name: Exchange transaction charges, basis: turnover, exchanges: [XBOM], segments: [equity_options], rate_pct: 0.0325}
+      - {id: txn_currency_futures, name: Exchange transaction charges, basis: turnover, exchanges: [XNSE], segments: [currency_futures], rate_pct: 0.00035}
+      - {id: txn_xmcx_futures, name: Exchange transaction charges, basis: turnover, exchanges: [XMCX], segments: [commodity_futures], rate_pct: 0.0021}
+      - {id: txn_xmcx_options, name: Exchange transaction charges, basis: turnover, exchanges: [XMCX], segments: [commodity_options], rate_pct: 0.0418}
+      - {id: sebi, name: SEBI turnover fee, basis: turnover, rate_pct: 0.0001}
+      - {id: stamp_equity_delivery, name: Stamp duty, basis: turnover, segments: [equity_delivery], sides: [BUY], rate_pct: 0.015}
+      - {id: stamp_equity_intraday, name: Stamp duty, basis: turnover, segments: [equity_intraday, equity_options, commodity_options], sides: [BUY], rate_pct: 0.003}
+      - {id: stamp_futures, name: Stamp duty, basis: turnover, segments: [equity_futures, commodity_futures], sides: [BUY], rate_pct: 0.002}
+      - {id: stamp_currency, name: Stamp duty, basis: turnover, segments: [currency_futures, currency_options], sides: [BUY], rate_pct: 0.0001}
+      - {id: dp_charges, name: DP charges (incl. GST; broker specific), basis: order, segments: [equity_delivery], sides: [SELL], rate_fixed: 15.34}
+      - id: gst
+        name: GST
+        basis: charges
+        rate_pct: 18
+        of: [brokerage, txn_xnse_equity, txn_xbom_equity, txn_xnse_futures, txn_xnse_options, txn_xbom_options, txn_currency_futures, txn_xmcx_futures, txn_xmcx_options, sebi]

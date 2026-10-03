@@ -1,0 +1,44 @@
+# Copy to config.yaml.  Settings here are layered: built-in defaults -> this file -> BOT__* env vars.
+# NEVER put secrets (API keys, passwords, tokens) in this file; the loader rejects them.
+# Use environment variables (BOT_SECRET_<NAME>), the OS keychain or Docker secrets instead.
+
+mode: live              # "live" is the shipped default; "paper" switches everything to paper
+base_currency: USD      # the customer's base currency (INR, USD, EUR ...)
+jurisdiction: null      # 2-letter country code, e.g. IN or US
+
+data_dir: data          # one database per mode: data/live.db, data/paper.db ...
+
+market_data:
+  stale_quote_seconds: 5          # older quotes make an instrument untradeable
+  stale_quote_overrides: {}       # e.g. {XNSE: 2}
+  fx_stale_seconds: 60
+
+clock:
+  max_drift_ms: 500
+
+retention:
+  audit_retention_days: 1825      # 5 years (India's retail algo framework)
+  min_free_disk_mb: 1024
+
+logging:
+  level: INFO
+  retention_days: 30
+
+# ---------------------------------------------------------------- what to trade (the setup wizard writes these)
+brokers: []             # e.g. - {name: alpaca-live, adapter: alpaca, account_id: "PA123", instruments: ["XNAS:AAPL", "XNAS:MSFT"]}
+strategies: []          # e.g. - {id: trend_following, instruments: ["XNAS:AAPL"], broker: alpaca-live, timeframe: 1d}
+
+dashboard:
+  enabled: false
+  host: 127.0.0.1       # use 0.0.0.0 only behind HTTPS (tls_cert / tls_key) and an ip_allowlist
+  port: 8443
+  ip_allowlist: []      # e.g. ["203.0.113.0/24"]; empty = any address (login still needs password + 2FA)
+
+telegram:
+  enabled: false
+  allowed_user_ids: []  # numeric Telegram user ids; nobody else gets a reply
+
+seller_jurisdictions: []
+ai: {}                  # AI layer: off unless you add your own Anthropic key and set enabled: true
+learning: {}
+notifications: {}       # e-mail / SMS channels

@@ -1,0 +1,107 @@
+site_name: Trading Bot
+site_description: Documentation for the trading bot (customer edition)
+docs_dir: docs
+strict: false
+theme:
+  name: material
+  palette:
+    - scheme: default
+    - scheme: slate
+  features:
+    - navigation.sections
+    - navigation.top
+    - search.suggest
+    - content.code.copy
+markdown_extensions:
+  - admonition
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.superfences
+nav:
+  - Home: index.md
+  - Getting started:
+      - Install: guides/install.md
+      - Running on a VPS: guides/vps.md
+      - Running on a small PC: guides/small-pc.md
+      - Updates and rollback: guides/updates.md
+  - Broker quick-starts:
+      - India:
+          - Zerodha: quickstart/zerodha.md
+          - Upstox: quickstart/upstox.md
+          - Angel One: quickstart/angelone.md
+          - Dhan: quickstart/dhan.md
+          - Fyers: quickstart/fyers.md
+          - ICICI Direct Breeze: quickstart/breeze.md
+          - Kotak Neo: quickstart/kotakneo.md
+      - United States:
+          - Alpaca: quickstart/alpaca.md
+          - Tradier: quickstart/tradier.md
+          - Schwab: quickstart/schwab.md
+          - Tradovate: quickstart/tradovate.md
+      - Global:
+          - Interactive Brokers: quickstart/ibkr.md
+          - OANDA: quickstart/oanda.md
+          - Saxo: quickstart/saxo.md
+          - cTrader: quickstart/ctrader.md
+          - MetaTrader 5: quickstart/mt5.md
+          - Crypto (CCXT): quickstart/ccxt.md
+          - Paper only: quickstart/paper.md
+  - Using the bot:
+      - Risk guide: guides/risk-guide.md
+      - Strategy guides:
+          - Overview: strategies/README.md
+          - Trend following: strategies/trend_following.md
+          - Mean reversion: strategies/mean_reversion.md
+          - Volatility-targeted core: strategies/vol_targeted_core.md
+          - Cross-sectional momentum: strategies/cross_sectional_momentum.md
+          - Pairs: strategies/pairs_stat_arb.md
+          - Opening-range breakout: strategies/opening_range_breakout.md
+          - AI swing: strategies/ai_swing.md
+          - Options spreads: strategies/options_spreads.md
+      - TradingView webhooks: webhooks/tradingview.md
+      - The AI assistant: ai.md
+  - Compliance:
+      - Overview: compliance.md
+      - India (SEBI retail algo): india-compliance.md
+      - India static IP: india-static-ip.md
+      - United States: us-compliance.md
+  - Validation:
+      - Live validation: live-validation.md
+      - 14-day soak: soak.md
+      - Backtest versus paper: backtest-vs-paper.md
+      - Security review: security-review.md
+      - Transparency: transparency/README.md
+      - Track-record template: transparency/track-record-template.md
+  - Help:
+      - Troubleshooting: guides/troubleshooting.md
+      - FAQ: guides/faq.md
+      - Video script outlines: guides/video-scripts.md
+  - Legal:
+      - Disclaimer: disclaimer.md
+      - Privacy: privacy.md
+  - For developers:
+      - Architecture: architecture.md
+      - Risk Engine: risk.md
+      - Order management: oms.md
+      - Licensing: licensing.md
+      - Rules data: rules-data-updates.md
+      - Adapter SDK: adapter-sdk.md
+      - Broker adapter notes:
+          - Zerodha: brokers/zerodha.md
+          - Upstox: brokers/upstox.md
+          - Angel One: brokers/angelone.md
+          - Dhan: brokers/dhan.md
+          - Fyers: brokers/fyers.md
+          - Breeze: brokers/breeze.md
+          - Kotak Neo: brokers/kotakneo.md
+          - Alpaca: brokers/alpaca.md
+          - Tradier: brokers/tradier.md
+          - Schwab: brokers/schwab.md
+          - IBKR: brokers/ibkr.md
+          - Tradovate: brokers/tradovate.md
+          - OANDA: brokers/oanda.md
+          - Saxo: brokers/saxo.md
+          - cTrader: brokers/ctrader.md
+          - MT5: brokers/mt5.md
+          - CCXT: brokers/ccxt.md
