@@ -1,4 +1,4 @@
-**Task 7 in progress: Phase A (gap analysis) done; next Phase B, gap G-09 (see `SPEC_GAPS.md` work list). Read `SPEC_GAPS.md`, `BUGS.md` (Task 7 section) first.**
+**Task 7 in progress: Phase B. Closed so far: G-09, G-10, G-24, G-13, G-11, G-12, G-23, G-14, G-04, G-15, G-16, G-06, G-05, G-07. Next: G-08, then G-03, G-18, G-19, G-17, G-20, G-01, G-02 (see `SPEC_GAPS.md` work list and Phase B log). Work and commits are in the local repo `~/dev/work` (the iCloud Desktop repo could not write its git index: disk 98 % full); bring them back with `git format-patch` / `git am` once Desktop git works (its working tree still holds the uncommitted Phase A docs).**
 
 _Task 6 complete (summary below)._
 
