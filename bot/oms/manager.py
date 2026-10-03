@@ -54,6 +54,7 @@ from bot.core.journal.writeahead import Intent, WriteAhead
 from bot.core.market import Quote
 from bot.core.money import Money
 from bot.core.orders import Fill, Order, OrderAck, OrderRequest
+from bot.markets.pack import DataDrivenRulePack
 from bot.markets.registry import RulePackRegistry
 from bot.oms.config import OmsConfig
 from bot.oms.errors import (
@@ -68,7 +69,7 @@ from bot.oms.handle import AdapterHandle
 from bot.oms.locks import InstrumentLocks
 from bot.oms.settlement import SettlementTracker
 from bot.oms.states import check_transition
-from bot.oms.store import FillOutcome, OmsStore, OrderMeta
+from bot.oms.store import OmsStore, OrderMeta, TradeTotals
 from bot.risk.alerts import Alert, AlertLevel
 from bot.risk.errors import ApprovalError
 from bot.risk.switch_state import KillSwitchState
@@ -191,6 +192,9 @@ class OrderManager:
 
         self.protection = ProtectionManager(self)
         self.margin = MarginMonitor(self)  # SPEC §8.3: critical margin -> reduce largest risk first
+        # high/low since each position opened (MAE/MFE) and the instruments known to be flat
+        self._extremes: dict[tuple[str, str], tuple[Decimal | None, Decimal | None]] = {}
+        self._flat: set[tuple[str, str]] = set()
 
     # ------------------------------------------------------------------ small helpers
     def alert(self, level: AlertLevel, code: str, message: str, **details: Any) -> None:
@@ -291,7 +295,15 @@ class OrderManager:
             self._compliance_tags.pop(next(iter(self._compliance_tags)))
 
     # ------------------------------------------------------------ submit (single entry point)
-    async def submit(self, approved: ApprovedOrder, *, adapter: str) -> Order:
+    async def submit(
+        self,
+        approved: ApprovedOrder,
+        *,
+        adapter: str,
+        attribution: Mapping[str, str] | None = None,
+    ) -> Order:
+        """``attribution`` (entries): what the trade journal needs about the decision, e.g.
+        ``signal_ts``, ``parameters_hash``, ``ai_verdict``, ``ai_thesis`` (SPEC §7.1)."""
         now = self.clock.now()
         try:
             verified = self.risk.require_approval(approved, now)
@@ -333,6 +345,7 @@ class OrderManager:
                 risk_amount=verified.risk_amount.amount if verified.risk_amount else None,
                 freeze_quantity=verified.freeze_quantity,
                 group_id=verified.group_id,
+                attribution=dict(attribution) if attribution and kind == "entry" else None,
             )
             chunks = self._slice_plan(verified)
             if len(chunks) > 1:
@@ -863,9 +876,14 @@ class OrderManager:
             multiplier=spec.multiplier if spec else Decimal(1),
             now=self.clock.now(),
             expected_price=meta.expected_price,
+            price_divisor=spec.price_divisor if spec else Decimal(1),
+            fee=self._fee_in_instrument_currency(fill, spec),
+            entry_cid=meta.parent_id or cid,
         )
         if not outcome.applied:
             return False
+        self._extremes.pop((adapter, key), None)  # the fill moved them; reload on the next quote
+        self._flat.discard((adapter, key))
         if self.settlement is not None and spec is not None:
             self.settlement.on_fill(adapter, fill, order.request, spec)
         self._index(adapter, updated)
@@ -873,28 +891,44 @@ class OrderManager:
         if meta.parent_id:
             self.derive_parent(meta.parent_id)
         await self.protection.on_position_change(adapter, key, meta, outcome)
-        if (
-            outcome.closed_quantity > 0
-            and outcome.position is not None
-            and outcome.position.quantity == 0
-        ):
-            self._record_trade(adapter, meta, order, fill, outcome)
+        if outcome.trade is not None:  # flat again (or flipped): the whole round trip
+            self._record_trade(adapter, meta, fill, outcome.trade)
         self.beat()
         return True
 
-    def _record_trade(
-        self, adapter: str, meta: OrderMeta, order: Order, fill: Fill, outcome: FillOutcome
-    ) -> None:
-        """A completed round trip for the learning loop (SPEC §7.1); skipped (with an alert) if the
-        P&L cannot be expressed in the base currency."""
+    def _fee_in_instrument_currency(self, fill: Fill, spec: InstrumentSpec | None) -> Decimal:
+        """The fill's commission in the instrument's currency (converted when the broker charged in
+        another one; unconvertible fees are left out with an alert rather than guessed)."""
+        if fill.fees is None or spec is None:
+            return ZERO
+        ccy = spec.instrument.currency
+        if fill.fees.currency == ccy:
+            return fill.fees.amount
+        try:
+            if self.fx is not None:
+                return Decimal(self.fx.convert(fill.fees, ccy).amount)
+        except Exception as exc:
+            self.alert(AlertLevel.WARNING, "oms.fee_unconverted", f"{fill.fill_id}: {exc}")
+            return ZERO
+        self.alert(
+            AlertLevel.WARNING,
+            "oms.fee_unconverted",
+            f"{fill.fill_id}: fee in {fill.fees.currency}, no FX to {ccy}",
+        )
+        return ZERO
+
+    def _record_trade(self, adapter: str, meta: OrderMeta, fill: Fill, trade: TradeTotals) -> None:
+        """A completed round trip for the learning loop and the breakers (SPEC §7.1, §8.3).
+
+        Every partial exit is part of it; costs are every commission paid for it; the signal and
+        order times, parameters hash and AI verdict come from the order that opened it.  Skipped
+        (with an alert) if the P&L cannot be expressed in the base currency."""
         spec = self.spec_for(fill.instrument_key)
-        if spec is None or outcome.opened_at is None:
+        if spec is None:
             return
         ccy = spec.instrument.currency
-        fees = fill.fees.amount if fill.fees and fill.fees.currency == ccy else ZERO
-        gross = outcome.realized_pnl
         try:
-            net = Money(amount=gross - fees, currency=ccy)
+            net = Money(amount=trade.gross_pnl - trade.fees, currency=ccy)
             base = (
                 net
                 if ccy == self.base_currency
@@ -907,42 +941,96 @@ class OrderManager:
                     f"no FX to express the P&L of {fill.instrument_key} in {self.base_currency}",
                 )
                 return
-            costs = Money(amount=fees, currency=ccy)
-            costs_base = (
-                costs if ccy == self.base_currency else self.fx.convert(costs, self.base_currency)
-            )
+
+            def to_base(m: Money) -> Money:
+                return m if ccy == self.base_currency else self.fx.convert(m, self.base_currency)
+
+            costs_base = to_base(Money(amount=trade.fees, currency=ccy))
+            entry_meta = self.store.meta(trade.entry_cid) if trade.entry_cid else None
+            entry_order = self.get_order(trade.entry_cid) if trade.entry_cid else None
+            info = dict(entry_meta.attribution or {}) if entry_meta else {}
             now = self.clock.now()
-            entry_fill = outcome.opened_at
-            # the average *before* this closing fill (after a full close the stored average is zero)
-            entry_price = (
-                outcome.previous_avg_price if outcome.previous_avg_price > 0 else fill.price
+            opened = trade.opened_at
+            order_ts = min(entry_order.request.created_at, opened) if entry_order else opened
+            signal_ts = _parse_ts(info.get("signal_ts"), default=order_ts)
+            signal_ts = min(signal_ts, order_ts)
+            long_ = fill.side is Side.SELL  # the closing fill sells a long
+            per_unit = spec.multiplier / spec.price_divisor
+            slippage = None
+            if trade.expected_entry_price is not None:
+                adverse = (trade.entry_price - trade.expected_entry_price) * (1 if long_ else -1)
+                slippage = to_base(Money(amount=adverse * trade.quantity * per_unit, currency=ccy))
+            mae = (
+                (trade.entry_price - trade.min_price)
+                if long_
+                else (trade.max_price - trade.entry_price)
             )
-            self.journal.record_trade(
-                TradeRecord(
-                    strategy_id=meta.strategy_id,
-                    strategy_version=order.request.strategy_version,
-                    instrument_key=fill.instrument_key,
-                    market=spec.instrument.exchange,
-                    regime_label=self._regime_label(spec.instrument.exchange, entry_fill),
-                    side=Side.BUY if fill.side is Side.SELL else Side.SELL,
-                    quantity=outcome.closed_quantity,
-                    signal_ts=min(order.request.created_at, entry_fill),
-                    order_ts=min(order.request.created_at, entry_fill),
-                    entry_fill_ts=entry_fill,
-                    closed_at=max(now, entry_fill),
-                    expected_entry_price=outcome.previous_expected_price,
-                    actual_entry_price=entry_price,
-                    exit_price=fill.price,
-                    costs=costs_base,
-                    holding_seconds=max(0, int((now - entry_fill).total_seconds())),
-                    exit_reason=meta.kind,
-                    pnl_instrument=net,
-                    pnl_base=base,
-                )
+            mfe = (
+                (trade.max_price - trade.entry_price)
+                if long_
+                else (trade.entry_price - trade.min_price)
             )
+            record = TradeRecord(
+                strategy_id=meta.strategy_id if not entry_meta else entry_meta.strategy_id,
+                strategy_version=(
+                    entry_order.request.strategy_version if entry_order else "unknown"
+                ),
+                parameters_hash=info.get("parameters_hash"),
+                instrument_key=fill.instrument_key,
+                market=spec.instrument.exchange,
+                regime_label=self._regime_label(spec.instrument.exchange, opened),
+                side=Side.BUY if long_ else Side.SELL,
+                quantity=trade.quantity,
+                signal_ts=signal_ts,
+                order_ts=order_ts,
+                entry_fill_ts=opened,
+                closed_at=max(now, opened),
+                expected_entry_price=trade.expected_entry_price,
+                actual_entry_price=trade.entry_price,
+                exit_price=trade.exit_price,
+                slippage=slippage,
+                costs=costs_base,
+                mae=max(mae, ZERO),
+                mfe=max(mfe, ZERO),
+                holding_seconds=max(0, int((now - opened).total_seconds())),
+                ai_verdict=info.get("ai_verdict"),
+                ai_thesis=info.get("ai_thesis"),
+                exit_reason=meta.kind,
+                pnl_instrument=net,
+                pnl_base=base,
+            )
+            self.journal.record_trade(record)
         except Exception as exc:  # recording a trade must never break fill handling
             self.alert(
                 AlertLevel.WARNING, "oms.trade_not_recorded", f"{fill.instrument_key}: {exc}"
+            )
+            return
+        self._feed_breakers(record, spec)
+
+    def _feed_breakers(self, record: TradeRecord, spec: InstrumentSpec) -> None:
+        """Consecutive losses pause a strategy for the day (SPEC §8.3): the Risk Engine counts every
+        closed round trip.  A failure to count is an alert, never a lost fill."""
+        try:
+            exchange = spec.instrument.exchange
+            pack = self.registry.pack_for_exchange(exchange) if self.registry else None
+            day = (
+                pack.local_date(exchange, record.closed_at)
+                if isinstance(pack, DataDrivenRulePack)
+                else record.closed_at.date()
+            )
+            if self.risk.engine.record_trade_closed(
+                record.strategy_id, record.pnl_base, record.closed_at, day
+            ):
+                self.alert(
+                    AlertLevel.WARNING,
+                    "oms.strategy_paused",
+                    f"{record.strategy_id} paused for the day after consecutive losses",
+                )
+        except Exception as exc:
+            self.alert(
+                AlertLevel.CRITICAL,
+                "oms.breaker_not_fed",
+                f"{record.strategy_id}: the consecutive-loss breaker missed a trade ({exc})",
             )
 
     def _regime_label(self, exchange: str, when: datetime) -> str | None:
@@ -1071,7 +1159,44 @@ class OrderManager:
 
     async def on_quote(self, adapter: str, quote: Quote) -> None:
         self.quotes[quote.instrument_key] = quote
+        self._note_extremes(adapter, quote)
         await self.protection.on_quote(adapter, quote)
+
+    def forget_extremes(self) -> None:
+        self._extremes.clear()
+        self._flat.clear()
+
+    def _note_extremes(self, adapter: str, quote: Quote) -> None:
+        """Track the high and low since a position opened (MAE/MFE, SPEC §7.1); the journal is
+        written only when a quote goes beyond them."""
+        price = quote.reference_price
+        if price is None:
+            return
+        key = (adapter, quote.instrument_key)
+        if key in self._flat:
+            return
+        known = self._extremes.get(key)
+        if known is None:
+            pos = self.store.position(adapter, quote.instrument_key)
+            if pos is None or pos.quantity == 0:
+                self._flat.add(key)
+                return
+            known = self.store.extremes(adapter, quote.instrument_key)
+        high, low = known
+        if high is not None and low is not None and low <= price <= high:
+            self._extremes[key] = known
+            return
+        try:
+            self.store.note_price(adapter, quote.instrument_key, price)
+        except Exception as exc:  # statistics only: never in the way of protection
+            self.alert(
+                AlertLevel.WARNING, "oms.extremes_not_saved", f"{quote.instrument_key}: {exc}"
+            )
+            return
+        self._extremes[key] = (
+            price if high is None else max(high, price),
+            price if low is None else min(low, price),
+        )
 
     # ------------------------------------------------------------ chase (limit-first execution)
     async def chase_working_orders(self) -> int:
@@ -1106,3 +1231,13 @@ class OrderManager:
 
     def positions(self, adapter: str | None = None) -> list[Any]:
         return self.store.positions(adapter)
+
+
+def _parse_ts(value: str | None, *, default: datetime) -> datetime:
+    if not value:
+        return default
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError:
+        return default
+    return parsed if parsed.tzinfo is not None else default

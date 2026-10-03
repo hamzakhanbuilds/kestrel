@@ -305,9 +305,9 @@ Numbering continues from Task 6. "Found by: Task 7 Phase A" means found while co
 - Reproduction: open a position with a fill carrying fees, close it with a fill carrying fees; the `TradeRecord` has `costs` = the closing fees only and `pnl_base` = gross − closing fees.
 - Expected vs actual: costs = entry + exit fees, net P&L = gross − all fees; actual: entry fees vanish, so every trade looks better than it was (expectancy, allocation, auto-demotion and the measured-cost calibration all read it).
 - Root cause: `OrderManager._record_trade` only sees the closing fill; positions do not carry the fees paid to open them.
-- Fix: (Phase D)
-- Regression test: (Phase D)
-- Status: open
+- Fix: positions keep the fees paid to open them (`entry_fees`, migration 0005); a closing fill releases the closed share; the trade's costs are every commission of the round trip and its net P&L subtracts them all.
+- Regression test: `tests/oms/test_trade_journal.py::test_costs_include_the_entry_commission_and_times_come_from_the_entry`
+- Status: fixed (Task 7, with gap G-06)
 
 ### BUG-035 — A recorded trade's signal and order times are the closing order's, not the entry's
 - Severity: MEDIUM
@@ -316,9 +316,9 @@ Numbering continues from Task 6. "Found by: Task 7 Phase A" means found while co
 - Reproduction: any trade closed by a stop: `signal_ts` and `order_ts` are clamped to `min(stop order created, entry fill)`, i.e. they equal the entry fill time or the stop's creation time.
 - Expected vs actual: the entry signal's time and the entry order's time; actual: meaningless values, so signal-to-fill latency cannot be measured.
 - Root cause: `_record_trade` uses `order.request.created_at` of the closing order.
-- Fix: (Phase D)
-- Regression test: (Phase D)
-- Status: open
+- Fix: the position remembers the order that opened it (`entry_cid`); the trade takes the entry order's creation time and the signal time the runner passes with the entry (`submit(attribution=)`).
+- Regression test: `tests/oms/test_trade_journal.py::test_costs_include_the_entry_commission_and_times_come_from_the_entry`
+- Status: fixed (Task 7, with gap G-06)
 
 ### BUG-036 — The OMS's realised P&L ignores the price divisor (LSE prices in pence)
 - Severity: HIGH
@@ -327,9 +327,9 @@ Numbering continues from Task 6. "Found by: Task 7 Phase A" means found while co
 - Reproduction: an LSE instrument with `price_divisor=100` (prices in GBX): buy 100 at 1000p, sell at 1010p. Realised P&L should be £10; the trade records £1,000.
 - Expected vs actual: P&L in the instrument currency = price difference × quantity × multiplier ÷ divisor; actual: the divisor is ignored, so P&L and the trade figures are 100 times too large for every pence-quoted instrument; the learning loop, reports and statements read them.
 - Root cause: `OmsStore.record_fill` multiplies by `multiplier` only; every other money path (`InstrumentSpec.notional`, sizing, settlement, margin) divides by `price_divisor`.
-- Fix: (Phase D)
-- Regression test: (Phase D)
-- Status: open
+- Fix: `OmsStore.record_fill` divides by `price_divisor` like every other money path.
+- Regression test: `tests/oms/test_trade_journal.py::test_pence_quoted_pnl_is_divided_by_the_price_divisor`
+- Status: fixed (Task 7, with gap G-06)
 
 ### BUG-037 — Price bands and the short-sale trigger were measured from the last bar, not yesterday's close
 - Severity: HIGH
@@ -352,6 +352,39 @@ Numbering continues from Task 6. "Found by: Task 7 Phase A" means found while co
 - Fix: the trigger is rule data (`short_sale_trigger_pct`, `short_sale_price_test`) evaluated by every pack from the previous close and the last price; the runtime remembers the trigger day and carries it to the next trading day. Japan's price restriction uses the same mechanism (stricter: above the last trade).
 - Regression test: `tests/test_rules.py::TestInternationalPacks::test_the_us_short_sale_restriction_triggers_on_a_ten_percent_fall`, `tests/runtime/test_runner_context.py::test_a_short_sale_restriction_carries_over_to_the_next_trading_day`
 - Status: fixed
+
+### BUG-039 — Partial exits were left out of the trade journal
+- Severity: MEDIUM
+- Area: oms (trade journal)
+- Found by: Task 7 Phase B (G-06, reading `_record_trade`)
+- Reproduction: close half a position with a target, the rest with the stop: one trade is recorded with the second half's quantity and P&L only.
+- Expected vs actual: one round trip with the whole quantity, P&L and costs; actual: the first exit's P&L and fees vanished from the journal (and from every statistic built on it).
+- Root cause: a trade was only recorded for the fill that made the position flat, from that fill's numbers.
+- Fix: the position row accumulates the round trip (closed quantity, entry and exit value, realised P&L, fees) across partial exits; the trade is recorded from the totals when it is flat again or flips.
+- Regression test: `tests/oms/test_trade_journal.py::test_partial_exits_are_part_of_the_round_trip`
+- Status: fixed
+
+### BUG-040 — The consecutive-loss breaker was never fed in the running bot
+- Severity: HIGH
+- Area: oms / risk (SPEC §8.3 breakers)
+- Found by: Task 7 Phase B (G-06)
+- Reproduction: four losing round trips in a row for one strategy: it keeps opening trades.
+- Expected vs actual: after `consecutive_loss_limit` losses the strategy is paused for the day; actual: `RiskEngine.record_trade_closed` had no caller outside its unit tests.
+- Root cause: the breaker was built and tested in Task 2, but the OMS (Task 3) never reported closed trades to it.
+- Fix: every recorded round trip is passed to `record_trade_closed` with the exchange-local trading day; a failure to count raises a CRITICAL alert.
+- Regression test: `tests/oms/test_trade_journal.py::test_consecutive_losing_round_trips_pause_the_strategy`
+- Status: fixed
+
+### BUG-041 — Measured fee rates ignore contract multipliers and price divisors
+- Severity: LOW
+- Area: learning (measured costs)
+- Found by: Task 7 Phase B (G-06 sweep for the BUG-036 pattern)
+- Reproduction: `measured_costs(trades)` as the learning loop calls it, for a futures contract (multiplier 50) or a pence-quoted stock.
+- Expected vs actual: fees as basis points of the traded notional; actual: the notional is quantity x price (the loop passes no multipliers), so futures fee rates are 50 times too high and pence-quoted ones 100 times too low.
+- Root cause: `TradeRecord` carries no notional and the loop passes no multipliers.
+- Fix: (Phase D)
+- Regression test: (Phase D)
+- Status: open
 
 ### Triage of the notes made during Phase 1
 - bandit's 51 `assert` findings (32 in the Risk Engine): all are `... is not None` type narrowing (`tests/risk/test_asserts_are_only_type_narrowing.py` keeps it that way), and every

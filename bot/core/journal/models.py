@@ -242,6 +242,8 @@ class OmsOrderRow(Base):
     freeze_quantity: Mapped[Decimal | None] = mapped_column(DecimalText, nullable=True)
     group_id: Mapped[str | None] = mapped_column(sa.String(40), nullable=True)
     expected_price: Mapped[Decimal | None] = mapped_column(DecimalText, nullable=True)
+    # JSON: what the trade journal needs about the entry (signal time, parameters hash, AI verdict)
+    attribution: Mapped[str | None] = mapped_column(sa.Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(UtcDateTime)
 
 
@@ -260,6 +262,18 @@ class OmsPositionRow(Base):
     updated_at: Mapped[datetime] = mapped_column(UtcDateTime)
     # the price expected when the entry orders were handed to the broker (weighted like avg_price)
     expected_price: Mapped[Decimal | None] = mapped_column(DecimalText, nullable=True)
+    # fees paid to open what is still held (instrument currency), the order that opened it, and the
+    # highest and lowest prices seen since (for MAE/MFE): SPEC §7.1
+    entry_fees: Mapped[Decimal | None] = mapped_column(DecimalText, nullable=True)
+    entry_cid: Mapped[str | None] = mapped_column(sa.String(40), nullable=True)
+    max_price: Mapped[Decimal | None] = mapped_column(DecimalText, nullable=True)
+    min_price: Mapped[Decimal | None] = mapped_column(DecimalText, nullable=True)
+    # the round trip so far (partial exits included); a trade is recorded when it is flat again
+    closed_qty: Mapped[Decimal | None] = mapped_column(DecimalText, nullable=True)
+    entry_value: Mapped[Decimal | None] = mapped_column(DecimalText, nullable=True)
+    exit_value: Mapped[Decimal | None] = mapped_column(DecimalText, nullable=True)
+    realized_pnl: Mapped[Decimal | None] = mapped_column(DecimalText, nullable=True)
+    exit_fees: Mapped[Decimal | None] = mapped_column(DecimalText, nullable=True)
 
 
 class OmsProtectionRow(Base):

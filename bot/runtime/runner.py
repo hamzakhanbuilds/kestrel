@@ -29,6 +29,7 @@ from bot.core.instruments import InstrumentSpec
 from bot.core.market import Bar
 from bot.core.orders import Order, OrderRequest, Signal
 from bot.interfaces.service import StrategySwitchboard
+from bot.learning.versions import params_hash
 from bot.markets.types import CircuitLock
 from bot.oms.errors import (
     AdapterBlockedError,
@@ -202,7 +203,24 @@ class StrategyRunner:
         if not decision.approved or decision.approved_order is None:
             report.rejected[f"{decision.rejected_by}: {decision.reason[:80]}"] += 1
             return
-        await self._submit(decision.approved_order, binding.adapter, signal, report)
+        await self._submit(
+            decision.approved_order,
+            binding.adapter,
+            signal,
+            report,
+            attribution=self._attribution(binding, signal),
+        )
+
+    @staticmethod
+    def _attribution(binding: StrategyBinding, signal: Signal) -> dict[str, str]:
+        """What the trade journal records about this decision (SPEC §7.1)."""
+        out = {
+            "signal_ts": signal.created_at.isoformat(),
+            "parameters_hash": params_hash(binding.strategy.params),
+        }
+        if signal.signal_id:
+            out["signal_id"] = signal.signal_id
+        return out
 
     def _priced(self, signal: Signal, spec: InstrumentSpec, adapter: str) -> Signal:
         """Entries are always limit orders (the OMS refuses market entries).
@@ -236,10 +254,16 @@ class StrategyRunner:
         )
 
     async def _submit(
-        self, approved: ApprovedOrder, adapter: str, signal: Signal | None, report: BarReport
+        self,
+        approved: ApprovedOrder,
+        adapter: str,
+        signal: Signal | None,
+        report: BarReport,
+        *,
+        attribution: dict[str, str] | None = None,
     ) -> None:
         try:
-            await self.oms.submit(approved, adapter=adapter)
+            await self.oms.submit(approved, adapter=adapter, attribution=attribution)
         except _OMS_REFUSALS as exc:
             report.rejected[f"oms: {type(exc).__name__}"] += 1
             self.oms.alert(

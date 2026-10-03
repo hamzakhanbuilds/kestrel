@@ -473,6 +473,7 @@ async def startup_recovery(m: OrderManager) -> StartupReport:
 async def run_cycle(m: OrderManager) -> dict[str, Any]:
     """One pass of everything the OMS does on a timer.  Call every ``reconcile_interval``."""
     out: dict[str, Any] = {}
+    m.forget_extremes()  # positions set outside fills (adoption, corporate actions) are picked up
     out["unknown_resolved"] = await m.resolve_unknown_orders()
     for name, handle in m.handles.items():
         if handle.blocked_reason is not None:
