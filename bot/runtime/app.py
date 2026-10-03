@@ -106,6 +106,7 @@ from bot.risk.signing import write_signed_limits
 from bot.risk.system import RiskSystem
 from bot.runtime import feeds
 from bot.runtime.context import ContextBuilder
+from bot.runtime.corporate import CorporateActionFile, CorporateActionRunner
 from bot.runtime.correlation import BarCorrelations
 from bot.runtime.credentials import build_adapter_kwargs
 from bot.runtime.outage import OutageMonitor
@@ -120,6 +121,7 @@ __all__ = ["AdapterInstrumentSource", "BuildError", "StartResult", "TradingApp",
 FEED_HEARTBEAT_SECONDS = 60
 OUTAGE_CHECK_SECONDS = 15.0
 EVENT_CALENDAR_WARN_DAYS = 14
+CORPORATE_ACTION_CHECK_SECONDS = 60.0
 ACCOUNT_REFRESH_SECONDS = 30.0
 
 
@@ -408,6 +410,7 @@ class TradingApp:
                 ),
             )
         s.spawn("oms-cycle", self._oms_loop)
+        s.spawn("corporate-actions", self._corporate_action_loop)
         s.spawn("sessions", self._session_loop)
 
     def _start_trading_loops(self) -> None:
@@ -541,6 +544,20 @@ class TradingApp:
                     )
             except Exception as exc:
                 self.oms.alert(AlertLevel.WARNING, "runtime.alert_rules_failed", type(exc).__name__)
+
+    async def _corporate_action_loop(self) -> None:
+        sources: list[Any] = [
+            CorporateActionFile(Path(self.config.data_dir) / "corporate_actions.yaml")
+        ]
+        sources += [
+            fn
+            for adapter in self.adapters.values()
+            if (fn := getattr(adapter, "corporate_actions", None)) is not None
+        ]
+        runner = CorporateActionRunner(self.oms, self.bars, sources)
+        while not self.stop_event.is_set():
+            await runner.tick()
+            await self.sleep(CORPORATE_ACTION_CHECK_SECONDS)
 
     def markets_open(self) -> bool:
         """Whether any traded instrument's market is in session now (unknown counts as open)."""

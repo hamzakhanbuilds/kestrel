@@ -10,6 +10,7 @@ from bot.core.clock import ClockCheck
 from bot.core.market import Bar, Quote
 from bot.core.money import Money
 from bot.core.orders import AccountSummary
+from bot.data.corporate_actions import CorporateAction, adjust_bars
 from bot.risk.context import AccountSnapshot
 
 __all__ = ["AccountBook", "BarStore", "ClockState", "QuoteBook"]
@@ -30,6 +31,16 @@ class BarStore:
         held.append(bar)
         del held[: -self._capacity]
         return True
+
+    def adjust(self, key: str, actions: Sequence[CorporateAction]) -> int:
+        """Back-adjust the held history of ``key`` for splits/bonuses; returns the bars changed."""
+        held = self._bars.get(key)
+        if not held:
+            return 0
+        adjusted = adjust_bars(held, actions)
+        changed = sum(1 for a, b in zip(held, adjusted, strict=True) if a != b)
+        self._bars[key] = adjusted
+        return changed
 
     def get(self, key: str, n: int | None = None) -> Sequence[Bar]:
         held = self._bars.get(key, [])

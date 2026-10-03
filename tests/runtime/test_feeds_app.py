@@ -401,6 +401,7 @@ async def test_the_paper_bot_starts_trades_and_stops_without_closing_anything(
             "fills:paper",
             "quotes:paper",
             "oms-cycle",
+            "corporate-actions",
             "sessions",
             "alert-rules",
             "outages",
