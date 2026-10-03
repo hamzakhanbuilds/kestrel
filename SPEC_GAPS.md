@@ -214,7 +214,7 @@ rows are 🟡 even though the library code and its tests are complete.
 | 8.3 in-trade | Trailing and time stops per strategy | ✅ | `bot/risk/stops.py`; `tests/risk/test_components.py` | — |
 | 8.3 in-trade | Gap through stop: market exit (limit-with-offset configurable) | ✅ | `bot/risk/stops.py::GapMode`; `tests/oms/test_protection.py` | — |
 | 8.3 in-trade | Margin monitor: warning blocks new entries | ✅ | engine margin level check; `tests/risk/test_policy_checks.py` | — |
-| 8.3 in-trade | Margin monitor: critical → reduce largest-risk positions first | ❌ | `bot/risk/margin.py::reduce_actions` computes the order but **nothing in the running bot acts on it** | G-09 |
+| 8.3 in-trade | Margin monitor: critical → reduce largest-risk positions first | ✅ | `bot/oms/margin.py::MarginMonitor`, run on every account refresh (`bot/runtime/feeds.py::refresh_accounts`); `tests/oms/test_margin_monitor.py`, `tests/runtime/test_feeds_app.py::test_every_account_refresh_runs_the_margin_monitor` | G-09 closed |
 | 8.3 breakers | Daily, weekly, max-DD halts on equity incl. unrealised P&L, base currency | ✅ | `tests/risk/test_breakers.py` | — |
 | 8.3 breakers | Consecutive-loss breaker per strategy per day | ✅ | same | — |
 | 8.3 breakers | Volatility breaker halves new sizes | ✅ | `bot/risk/engine.py` (volatility multiplier); `tests/risk/test_breakers.py` | — |
@@ -404,3 +404,5 @@ tests are complete and only a check against a real service remains).
 ## Phase B log
 
 (entries are added as each gap closes)
+
+* **G-09 margin monitor** — `MarginMonitor` (OMS) closes the adapter's largest-risk position through the Risk Engine's exit approval while margin usage is CRITICAL, one at a time with a settle interval, skipping instruments with a working exit, alerting at every step; unusable limits change nothing and alert. Tests: `tests/oms/test_margin_monitor.py` (6), runtime wiring test.

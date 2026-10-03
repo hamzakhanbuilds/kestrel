@@ -272,6 +272,33 @@ async def test_accounts_refresh_and_beat_and_an_unreadable_account_is_reported(r
     assert rig.alerts("runtime.account_unreadable")
 
 
+async def test_every_account_refresh_runs_the_margin_monitor(rig: Rig) -> None:
+    """SPEC §8.3: critical margin reduces the largest-risk position first, from the running bot's account refresh (G-09)."""
+    await rig.start()
+    await rig.manager.submit(rig.approve(), adapter=ADAPTER)
+    assert rig.position() > 0
+    real = rig.broker.account_summary
+
+    async def critical() -> Any:
+        s = await real()
+        return s.model_copy(
+            update={
+                "margin_used": s.equity,
+                "margin_available": s.equity.model_copy(update={"amount": D(0)}),
+            }
+        )
+
+    rig.broker.account_summary = critical  # type: ignore[method-assign]
+    stop = asyncio.Event()
+    await asyncio.wait_for(
+        feeds.refresh_accounts(
+            rig.manager, AccountBook(), rig.h.clock, sleep=Sleeper(stop, 1), stop=stop
+        ),
+        timeout=5,
+    )
+    assert rig.position() == 0 and rig.alerts("oms.margin_reduce")
+
+
 async def test_the_clock_check_is_stored_and_a_drift_is_a_critical_alert(rig: Rig) -> None:
     await rig.start()
     state, stop = ClockState(), asyncio.Event()

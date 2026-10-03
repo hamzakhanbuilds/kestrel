@@ -186,9 +186,11 @@ class OrderManager:
         self.quotes: dict[
             str, Quote
         ] = {}  # last quote per instrument (kill-switch limit fallbacks)
+        from bot.oms.margin import MarginMonitor  # noqa: PLC0415 - mutual dependency
         from bot.oms.protection import ProtectionManager  # noqa: PLC0415 - mutual dependency
 
         self.protection = ProtectionManager(self)
+        self.margin = MarginMonitor(self)  # SPEC §8.3: critical margin -> reduce largest risk first
 
     # ------------------------------------------------------------------ small helpers
     def alert(self, level: AlertLevel, code: str, message: str, **details: Any) -> None:

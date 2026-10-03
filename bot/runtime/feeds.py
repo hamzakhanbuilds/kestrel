@@ -193,6 +193,10 @@ async def refresh_accounts(
             now = clock.now()
             accounts.update(name, summary, now)
             oms.risk.heartbeats.beat(f"broker:{name}", now)
+            try:
+                await oms.margin.check(name, summary)
+            except Exception as exc:  # the monitor must never stop the account refresh
+                oms.alert(AlertLevel.CRITICAL, "runtime.margin_monitor_failed", f"{name}: {exc!r}")
         await sleep(interval)
 
 
