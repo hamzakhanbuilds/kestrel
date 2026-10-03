@@ -26,7 +26,9 @@ from bot.core.money import Money
 from bot.core.orders import Fill, Signal
 
 __all__ = [
+    "OPEN_MARKET",
     "ExitSignal",
+    "MarketView",
     "ParamDef",
     "ParamSpace",
     "Requirements",
@@ -80,6 +82,27 @@ class ExitSignal:
 StrategyAction = Signal | ExitSignal
 
 
+@dataclass(frozen=True)
+class MarketView:
+    """What a strategy is told about an instrument's market now (SPEC §4.3: a stock locked at a
+    circuit must not be chased).  ``circuit_lock`` is "upper" (only buyers left), "lower" (only
+    sellers) or "none"; an entry in the locked direction cannot execute and is not sent."""
+
+    circuit_lock: str = "none"
+    halted: bool = False
+
+    def blocks(self, side: Side) -> bool:
+        """Whether an entry on ``side`` would only chase a locked or halted market."""
+        if self.halted:
+            return True
+        return (self.circuit_lock == "upper" and side is Side.BUY) or (
+            self.circuit_lock == "lower" and side is Side.SELL
+        )
+
+
+OPEN_MARKET = MarketView()
+
+
 class StrategyContext(Protocol):
     """Everything a strategy may look at.  Implemented by the backtester and the live runner."""
 
@@ -106,6 +129,10 @@ class StrategyContext(Protocol):
         self, instrument_key: str, price: Decimal, direction: RoundDirection
     ) -> Decimal:
         """Round onto the instrument's tick grid (use for stops/targets/limit prices)."""
+        ...
+
+    def market(self, instrument_key: str) -> MarketView:
+        """Circuit lock and halt state now (a backtest knows neither: an open market)."""
         ...
 
 

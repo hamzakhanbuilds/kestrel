@@ -15,7 +15,7 @@ that is missing is passed as missing (``None``), never invented: the Risk Engine
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from decimal import Decimal
 
@@ -33,11 +33,12 @@ from bot.data.fx import FXService
 from bot.learning.loop import AllocationBook
 from bot.markets.pack import DataDrivenRulePack
 from bot.markets.registry import RulePackRegistry
-from bot.markets.types import MarketState
+from bot.markets.types import CircuitLock, MarketState
 from bot.oms.manager import OrderManager
 from bot.risk.context import BookPosition, CorrelationProvider, PendingOrder, RiskContext
 from bot.risk.system import RiskSystem
 from bot.runtime.state import AccountBook, BarStore, ClockState, QuoteBook
+from bot.strategies.base import OPEN_MARKET, MarketView
 from bot.strategies.indicators import atr, percentile_rank, returns, stdev
 
 __all__ = ["ContextBuilder", "LiveStrategyContext"]
@@ -75,9 +76,12 @@ class ContextBuilder:
         return pack
 
     def market_state(self, spec: InstrumentSpec, adapter: str) -> MarketState:
-        """What the rule pack needs to know about the market right now (price bands come from the previous close)."""
+        """What the rule pack needs to know about the market right now (price bands come from the previous close).
+
+        A circuit lock is read from the quote: the last trade at the band's edge with no one left on
+        the other side (no offer at the upper limit, no bid at the lower one).  SPEC §4.3."""
         quote, last_bar = self.quotes.get(spec.key), self.bars.last(spec.key)
-        return MarketState(
+        state = MarketState(
             as_of=self.clock.now(),
             last_price=quote.reference_price if quote else None,
             prev_close=last_bar.close if last_bar else None,
@@ -85,6 +89,22 @@ class ContextBuilder:
             best_ask=quote.ask if quote else None,
             broker=adapter,
         )
+        if quote is None or quote.last is None:
+            return state
+        try:
+            band = self.pack(spec).price_band(spec, state)
+        except ValueError:
+            return state
+        if band is None:
+            return state
+        no_offer = quote.ask is None or quote.ask_size == 0
+        no_bid = quote.bid is None or quote.bid_size == 0
+        lock = CircuitLock.NONE
+        if band.upper is not None and quote.last >= band.upper and no_offer:
+            lock = CircuitLock.UPPER
+        elif band.lower is not None and quote.last <= band.lower and no_bid:
+            lock = CircuitLock.LOWER
+        return replace(state, circuit_lock=lock) if lock is not CircuitLock.NONE else state
 
     def product_for(self, spec: InstrumentSpec) -> ProductType:
         return self.products.get(spec.key) or default_product(spec)
@@ -270,6 +290,14 @@ class LiveStrategyContext:
             money = snap.summary.equity
             total += (money if money.currency == base else self._b.fx.convert(money, base)).amount
         return Money(amount=total, currency=base)
+
+    def market(self, instrument_key: str) -> MarketView:
+        spec = self._specs.get(instrument_key)
+        if spec is None:
+            return OPEN_MARKET
+        adapter = next(iter(self._b.oms.handles), None)
+        state = self._b.market_state(spec, adapter or "")
+        return MarketView(circuit_lock=state.circuit_lock.value, halted=state.halted)
 
     def round_price(
         self, instrument_key: str, price: Decimal, direction: RoundDirection

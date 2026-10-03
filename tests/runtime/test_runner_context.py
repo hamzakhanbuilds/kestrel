@@ -393,3 +393,42 @@ async def test_sectors_and_correlations_reach_the_risk_context(live: Live) -> No
     assert ctx.sector == "tech" and ctx.book[0].sector == "tech"
     assert ctx.correlations is not None and ctx.correlations.correlation(KEY, KEY) == 1
     assert live.builder.adv(KEY) == ctx.adv
+
+
+def _locked_up(live: Live) -> None:
+    """The stock trades at the top of a 5 % circuit with no seller left."""
+    from bot.core.market import Quote  # noqa: PLC0415
+    from tests.risk.harness import aapl  # noqa: PLC0415
+
+    spec = aapl(circuit_pct=D(5))
+    live.rig.specs[KEY] = spec
+    live.rig.manager.specs[KEY] = spec
+    live.runner.specs[KEY] = spec
+    prev = live.bars.last(KEY).close  # type: ignore[union-attr]
+    upper = (prev * D("1.05")).quantize(D("0.01"), rounding="ROUND_FLOOR")
+    now = live.rig.h.clock.now()
+    live.quotes.update(
+        Quote(instrument_key=KEY, bid=upper, ask=None, last=upper, bid_size=D(5000),
+              exchange_ts=now, receive_ts=now)
+    )  # fmt: skip
+
+
+async def test_a_stock_locked_at_its_upper_circuit_is_shown_to_strategies_and_not_chased(
+    live: Live,
+) -> None:
+    """G-04 (SPEC §4.3): strategies are told about a circuit lock and a buy into it is not sent."""
+    _locked_up(live)
+    spec = live.runner.specs[KEY]
+    assert live.builder.market_state(spec, ADAPTER).circuit_lock.value == "upper"
+    view = live.runner.ctx.market(KEY)
+    assert view.circuit_lock == "upper" and view.blocks(Side.BUY) and not view.blocks(Side.SELL)
+    live.strategy.actions = [live.strategy.buy(live.runner.ctx)]
+    report = await live.next_bar()
+    _locked_up(live)  # (next_bar does not touch quotes; keep the lock explicit)
+    assert report.skipped_circuit == 1 and report.approved == 0  # type: ignore[attr-defined]
+    assert live.rig.manager.positions() == [] and live.rig.broker_orders() == []
+
+
+async def test_without_a_lock_the_market_view_is_open(live: Live) -> None:
+    view = live.runner.ctx.market(KEY)
+    assert view.circuit_lock == "none" and not view.halted and not view.blocks(Side.BUY)

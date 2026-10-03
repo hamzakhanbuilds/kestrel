@@ -57,7 +57,7 @@ from bot.risk.state import MemoryStateStore
 from bot.risk.stops import ProtectiveStopRegistry, StopAction, StopKind, StopRecord
 from bot.risk.system import RiskSystem
 from bot.risk.tokens import ApprovedOrder, MemoryNonceStore
-from bot.strategies.base import ExitSignal, Strategy, StrategyAction
+from bot.strategies.base import OPEN_MARKET, ExitSignal, MarketView, Strategy, StrategyAction
 from bot.strategies.indicators import atr, percentile_rank, returns, stdev
 
 __all__ = ["BacktestConfig", "BacktestEngine", "BacktestResult", "SimFill", "default_product"]
@@ -186,6 +186,9 @@ class _SimContext:
     def position(self, instrument_key: str) -> Decimal:
         pos = self._run.portfolio.positions.get(instrument_key)
         return pos.quantity if pos else ZERO
+
+    def market(self, instrument_key: str) -> MarketView:
+        return OPEN_MARKET  # bars carry no circuit or halt state
 
     def open_stop(self, instrument_key: str) -> Decimal | None:
         stop = self._run.stops.get(instrument_key)

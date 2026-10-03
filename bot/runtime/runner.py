@@ -29,6 +29,7 @@ from bot.core.instruments import InstrumentSpec
 from bot.core.market import Bar
 from bot.core.orders import Order, OrderRequest, Signal
 from bot.interfaces.service import StrategySwitchboard
+from bot.markets.types import CircuitLock
 from bot.oms.errors import (
     AdapterBlockedError,
     ApprovalRejectedError,
@@ -81,6 +82,7 @@ class BarReport:
     exits: int = 0
     stops_tightened: int = 0
     skipped_paused: int = 0
+    skipped_circuit: int = 0  # entries into a circuit lock, not sent (SPEC §4.3)
     errors: list[str] = field(default_factory=list)
 
 
@@ -174,6 +176,12 @@ class StrategyRunner:
         blocked = self._entry_blocked()
         if blocked:
             report.rejected[f"entries frozen: {blocked[:80]}"] += 1
+            return
+        lock = self.builder.market_state(spec, binding.adapter).circuit_lock
+        if (lock is CircuitLock.UPPER and signal.side is Side.BUY) or (
+            lock is CircuitLock.LOWER and signal.side is Side.SELL
+        ):  # SPEC §4.3: never chase a stock locked at its circuit
+            report.skipped_circuit += 1
             return
         try:
             signal = self._priced(signal, spec, binding.adapter)

@@ -11,6 +11,7 @@ from bot.core.enums import AssetClass, Timeframe
 from bot.core.instruments import Instrument, InstrumentSpec
 from bot.core.market import Bar
 from bot.core.money import Money
+from bot.strategies.base import OPEN_MARKET, MarketView
 
 T0 = datetime(2024, 1, 2, 14, 30, tzinfo=UTC)
 
@@ -71,6 +72,7 @@ class FakeContext:
         self._specs = specs or {}
         self.positions = positions or {}
         self.stops = stops or {}
+        self.markets: dict[str, MarketView] = {}
         self.upto: dict[str, int] = {k: len(v) for k, v in series.items()}
 
     @property
@@ -88,6 +90,9 @@ class FakeContext:
 
     def position(self, instrument_key: str) -> D:
         return self.positions.get(instrument_key, D(0))
+
+    def market(self, instrument_key: str) -> MarketView:
+        return self.markets.get(instrument_key, OPEN_MARKET)
 
     def open_stop(self, instrument_key: str) -> D | None:
         return self.stops.get(instrument_key)
