@@ -429,6 +429,8 @@ async def startup_recovery(m: OrderManager) -> StartupReport:
     for pos in m.store.positions():
         if pos.adapter in report.failed_adapters:
             continue
+        if m.spreads.covers(pos.adapter, pos.instrument_key):
+            continue  # a spread leg: the spread guard resumes it (spreads.py)
         async with m.locks.hold(pos.adapter, pos.instrument_key):
             prot = m.store.protection(pos.adapter, pos.instrument_key)
             if prot is None and await m.protection.recover(pos.adapter, pos.instrument_key):
@@ -475,6 +477,7 @@ async def run_cycle(m: OrderManager) -> dict[str, Any]:
     out: dict[str, Any] = {}
     m.forget_extremes()  # positions set outside fills (adoption, corporate actions) are picked up
     out["unknown_resolved"] = await m.resolve_unknown_orders()
+    out["spreads"] = await m.spreads.check()
     for name, handle in m.handles.items():
         if handle.blocked_reason is not None:
             continue

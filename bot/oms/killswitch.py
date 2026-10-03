@@ -12,7 +12,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Sequence
 
-from bot.core.enums import ProductType
+from bot.core.enums import AssetClass, ProductType
 from bot.core.orders import Order
 from bot.markets.types import MarketState
 from bot.oms.manager import OrderManager
@@ -111,11 +111,31 @@ class OmsKillSwitch:
             out.append(
                 FlattenTarget(adapter, spec, pos.quantity, ProductType(pos.product), market, quote)
             )
+        # short options first: a spread's long leg must never be sold while its short leg is open
+        out.sort(
+            key=lambda t: (
+                0
+                if t.position_quantity < 0 and t.spec.instrument.asset_class is AssetClass.OPTION
+                else 1
+            )
+        )
         return out
 
     async def submit(self, approved: ApprovedOrder, adapter: str) -> None:
         """Send a flatten order to the adapter that holds the position being closed."""
         m, req = self.m, approved.request
+        spread = m.spreads.leg_of(adapter, req.instrument.key)
+        if spread is not None and req.instrument.key == spread.long_key:
+            short = m.store.position(adapter, spread.short_key)
+            if short is not None and short.quantity < 0:
+                m.alert(
+                    AlertLevel.CRITICAL,
+                    "oms.spread_long_kept",
+                    f"{req.instrument.key}: kept while its short leg {spread.short_key} is open "
+                    "(a lone short option is not defined risk); flatten again once it is closed",
+                    adapter=adapter,
+                )
+                return
         async with m.locks.hold(adapter, req.instrument.key):
             prot = m.store.protection(adapter, req.instrument.key)
             await m.protection._cancel_orders(prot)  # the stop must not fight the flatten order

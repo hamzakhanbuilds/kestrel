@@ -90,6 +90,8 @@ class ProtectionManager:
         pos = outcome.position
         if pos is None:
             return
+        if self.m.spreads.covers(adapter, key):  # a spread leg: guarded as a spread (spreads.py)
+            return
         if pos.quantity == 0:
             await self.teardown(adapter, key)
             return
@@ -186,6 +188,9 @@ class ProtectionManager:
             self._dirty.discard(token)
 
     async def _sync_once(self, adapter: str, key: str) -> None:
+        if self.m.spreads.covers(adapter, key):
+            # spread legs carry no per-leg stop: one on the long leg could leave the short naked
+            return
         pos = self.m.store.position(adapter, key)
         prot = self.m.store.protection(adapter, key)
         if pos is None or pos.quantity == 0:
@@ -624,7 +629,11 @@ class ProtectionManager:
         """One watchdog pass: beat, audit stops against positions, act on the verdicts."""
         now = self.m.clock.now()
         self.beat()
-        positions = [(p.adapter, p.instrument_key, p.quantity) for p in self.m.store.positions()]
+        positions = [
+            (p.adapter, p.instrument_key, p.quantity)
+            for p in self.m.store.positions()
+            if not self.m.spreads.covers(p.adapter, p.instrument_key)
+        ]
         for audit in self.registry.audit(positions, now):
             if audit.action is StopAction.OK:
                 continue

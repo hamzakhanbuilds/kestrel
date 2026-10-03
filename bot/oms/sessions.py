@@ -108,6 +108,8 @@ class SessionWatcher:
             inst = spec.instrument if spec else None
             if inst is None or inst.expiry is None or inst.asset_class not in _DERIVATIVES:
                 continue
+            if self.m.spreads.covers(pos.adapter, pos.instrument_key):
+                continue  # spreads close as a pair, short first, before expiry (spreads.py)
             pack = self._pack(inst.exchange)
             today = pack.local_date(inst.exchange, now) if pack else now.date()
             physical = (

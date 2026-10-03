@@ -192,6 +192,9 @@ class OrderManager:
 
         self.protection = ProtectionManager(self)
         self.margin = MarginMonitor(self)  # SPEC §8.3: critical margin -> reduce largest risk first
+        from bot.oms.spreads import SpreadManager  # noqa: PLC0415 - mutual dependency
+
+        self.spreads = SpreadManager(self)  # defined-risk option spreads (legged, guarded)
         # high/low since each position opened (MAE/MFE) and the instruments known to be flat
         self._extremes: dict[tuple[str, str], tuple[Decimal | None, Decimal | None]] = {}
         self._flat: set[tuple[str, str]] = set()
