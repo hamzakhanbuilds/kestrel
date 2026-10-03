@@ -28,6 +28,7 @@ from bot.core.market import Bar
 from bot.learning.allocation import (
     AllocationResult,
     ThompsonAllocator,
+    downweight_negative_expectancy,
     pairwise_correlation,
     rewards_from_trades,
 )
@@ -95,6 +96,7 @@ class NightlyReport:
     allocations: dict[str, AllocationResult] = field(default_factory=dict)
     demotions: list[DemotionResult] = field(default_factory=list)
     calibrated_costs: BacktestConfig | None = None
+    flags: dict[str, str] = field(default_factory=dict)  # strategy -> negative-expectancy note
 
 
 @dataclass
@@ -209,6 +211,8 @@ class LearningLoop:
                 previous_as_of=self.book.latest_date(market) if previous is not None else None,
                 correlation=correlation,
             )
+            result = downweight_negative_expectancy(result, trades, self.allocator.config)
+            report.flags.update(result.flags)
             self.book.save(market, result)
             report.allocations[market] = result
 

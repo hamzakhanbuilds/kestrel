@@ -701,3 +701,20 @@ async def test_the_instrument_master_is_reloaded_when_the_day_changes(
         assert app.runner._entry_blocked() == app.master_block  # noqa: SLF001 - new entries stop
     finally:
         await app.stop()
+
+
+async def test_the_nightly_report_is_acted_on(tmp_path: Path, registry: Any) -> None:
+    """G-05 flags reach the customer; a demotion with nothing to fall back to pauses the strategy
+    (BUG-042: ``needs_pause`` used to be ignored)."""
+    from types import SimpleNamespace  # noqa: PLC0415
+
+    app, _ = make_app(tmp_path, registry)
+    app.runner.bindings.append(StrategyBinding(Script(), (KEY,), "paper"))
+    report = SimpleNamespace(
+        flags={"script": "negative after-cost expectancy -3.00 per trade"},
+        demotions=[SimpleNamespace(strategy_id="script", reason="drawdown 2x", needs_pause=True)],
+    )
+    await app._act_on_nightly(report)  # noqa: SLF001
+    codes = [a.code for a in app.system.alerts.alerts]  # type: ignore[attr-defined]
+    assert "learning.negative_expectancy" in codes
+    assert "script" in app.plane.switchboard.paused()

@@ -11,6 +11,11 @@ regime the posterior of its mean reward is Normal; the weight is the strategy's 
 
 The output is a **size multiplier in (0, 1]**: the best strategy keeps full size and the others are scaled down relative to it.
 Multipliers can only reduce size; the Risk Engine itself rejects anything above 1 (tested).  The allocator never touches limits.
+
+**Negative expectancy (SPEC §2).**  A strategy whose after-cost expectancy over its last ``expectancy_window`` trades (at least
+``expectancy_min_trades`` of them) is negative is *downweighted* (its multiplier is multiplied by ``negative_expectancy_factor``)
+and *flagged* (``AllocationResult.flags``), whatever the bandit made of it.  Pausing or demoting it stays with the promotion
+pipeline and the customer.
 """
 
 from __future__ import annotations
@@ -31,6 +36,8 @@ __all__ = [
     "AllocationResult",
     "Observation",
     "ThompsonAllocator",
+    "downweight_negative_expectancy",
+    "negative_expectancy",
     "pairwise_correlation",
     "project_box_simplex",
     "rewards_from_trades",
@@ -55,12 +62,17 @@ class AllocationConfig:
     )
     draws: int = 400
     seed: int = 11
+    expectancy_window: int = 30  # last N trades judged for negative after-cost expectancy
+    expectancy_min_trades: int = 10
+    negative_expectancy_factor: float = 0.5
 
     def __post_init__(self) -> None:
         if not 0 <= self.floor <= self.cap <= 1:
             raise ValueError("need 0 <= floor <= cap <= 1")
         if self.max_weekly_change <= 0 or self.draws < 50:
             raise ValueError("max_weekly_change must be positive and draws >= 50")
+        if not 0 < self.negative_expectancy_factor <= 1 or self.expectancy_min_trades < 1:
+            raise ValueError("negative_expectancy_factor must be in (0, 1], min trades >= 1")
 
 
 @dataclass(frozen=True)
@@ -78,6 +90,7 @@ class AllocationResult:
     weights: dict[str, Decimal]  # sum to 1
     multipliers: dict[str, Decimal]  # in (0, 1]; what the Risk Engine's allocator weight receives
     notes: tuple[str, ...] = field(default=())
+    flags: dict[str, str] = field(default_factory=dict)  # strategy -> why it was downweighted
 
 
 def rewards_from_trades(trades: Sequence[TradeRecord]) -> list[Observation]:
@@ -101,6 +114,51 @@ def rewards_from_trades(trades: Sequence[TradeRecord]) -> list[Observation]:
             for t in items
         )
     return out
+
+
+def negative_expectancy(
+    trades: Sequence[TradeRecord], strategy: str, *, window: int, min_trades: int
+) -> Decimal | None:
+    """The strategy's after-cost expectancy over its last ``window`` trades, if it is negative."""
+    mine = sorted((t for t in trades if t.strategy_id == strategy), key=lambda t: t.closed_at)
+    recent = mine[-window:]
+    if len(recent) < min_trades:
+        return None
+    expectancy = sum((t.pnl_base.amount for t in recent), _D(0)) / len(recent)
+    return expectancy if expectancy < 0 else None
+
+
+def downweight_negative_expectancy(
+    result: AllocationResult, trades: Sequence[TradeRecord], config: AllocationConfig
+) -> AllocationResult:
+    """SPEC §2: cut the size of, and flag, every strategy losing money after costs lately."""
+    multipliers, flags = dict(result.multipliers), dict(result.flags)
+    factor = _D(str(config.negative_expectancy_factor))
+    for strategy, current in list(multipliers.items()):
+        expectancy = negative_expectancy(
+            trades,
+            strategy,
+            window=config.expectancy_window,
+            min_trades=config.expectancy_min_trades,
+        )
+        if expectancy is None:
+            continue
+        multipliers[strategy] = max(_D("0.000001"), current * factor)
+        flags[strategy] = (
+            f"negative after-cost expectancy {expectancy:.2f} per trade over its last "
+            f"{min(config.expectancy_window, sum(1 for t in trades if t.strategy_id == strategy))} "
+            f"trades: size x{factor}"
+        )
+    if not flags:
+        return result
+    return AllocationResult(
+        result.as_of,
+        result.regime,
+        result.weights,
+        multipliers,
+        result.notes + tuple(f"{s} downweighted" for s in flags if s not in result.flags),
+        flags,
+    )
 
 
 def project_box_simplex(

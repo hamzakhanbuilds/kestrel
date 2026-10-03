@@ -386,6 +386,17 @@ Numbering continues from Task 6. "Found by: Task 7 Phase A" means found while co
 - Regression test: (Phase D)
 - Status: open
 
+### BUG-042 — A demoted strategy with no earlier version was never paused
+- Severity: MEDIUM
+- Area: learning / runtime
+- Found by: Task 7 Phase B (G-05, following the nightly report)
+- Reproduction: the first live version of a strategy breaches its demotion rule (drawdown 1.5x the backtest, or negative expectancy): `check_live` returns `needs_pause=True`.
+- Expected vs actual: the strategy stops opening trades; actual: the running bot discarded the nightly report, so the strategy kept trading.
+- Root cause: `TradingApp._learning_loop` ignored the report returned by `run_nightly`.
+- Fix: `_act_on_nightly` pauses such a strategy through the control plane (audited, source "system") and raises the negative-expectancy flags as alerts; the control plane accepts "system" as the source of the bot's own actions (also needed by the outage auto-flatten of G-10, whose real call path would otherwise have been refused).
+- Regression test: `tests/runtime/test_feeds_app.py::test_the_nightly_report_is_acted_on`, `tests/runtime/test_outage.py::test_the_running_bot_can_flatten_on_its_own_behalf`
+- Status: fixed
+
 ### Triage of the notes made during Phase 1
 - bandit's 51 `assert` findings (32 in the Risk Engine): all are `... is not None` type narrowing (`tests/risk/test_asserts_are_only_type_narrowing.py` keeps it that way), and every
   check runs under a handler that turns an exception into a rejection, so stripping them under `python -O` could only make a check fail closed, never approve.

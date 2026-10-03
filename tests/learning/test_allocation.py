@@ -229,3 +229,33 @@ def test_config_validation_and_empty_input() -> None:
         AllocationConfig(draws=10)
     with pytest.raises(ValueError, match="no strategies"):
         ThompsonAllocator().allocate([], "r", [], as_of=DAY)
+
+
+def test_negative_after_cost_expectancy_is_downweighted_and_flagged() -> None:
+    """G-05 (SPEC §2): whatever the bandit made of it, a strategy losing money after costs over its
+    last N trades gets a smaller size and a flag; a profitable one is untouched."""
+    from datetime import date  # noqa: PLC0415
+    from decimal import Decimal as D  # noqa: PLC0415
+
+    from bot.learning.allocation import (  # noqa: PLC0415
+        AllocationConfig,
+        AllocationResult,
+        downweight_negative_expectancy,
+    )
+    from tests.learning.helpers import trade  # noqa: PLC0415
+
+    trades = [trade("loser", pnl="-5", day=d) for d in range(12)]
+    trades += [trade("winner", pnl="8", day=d) for d in range(12)]
+    trades += [trade("young", pnl="-9", day=d) for d in range(3)]  # too few trades to judge
+    base = AllocationResult(
+        date(2026, 10, 1),
+        "trend",
+        {"loser": D("0.4"), "winner": D("0.4"), "young": D("0.2")},
+        {"loser": D(1), "winner": D(1), "young": D("0.5")},
+    )
+    cfg = AllocationConfig(expectancy_window=30, expectancy_min_trades=10)
+    out = downweight_negative_expectancy(base, trades, cfg)
+    assert out.multipliers == {"loser": D("0.5"), "winner": D(1), "young": D("0.5")}
+    assert set(out.flags) == {"loser"} and "negative after-cost expectancy" in out.flags["loser"]
+    assert out.weights == base.weights  # only the size multiplier changes
+    assert downweight_negative_expectancy(base, [], cfg) is base

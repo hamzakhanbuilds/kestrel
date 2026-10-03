@@ -731,6 +731,28 @@ class TradingApp:
                     await self.telegram.monthly_report()
             await self.sleep(300)
 
+    async def _act_on_nightly(self, report: Any) -> None:
+        """Tell the customer what the nightly analysis decided, and pause a strategy that was
+        demoted with no earlier version to fall back to (BUG-042)."""
+        for strategy, why in getattr(report, "flags", {}).items():
+            self.oms.alert(AlertLevel.WARNING, "learning.negative_expectancy", f"{strategy}: {why}")
+        for demotion in getattr(report, "demotions", []):
+            if not demotion.needs_pause:
+                continue
+            try:
+                self.plane.pause(
+                    demotion.strategy_id,
+                    by="learning-loop",
+                    source="system",
+                    reason=f"auto-demotion with no earlier good version: {demotion.reason}",
+                )
+            except Exception as exc:
+                self.oms.alert(
+                    AlertLevel.CRITICAL,
+                    "learning.pause_failed",
+                    f"{demotion.strategy_id} should be paused ({demotion.reason}) but: {exc}",
+                )
+
     async def _learning_loop(self) -> None:
         loop = self.learning
         assert loop is not None
@@ -741,7 +763,8 @@ class TradingApp:
             now = self.clock.now()
             if now.hour >= hour and done.get("nightly") != now.date():
                 done["nightly"] = now.date()
-                await asyncio.to_thread(loop.run_nightly, now)
+                nightly = await asyncio.to_thread(loop.run_nightly, now)
+                await self._act_on_nightly(nightly)
                 if now.weekday() == 6 and done.get("weekly") != now.date():
                     done["weekly"] = now.date()
                     await asyncio.to_thread(loop.run_weekly, now)

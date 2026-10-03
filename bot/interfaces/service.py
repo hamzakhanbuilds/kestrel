@@ -70,7 +70,9 @@ __all__ = [
     "jsonable",
 ]
 
-SOURCES = ("dashboard", "telegram", "cli", "hotkey", "ai")
+# "system": actions the bot takes on its own (outage auto-flatten, a demoted strategy's pause);
+# they are audited like a person's, and no client can claim it (the control socket allows cli/hotkey)
+SOURCES = ("dashboard", "telegram", "cli", "hotkey", "ai", "system")
 ALERT_KINDS = ("drawdown_pct", "daily_loss_pct", "price_above", "price_below")
 _ZERO = Decimal(0)
 RAMP_DISABLE_TEXT = (

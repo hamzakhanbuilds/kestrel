@@ -126,3 +126,13 @@ def test_the_configuration_maps_component_kinds() -> None:
 
 def test_auto_flatten_is_off_by_default() -> None:
     assert HeartbeatSettings().auto_flatten == frozenset()
+
+
+async def test_the_running_bot_can_flatten_on_its_own_behalf(tmp_path, registry) -> None:  # type: ignore[no-untyped-def]
+    """The outage monitor flattens through the control plane as source "system" (audited)."""
+    from tests.runtime.test_feeds_app import make_app  # noqa: PLC0415
+
+    app, _ = make_app(tmp_path, registry)
+    report = await app.plane.flatten(by="outage-monitor", source="system", reason="test outage")
+    assert report is not None
+    assert app.plane.status().kill_switch.value != "armed"
