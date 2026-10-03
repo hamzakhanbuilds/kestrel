@@ -34,8 +34,8 @@ no detail; everything marked **UNVERIFIED** below comes from the adapter author'
 
 * **Rate limit**: not stated in the pages we could read (commonly cited: 200 requests/minute). Token bucket
   at 2.5 req/s (150/min), burst 5, shared by trading and data calls. 429 drains the bucket.
-* **Not implemented (TODO)**: options (`/v2/options/contracts`, OCC symbols, multi-leg)
-  and history, market-data websocket, bracket/OCO order classes (the OMS emulates them), extended-hours
+* **Not implemented (TODO)**: options (`/v2/options/contracts`, OCC symbols, multi-leg),
+  market-data websocket, bracket/OCO order classes (the OMS emulates them), extended-hours
   per-order flag (adapter-wide `extended_hours=True` marks LIMIT equities), shorting borrow-fee awareness.
 * PDT: `multiplier` 4 marks a pattern-day-trader account; the compliance gate's legacy PDT rule uses the configured settings (`docs/us-compliance.md`), not this field.
 * Equity/margin: `margin_used = initial_margin`, `margin_available = equity − initial_margin`.
