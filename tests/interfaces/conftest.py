@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal as D
 from pathlib import Path
 
@@ -13,6 +13,7 @@ from bot.brokers.paper import PaperBroker
 from bot.core.clock import ClockCheck, FixedClock
 from bot.core.journal import Journal
 from bot.core.market import Quote
+from bot.data.events import StaticEventCalendar
 from bot.data.freshness import FreshnessGuard
 from bot.data.instrument_master import MasterStatus
 from bot.interfaces.preflight import PreflightInputs
@@ -64,6 +65,7 @@ def good(
         registry=registry,
         kill_switch_channels={"dashboard": yes, "telegram": yes},
         license_gate=lambda: None,
+        event_calendar=StaticEventCalendar([], valid_until=NOW.date() + timedelta(days=60)),
         min_free_mb=1,
         min_free_percent=D(0),  # the percentage rule has its own case (disk_percent)
     )

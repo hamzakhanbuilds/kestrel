@@ -1157,6 +1157,13 @@ class RiskEngine:
         ctx, limits = w.context, w.limits
         if ctx.events is None:
             raise _Reject("event calendar is not configured", fault=True)
+        until = getattr(ctx.events, "valid_until", None)
+        if until is not None and ctx.now.date() > until:
+            raise _Reject(
+                f"the event calendar ends {until.isoformat()}: update it before new entries "
+                "(DECISIONS 94)",
+                fault=True,
+            )
         event = active_blackout(
             ctx.events,
             ctx.now,

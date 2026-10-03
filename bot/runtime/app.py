@@ -50,7 +50,7 @@ from bot.core.instruments import Instrument, InstrumentSpec
 from bot.core.journal import Journal
 from bot.core.logging import configure_logging
 from bot.core.secrets import ChainSecrets, EnvSecrets, KeyringSecrets, SecretsProvider
-from bot.data.events import StaticEventCalendar
+from bot.data.events import EventCalendar, LayeredEventCalendar
 from bot.data.freshness import FreshnessGuard, seconds_to_timedelta
 from bot.data.fx import FXService
 from bot.data.instrument_master import InstrumentMaster
@@ -118,6 +118,7 @@ __all__ = ["AdapterInstrumentSource", "BuildError", "StartResult", "TradingApp",
 
 FEED_HEARTBEAT_SECONDS = 60
 OUTAGE_CHECK_SECONDS = 15.0
+EVENT_CALENDAR_WARN_DAYS = 14
 ACCOUNT_REFRESH_SECONDS = 30.0
 
 
@@ -176,6 +177,8 @@ class TradingApp:
     telegram: TelegramBot | None = None
     learning: LearningLoop | None = None
     ai: AiService | None = None
+    events: EventCalendar | None = None
+    _calendar_checked: date | None = None
     stop_event: asyncio.Event = field(default_factory=asyncio.Event)
     trading: bool = False
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep
@@ -230,6 +233,7 @@ class TradingApp:
             license_gate=(lambda: licenses.entry_gate(Mode.LIVE)) if licenses else None,
             min_free_mb=cfg.retention.min_free_disk_mb,
             min_free_percent=cfg.retention.min_free_disk_percent,
+            event_calendar=self.events,
         )
 
     # ------------------------------------------------------------------ lifecycle
@@ -478,8 +482,37 @@ class TradingApp:
             await watcher.tick()
             await self.sleep(30)
 
+    def _watch_event_calendar(self) -> None:
+        """Once a day: warn while the event calendar nears its end, and say so when it has ended
+        (the Risk Engine then refuses new entries; DECISIONS 94)."""
+        cal, today = self.events, self.clock.now().date()
+        if cal is None or self._calendar_checked == today:
+            return
+        self._calendar_checked = today
+        until = cal.valid_until
+        problem = getattr(cal, "problem", None)
+        if problem:
+            self.oms.alert(AlertLevel.WARNING, "runtime.events_file_ignored", problem)
+        if until is None:
+            return
+        if today > until:
+            self.oms.alert(
+                AlertLevel.CRITICAL,
+                "runtime.event_calendar_ended",
+                f"the event calendar ended on {until.isoformat()}: new entries are refused until "
+                "it is updated (install the current release or extend data/events.yaml)",
+            )
+        elif (until - today).days < EVENT_CALENDAR_WARN_DAYS:
+            self.oms.alert(
+                AlertLevel.WARNING,
+                "runtime.event_calendar_ending",
+                f"the event calendar ends on {until.isoformat()}; install the next release before "
+                "then or new entries will stop",
+            )
+
     async def _alert_rule_loop(self) -> None:
         while not self.stop_event.is_set():
+            self._watch_event_calendar()
             await self.sleep(60)
             try:
                 pnl = await self.plane.pnl()
@@ -798,9 +831,11 @@ def build_app(
 
     _configure_heartbeats(system.heartbeats, config.heartbeats)
 
+    events = LayeredEventCalendar(local=data_dir / "events.yaml")
+
     builder = ContextBuilder(
         mode=mode, system=system, oms=oms, registry=rules, fx=fx_service, guard=guard, clock=clock, bars=bars,
-        quotes=quotes, accounts=accounts, clock_state=clock_state, events=StaticEventCalendar([]), allocations=allocations,
+        quotes=quotes, accounts=accounts, clock_state=clock_state, events=events, allocations=allocations,
     )  # fmt: skip
     bindings, timeframes, instruments = _bindings(config, built, versions)
     runner = StrategyRunner(
@@ -898,7 +933,7 @@ def build_app(
         accounts=accounts, clock_state=clock_state, master=master, gate=None, notifier=notifier, sink=sink,  # type: ignore[arg-type]
         instruments=instruments, timeframes=timeframes, licenses=license_manager,
         control=ControlServer(plane, socket_path(data_dir)), dashboard=dashboard, dashboard_auth=dashboard_auth,
-        telegram=telegram, learning=learning, ai=ai, sleep=sleep, ntp=ntp,
+        telegram=telegram, learning=learning, ai=ai, sleep=sleep, ntp=ntp, events=events,
     )  # fmt: skip
     app.gate = StartupGate(mode_store, app.preflight_inputs, clock)
     app_holder["app"] = app

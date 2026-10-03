@@ -27,6 +27,7 @@ from bot.core.disk import check_disk_space, check_writable
 from bot.core.instruments import Instrument
 from bot.core.journal import EventType, Journal, NewEvent
 from bot.core.market import Quote
+from bot.data.events import EventCalendar
 from bot.data.freshness import FreshnessGuard
 from bot.data.instrument_master import MasterStatus
 from bot.markets.pack import DataDrivenRulePack
@@ -103,6 +104,8 @@ class PreflightInputs:
     license_gate: Callable[[], str | None] | None = None  # None = allowed, else the reason
     min_free_mb: int = 1024
     min_free_percent: Decimal = Decimal(5)
+    event_calendar: EventCalendar | None = None  # the event blackout's calendar (SPEC §5)
+    event_calendar_warn_days: int = 14
 
 
 class LivePreflight:
@@ -120,6 +123,7 @@ class LivePreflight:
             self._static_ip,
             self._instrument_master,
             self._calendar,
+            self._events,
             self._kill_switch,
             self._storage,
             self._sessions,
@@ -419,6 +423,67 @@ class LivePreflight:
                 "refresh the instrument master (it downloads each morning)",
             )
         ]
+
+    async def _events(self) -> list[CheckResult]:
+        cal = self.i.event_calendar
+        if cal is None:
+            return [
+                CheckResult(
+                    "event_calendar",
+                    CheckStatus.FAIL,
+                    "no event calendar is configured: the event blackout cannot work",
+                    "install the bundled calendar (it ships with every release)",
+                )
+            ]
+        today = self.i.clock.now().date()
+        until = cal.valid_until
+        out: list[CheckResult] = []
+        problem = getattr(cal, "problem", None)
+        if problem:
+            out.append(
+                CheckResult(
+                    "event_calendar_local",
+                    CheckStatus.WARN,
+                    f"your events file was ignored: {problem}",
+                    "fix data/events.yaml (the bundled calendar still applies)",
+                )
+            )
+        if until is None:
+            out.append(
+                CheckResult(
+                    "event_calendar",
+                    CheckStatus.WARN,
+                    "the event calendar declares no end date",
+                    "use a calendar with valid_until",
+                )
+            )
+        elif today > until:
+            out.append(
+                CheckResult(
+                    "event_calendar",
+                    CheckStatus.FAIL,
+                    f"the event calendar ended on {until.isoformat()}",
+                    "install the current release (it carries a new calendar) or extend data/events.yaml",
+                )
+            )
+        elif (until - today).days < self.i.event_calendar_warn_days:
+            out.append(
+                CheckResult(
+                    "event_calendar",
+                    CheckStatus.WARN,
+                    f"the event calendar ends in {(until - today).days} day(s) ({until.isoformat()})",
+                    "install the next release before then (new entries stop when it ends)",
+                )
+            )
+        else:
+            out.append(
+                CheckResult(
+                    "event_calendar",
+                    CheckStatus.PASS,
+                    f"event calendar valid until {until.isoformat()}",
+                )
+            )
+        return out
 
     async def _calendar(self) -> list[CheckResult]:
         if self.i.registry is None:

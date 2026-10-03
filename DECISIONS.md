@@ -274,3 +274,8 @@ how to reverse it.
     stop"); it is still refused while the adapter is flagged by a reconciliation mismatch, because the true quantity is then unknown. Replaces the part of Task 2
     decision 30 that held synthetic stops during the cool-off. In the same spirit an "unreachable" reconciliation flag (we could not compare, the books are not known
     to differ) and a silent market-data feed (a market exit needs no price) no longer hold exits; an authentication block does.
+94. **The event calendar is data with an end date, and an ended calendar fails closed.** The bot ships a calendar compiled from the
+    publishers' schedules (`tools/gen_event_calendar.py` → `bot/data/event_calendar.yaml`, `valid_until`) layered with the customer's
+    `data/events.yaml`. After `valid_until` the Risk Engine refuses new entries (exits unaffected) rather than trade without a blackout
+    (SPEC §8.1 "missing data → reject"); the preflight fails a LIVE start on it, and the running bot warns daily from 14 days before.
+    Announcement minutes that are not fixed (Bank of Japan, RBI) are covered with a duration on the event.

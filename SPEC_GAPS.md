@@ -136,7 +136,7 @@ rows are 🟡 even though the library code and its tests are complete.
 | 5 | Survivorship-bias-free universes where the source allows | ✅ | `bot/backtest/universe.py`; `tests/backtest/test_universe.py` | — |
 | 5 | Optional external sources (FMP, Polygon, QuiverQuant, Alpha Vantage, TrueData) behind one interface | 🟡 | `bot/data/sources.py`: every source raises `NotImplementedError` | G-17 |
 | 5 | Exchange calendars overridden by rule-pack data | ✅ | `TestCalendarsBug22` | — |
-| 5 | Economic/event calendar used by the event blackout | 🟡 | `bot/data/events.py` and the blackout check exist (`tests/risk/test_policy_checks.py`), but **the running bot passes an empty calendar** (`StaticEventCalendar([])` in `build_app`) | G-11 |
+| 5 | Economic/event calendar used by the event blackout | ✅ | bundled calendar from the publishers' schedules (`tools/gen_event_calendar.py`, `bot/data/event_calendar.yaml`: Fed, BLS CPI and payrolls, ECB, BoE, BoJ, RBI, India budget) layered with `data/events.yaml` (`LayeredEventCalendar`), used by the running bot; ended calendar fails closed; preflight check; `tests/test_event_calendar.py`, `tests/interfaces/test_preflight.py` | G-11 closed |
 
 ## §6 Strategy engine
 
@@ -208,7 +208,7 @@ rows are 🟡 even though the library code and its tests are complete.
 | 8.3.9 | Fat finger (price vs last/mid, notional % equity, quantity % ADV) | ✅ | `tests/risk/test_adversarial.py` | — |
 | 8.3.10 | Order rate per second and per minute (and jurisdiction OPS) | ✅ | `bot/risk/ratelimit.py`; adversarial runaway loop (1,000/s) | — |
 | 8.3.11 | Duplicate guard | ✅ | `tests/risk/test_adversarial.py` | — |
-| 8.3.12 | Event blackout | 🟡 | check tested; the running bot's calendar is empty | G-11 |
+| 8.3.12 | Event blackout | ✅ | `tests/risk/test_policy_checks.py`; the running bot's calendar: G-11 (`tests/test_event_calendar.py`) | G-11 closed |
 | 8.3.13 | Correlation check | 🟡 | check tested; the running bot supplies no correlations (everything counts as one cluster) | G-12 |
 | 8.3 in-trade | Every position has a live protective stop: native where supported, else synthetic with heartbeat; watchdog flattens if the stop process dies | ✅ | `tests/oms/test_protection.py`, `test_crash_chaos.py` | — |
 | 8.3 in-trade | Trailing and time stops per strategy | ✅ | `bot/risk/stops.py`; `tests/risk/test_components.py` | — |
@@ -409,3 +409,4 @@ tests are complete and only a check against a real service remains).
 * **G-10 outages** — `OutageMonitor` runs on its own timer: one CRITICAL alert when an outage becomes prolonged (also for a component that never beat), INFO on recovery, the feed judged only while a traded market is in session; `heartbeats.auto_flatten` (off by default) flattens once per outage through the control plane's audited flatten. `HeartbeatRegistry.register(at=)` and `.configure()`. Tests: `tests/runtime/test_outage.py` (8).
 * **G-24 / C-3 exits during outages** — a reduce-only exit passes an open circuit (`AdapterHandle.call(protective=)`, `OrderManager.submit`), an "unreachable" reconciliation flag (`ReconciliationFlags.flag(exits_allowed=)`, persisted) and a silent market-data feed (`register(gates_exits=False)`); a real position difference and an authentication block still stop it. Tests: `tests/risk/test_exits.py` (3 new), `tests/oms/test_core.py::test_an_exit_passes_an_open_circuit_but_an_entry_does_not`, `::test_an_authentication_block_stops_exits_too`, `tests/oms/test_reconcile_killswitch_sessions.py` (2 new); the 150-seed chaos run passes.
 * **G-13 rules before sending** — `validate_presend` (structural rules; session and band stay with the approval, judged against the market then) runs in `_send` immediately before the write-ahead SUBMITTING step; a refused order is stored REJECTED (`RULES: ...`) with an alert, and a refused protective order falls back to a synthetic stop as any broker refusal does. Protective stop and target prices are put on the tick grid the safe way. Tests: `tests/oms/test_presend_rules.py` (4).
+* **G-11 event calendar** — 49 scheduled high-impact events to the end of 2027 where published (BLS only to December 2026, hence `valid_until` 2026-12-31), each with its source; customer file layered and re-read; events can carry a duration (BoJ, RBI, budget); an ended calendar refuses new entries (DECISIONS 94), preflight `event_calendar` check, daily warning 14 days before the end; the soak harness supplies its own covering calendar. Tests: `tests/test_event_calendar.py` (6), preflight cases (3).

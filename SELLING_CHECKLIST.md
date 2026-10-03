@@ -61,5 +61,7 @@
 - [ ] For each additional country: licensing of the activity, data-protection law, export/sanctions screening of buyers.
 
 ## 6. Every release
+- [ ] Event calendar renewed from the publishers' schedules (`python tools/gen_event_calendar.py`; update the dates and
+      `VALID_UNTIL` in the tool first). Customers' bots refuse new entries once the shipped calendar ends.
 - [ ] Changelog written; release signed; rollback tested; copy check, security audit and full test suite green; no live positions
       are open on your own demo account when you cut an update.

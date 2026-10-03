@@ -366,6 +366,13 @@ def _build(
             specs=adapter_specs,
         )
 
+    # The soak measures resources, not event data: give it a calendar that covers the run, so a soak
+    # started after the bundled calendar's end still trades (the Risk Engine refuses entries otherwise).
+    (tmp / "data").mkdir(parents=True, exist_ok=True)
+    until = (clock.now() + timedelta(days=400)).date().isoformat()
+    (tmp / "data" / "events.yaml").write_text(
+        f"valid_until: '{until}'\nevents: []\n", encoding="utf-8"
+    )
     config = load_config(
         env={},
         overrides={

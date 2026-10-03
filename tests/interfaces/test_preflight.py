@@ -14,6 +14,7 @@ import pytest
 from bot.brokers.base import HealthStatus
 from bot.brokers.paper import PaperBroker
 from bot.core.clock import ClockCheck, FixedClock
+from bot.data.events import StaticEventCalendar
 from bot.data.instrument_master import MasterStatus
 from bot.interfaces.preflight import CheckStatus, LivePreflight, PreflightInputs, PreflightReport
 
@@ -105,6 +106,10 @@ CASES: dict[str, Callable[[PreflightInputs], PreflightInputs]] = {
     "kill_switch_unconfigured": lambda g: replace(g, kill_switch_channels={}),
     "disk": lambda g: replace(g, min_free_mb=10**9),
     "disk_percent": lambda g: replace(g, min_free_mb=1, min_free_percent=D(100)),
+    "event_calendar_missing": lambda g: replace(g, event_calendar=None),
+    "event_calendar_ended": lambda g: replace(
+        g, event_calendar=StaticEventCalendar([], valid_until=NOW.date() - timedelta(days=1))
+    ),
 }
 EXPECTED = {
     "license": "license",
@@ -125,6 +130,8 @@ EXPECTED = {
     "kill_switch_unconfigured": "kill_switch",
     "disk": "disk_space",
     "disk_percent": "disk_space",
+    "event_calendar_missing": "event_calendar",
+    "event_calendar_ended": "event_calendar",
 }
 
 
@@ -185,3 +192,13 @@ async def test_a_crashing_check_fails_closed(good: PreflightInputs) -> None:
 
     report = await run(replace(good, reconciliation=explode))
     assert not report.passed and any("crashed" in r.detail for r in report.failures)
+
+
+async def test_an_event_calendar_near_its_end_is_a_warning_not_a_failure(
+    good: PreflightInputs,
+) -> None:
+    near = StaticEventCalendar([], valid_until=NOW.date() + timedelta(days=5))
+    report = await run(replace(good, event_calendar=near))
+    assert report.passed
+    warn = [r for r in report.results if r.name == "event_calendar"]
+    assert warn and warn[0].status is CheckStatus.WARN and "5 day" in warn[0].detail

@@ -41,11 +41,29 @@ Balanced. You can lower any limit; the seller's license sets an upper ceiling th
 | Four losses in a row | the strategy that lost is paused | you resume it, or it stays paused |
 | Data feed goes quiet / broker unreachable | new orders are refused (fail closed); stops at the broker stay in force | automatic when the feed is back and the account reconciles |
 | Account disagrees with the broker | that broker is blocked until the difference is understood | you accept or reject the difference |
+| A high-impact event is near (central-bank decision, CPI, payrolls, India's budget, earnings you list) | no new entries from 30 minutes before to 15 minutes after, for the markets it affects; exits work | automatic after the window |
+| The event calendar has ended | no new entries until it is updated (a warning starts 14 days earlier) | install the current release, or extend `data/events.yaml` |
 | **Kill switch** (button, command, Telegram, hotkey) | cancels working orders and closes positions at the best available price | you re-arm it with a fresh authenticator code |
 
 The kill switch is reachable from the dashboard, the command line (`bot freeze`, `bot flatten`), Telegram (`/freeze`, `/kill`) and a
 keyboard hotkey. `freeze` stops new orders and cancels working ones; `flatten` also closes positions. Flatten orders go through the
 Risk Engine's exit path, which never increases a position.
+
+## The event calendar
+
+The bot ships with a calendar of scheduled high-impact events (US Federal Reserve, CPI and payrolls; ECB; Bank of England; Bank of
+Japan; Reserve Bank of India; India's Union Budget), compiled from the publishers' own schedules and renewed with every release.
+Add your own events, such as the earnings dates of the shares you trade, in `data/events.yaml`; the bot re-reads the file when it
+changes:
+
+```yaml
+valid_until: '2027-06-30'        # optional: extends the calendar's end if you maintain a complete one
+events:
+  - {name: AAPL earnings, category: earnings, ts: '2027-01-28T21:30:00Z', instrument_keys: ['XNAS:AAPL']}
+  - {name: Local holiday news, ts: '2027-02-01T05:30:00Z', markets: [XNSE], duration_minutes: 240}
+```
+
+Times are UTC. `markets` (exchange codes) or `instrument_keys` limit an event to what it affects; with neither it applies everywhere.
 
 ## New strategies start small
 
