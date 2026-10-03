@@ -1,0 +1,10 @@
+schema_version: 1
+pack: au
+versions:
+  - effective_from: 2026-01-01
+    source: >-
+      Australia levies no stamp duty or transaction tax on ASX-listed share trades; ASX trade and clearing
+      fees are charged to brokers and included in brokerage (GST applies to brokerage).  Read 2026-10-03.
+    currency: AUD
+    brokerage_profiles: {default: {}}
+    charges: []

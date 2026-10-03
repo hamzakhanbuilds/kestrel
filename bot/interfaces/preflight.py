@@ -30,6 +30,7 @@ from bot.core.market import Quote
 from bot.data.events import EventCalendar
 from bot.data.freshness import FreshnessGuard
 from bot.data.instrument_master import MasterStatus
+from bot.markets.fees import FeeRulesMissingError
 from bot.markets.pack import DataDrivenRulePack
 from bot.markets.registry import RulePackRegistry
 
@@ -124,6 +125,7 @@ class LivePreflight:
             self._instrument_master,
             self._calendar,
             self._events,
+            self._fee_rules,
             self._kill_switch,
             self._storage,
             self._sessions,
@@ -423,6 +425,45 @@ class LivePreflight:
                 "refresh the instrument master (it downloads each morning)",
             )
         ]
+
+    async def _fee_rules(self) -> list[CheckResult]:
+        """Every traded market's fee data covers today (an order whose costs cannot be computed is
+        refused), with a warning before it runs out."""
+        if self.i.registry is None:
+            return []  # the calendar check reports the missing rules
+        today = self.i.clock.now().date()
+        out: list[CheckResult] = []
+        seen: set[str] = set()
+        for instruments in self.i.instruments.values():
+            for inst in instruments:
+                pack = self.i.registry.pack_for_exchange(inst.exchange)
+                if not isinstance(pack, DataDrivenRulePack) or pack.pack_id in seen:
+                    continue
+                seen.add(pack.pack_id)
+                name = f"fee_rules:{pack.pack_id}"
+                try:
+                    until = pack.fees_covered_until(today)
+                except FeeRulesMissingError as exc:
+                    out.append(
+                        CheckResult(
+                            name, CheckStatus.FAIL, str(exc),
+                            "install the current release (it carries the new fee rates)",
+                        )
+                    )  # fmt: skip
+                    continue
+                except LookupError:
+                    continue  # no exchange-level fees (crypto, forex): the broker's are measured
+                if until is not None and (until - today).days < self.i.event_calendar_warn_days:
+                    out.append(
+                        CheckResult(
+                            name, CheckStatus.WARN,
+                            f"fee rules end on {until.isoformat()}: orders stop then",
+                            "install the next release before then",
+                        )
+                    )  # fmt: skip
+                else:
+                    out.append(CheckResult(name, CheckStatus.PASS, "fee rules cover today"))
+        return out
 
     async def _events(self) -> list[CheckResult]:
         cal = self.i.event_calendar

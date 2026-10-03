@@ -3,7 +3,12 @@ pack: hk
 name: Hong Kong
 effective_from: 2026-01-01
 reference_baseline: true
-source: HKEX trading hours and Part A spread table.  VERIFY; board lots are per stock (instrument master).
+source: >-
+  HKEX spread table for equities after the reduction of minimum spreads (phase 1 on 4 Aug 2025: HK$10-20 to
+  0.01; phase 2 on 3 Aug 2026: HK$0.50-10 to 0.005 and HK$20-50 to 0.02), read on hkex.com.hk 2026-10-03.
+  ETFs have their own table (instrument master).  Trading hours: VERIFY.  Board lots are per stock
+  (instrument master).  Only designated securities may be sold short, and never naked: the broker's
+  instrument spec says whether a stock is shortable.
 exchanges:
   XHKG:
     name: Hong Kong Exchanges and Clearing
@@ -24,9 +29,9 @@ exchanges:
       EQUITY:
         - [0, "0.001"]
         - ["0.25", "0.005"]
-        - ["0.50", "0.01"]
-        - ["10", "0.02"]
-        - ["20", "0.05"]
+        - ["10", "0.01"]
+        - ["20", "0.02"]
+        - ["50", "0.05"]
         - ["100", "0.1"]
         - ["200", "0.2"]
         - ["500", "0.5"]

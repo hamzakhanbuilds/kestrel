@@ -2,8 +2,14 @@ schema_version: 1
 pack: jp
 name: Japan
 effective_from: 2026-01-01
-reference_baseline: true
-source: TSE trading hours (morning 09:00-11:30, afternoon 12:30-15:30 JST since Nov 2024).  VERIFY.
+reference_baseline: false
+source: >-
+  Read from jpx.co.jp on 2026-10-03: trading hours (morning 09:00-11:30, afternoon 12:30-15:30 since
+  5 Nov 2024), tick sizes (page updated 6 Aug 2026), daily price limits (page updated 2 Oct 2026), and
+  the short-selling price restriction (10 % fall from the base price; lasts to the end of the next
+  trading day).  The default tick table is "Other Issues": its prices are also valid for TOPIX500
+  constituents, whose finer table comes from the instrument master.  From 1 March 2027 tick sizes
+  depend on each issue's liquidity (Spread-to-Tick Ratio): refresh this pack before then.
 exchanges:
   XTKS:
     name: Tokyo Stock Exchange
@@ -18,6 +24,70 @@ exchanges:
         sessions:
           - {name: morning, kind: continuous, start: "09:00", end: "11:30"}
           - {name: afternoon, kind: continuous, start: "12:30", end: "15:30"}
+    tick_defaults:
+      EQUITY:
+        - [0, "1"]
+        - ["3000", "5"]
+        - ["5000", "10"]
+        - ["30000", "50"]
+        - ["50000", "100"]
+        - ["300000", "500"]
+        - ["500000", "1000"]
+        - ["3000000", "5000"]
+        - ["5000000", "10000"]
+        - ["30000000", "50000"]
+        - ["50000000", "100000"]
+      ETF:  # ETFs with a one-unit trading lot (also valid for the finer ten-unit table)
+        - [0, "1"]
+        - ["10000", "5"]
+        - ["30000", "10"]
+        - ["100000", "50"]
+        - ["300000", "100"]
+        - ["1000000", "500"]
+        - ["3000000", "1000"]
+        - ["10000000", "5000"]
+        - ["30000000", "10000"]
+    # previous close (yen) -> daily limit (yen); an expanded limit for a single issue comes from the
+    # instrument master (a narrower band here only refuses orders, never allows more)
+    daily_price_limit_table:
+      - [0, "30"]
+      - ["100", "50"]
+      - ["200", "80"]
+      - ["500", "100"]
+      - ["700", "150"]
+      - ["1000", "300"]
+      - ["1500", "400"]
+      - ["2000", "500"]
+      - ["3000", "700"]
+      - ["5000", "1000"]
+      - ["7000", "1500"]
+      - ["10000", "3000"]
+      - ["15000", "4000"]
+      - ["20000", "5000"]
+      - ["30000", "7000"]
+      - ["50000", "10000"]
+      - ["70000", "15000"]
+      - ["100000", "30000"]
+      - ["150000", "40000"]
+      - ["200000", "50000"]
+      - ["300000", "70000"]
+      - ["500000", "100000"]
+      - ["700000", "150000"]
+      - ["1000000", "300000"]
+      - ["1500000", "400000"]
+      - ["2000000", "500000"]
+      - ["3000000", "700000"]
+      - ["5000000", "1000000"]
+      - ["7000000", "1500000"]
+      - ["10000000", "3000000"]
+      - ["15000000", "4000000"]
+      - ["20000000", "5000000"]
+      - ["30000000", "7000000"]
+      - ["50000000", "10000000"]
     settlement_days: {EQUITY: 2, ETF: 2}
-    default_short_sale: allowed
-    notes: Price-dependent tick table and daily price limits come from the instrument master.
+    default_short_sale: allowed          # still needs spec.allows_short (a margin account with the broker)
+    short_sale_trigger_pct: 10           # price restriction after a 10 % fall (stricter "above last" kept)
+    short_sale_price_test: above_last
+    notes: >-
+      No naked short selling; a short needs a margin (seido shinyo) account, which the broker reports through
+      the instrument spec.  The price restriction also applies on the next trading day: the runtime carries it.

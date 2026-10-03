@@ -1,0 +1,14 @@
+schema_version: 1
+pack: sg
+versions:
+  - effective_from: 2024-01-01
+    source: >-
+      SGX clearing fee 0.0325% (capped at S$600 per trade) and trading access fee 0.0075% of the contract
+      value, with GST (9% from 1 Jan 2024) on both.  Rates as passed through on SGX brokers' published
+      charge schedules (OCBC, DBS) read 2026-10-03.  VERIFY against SGX's own fee schedule.
+    currency: SGD
+    brokerage_profiles: {default: {}}
+    charges:
+      - {id: sgx_clearing, name: SGX clearing fee, basis: turnover, rate_pct: 0.0325, maximum: 600}
+      - {id: sgx_access, name: SGX trading access fee, basis: turnover, rate_pct: 0.0075}
+      - {id: gst, name: GST on SGX fees, basis: charges, of: [sgx_clearing, sgx_access], rate_pct: 9}

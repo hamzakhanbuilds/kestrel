@@ -202,3 +202,25 @@ async def test_an_event_calendar_near_its_end_is_a_warning_not_a_failure(
     assert report.passed
     warn = [r for r in report.results if r.name == "event_calendar"]
     assert warn and warn[0].status is CheckStatus.WARN and "5 day" in warn[0].detail
+
+
+async def test_fee_rules_must_cover_today_and_warn_before_they_end(good: PreflightInputs) -> None:
+    """G-15: an order whose costs cannot be computed is refused, so a market whose fee data has run
+    out fails the preflight, with a warning two weeks earlier."""
+    checks = await LivePreflight(good)._fee_rules()  # noqa: SLF001
+    assert [c.status for c in checks] == [CheckStatus.PASS]  # US fees run to 31 Dec 2026
+    soon = replace(good, clock=FixedClock(datetime(2026, 12, 24, 15, 0, tzinfo=UTC)))
+    warn = await LivePreflight(soon)._fee_rules()  # noqa: SLF001
+    assert warn[0].status is CheckStatus.WARN and "2026-12-31" in warn[0].detail
+    late = replace(good, clock=FixedClock(datetime(2027, 1, 5, 15, 0, tzinfo=UTC)))
+    ended = await LivePreflight(late)._fee_rules()  # noqa: SLF001
+    assert ended[0].status is CheckStatus.FAIL and "update the fee data" in ended[0].detail
+
+
+def test_fee_coverage_follows_consecutive_versions(good: PreflightInputs) -> None:
+    from datetime import date  # noqa: PLC0415
+
+    pack = good.registry.pack_for_exchange("XNAS")  # type: ignore[union-attr]
+    assert pack.fees_covered_until(date(2026, 6, 1)) == date(2026, 12, 31)  # type: ignore[union-attr]
+    india = good.registry.pack_for_exchange("XNSE")  # type: ignore[union-attr]
+    india.fees_covered_until(date(2026, 10, 3))  # type: ignore[union-attr]

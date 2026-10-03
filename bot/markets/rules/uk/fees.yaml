@@ -2,7 +2,10 @@ schema_version: 1
 pack: uk
 versions:
   - effective_from: 2020-01-01
-    source: UK Stamp Duty Reserve Tax 0.5% on purchases of UK-incorporated shares (HMRC).  VERIFY.
+    source: >-
+      UK Stamp Duty Reserve Tax 0.5% on purchases of UK-incorporated shares (GOV.UK "Tax when you buy shares",
+      read 2026-10-03).  Charged here on every LSE equity purchase; shares of non-UK companies are exempt,
+      so this overstates their cost, never understates it.
     currency: GBP
     brokerage_profiles: {default: {}}
     charges:

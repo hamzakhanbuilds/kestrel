@@ -9,8 +9,10 @@ reference_baseline: true
 source: >-
   Session hours per exchange rule books (NYSE/Nasdaq core 09:30-16:00 ET, extended
   04:00-20:00 ET; CME Globex equity-index futures Sun-Fri 17:00-16:00 CT with a daily break).
-  VERIFY current hours.  Tick: Reg NMS Rule 612 ($0.01 at/above $1, $0.0001 below); the
-  instrument master's tick table (e.g. half-penny pilots, penny-pilot options) always wins.
+  VERIFY current hours.  Tick: Reg NMS Rule 612 ($0.01 at/above $1, $0.0001 below); the 2024 half-penny
+  amendment is deferred by SEC exemptive relief to November 2027 (checked 2026-10-03): refresh this
+  pack before then.  The instrument master's tick table always wins.  Short-sale restriction (Rule 201):
+  triggered by a 10 % fall from the previous close, short sales must then be priced above the best bid.
 
 exchanges:
   XNYS: &us_equity
@@ -32,6 +34,8 @@ exchanges:
       ETF: [[0, "0.0001"], [1, "0.01"]]
     settlement_days: {EQUITY: 1, ETF: 1, OPTION: 1}   # T+1 since 28 May 2024
     default_short_sale: allowed                        # still needs spec.allows_short (locates)
+    short_sale_trigger_pct: 10                         # Reg SHO Rule 201
+    short_sale_price_test: above_bid
     allowed_products:
       EQUITY: [CASH, MARGIN]
       ETF: [CASH, MARGIN]

@@ -3,7 +3,10 @@ pack: sg
 name: Singapore
 effective_from: 2026-01-01
 reference_baseline: true
-source: SGX trading hours (SGT) and tick table.  VERIFY hours, including any lunch break.
+source: >-
+  SGX minimum bid sizes from the SGX-ST rulebook (Regulatory Notice 8.5.2): 0.001 below $0.20, 0.005 from
+  $0.20 to $0.995, 0.01 from $1.00.  Trading hours: VERIFY.  Naked short selling is prohibited: the broker's
+  instrument spec says whether a stock can be borrowed.
 exchanges:
   XSES:
     name: Singapore Exchange

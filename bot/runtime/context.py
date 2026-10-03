@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 
 from bot.backtest.engine import default_product
@@ -80,15 +80,17 @@ class ContextBuilder:
 
         A circuit lock is read from the quote: the last trade at the band's edge with no one left on
         the other side (no offer at the upper limit, no bid at the lower one).  SPEC §4.3."""
-        quote, last_bar = self.quotes.get(spec.key), self.bars.last(spec.key)
+        quote = self.quotes.get(spec.key)
         state = MarketState(
             as_of=self.clock.now(),
             last_price=quote.reference_price if quote else None,
-            prev_close=last_bar.close if last_bar else None,
+            prev_close=self._prev_close(spec),
             best_bid=quote.bid if quote else None,
             best_ask=quote.ask if quote else None,
             broker=adapter,
+            ssr_active=self._ssr_carried(spec),
         )
+        self._note_ssr(spec, state)
         if quote is None or quote.last is None:
             return state
         try:
@@ -105,6 +107,59 @@ class ContextBuilder:
         elif band.lower is not None and quote.last <= band.lower and no_bid:
             lock = CircuitLock.LOWER
         return replace(state, circuit_lock=lock) if lock is not CircuitLock.NONE else state
+
+    def _prev_close(self, spec: InstrumentSpec) -> Decimal | None:
+        """The close of the previous session: the last bar from an earlier exchange-local day.
+
+        (With intraday bars the latest bar is from today; bands and the short-sale trigger are
+        defined against yesterday's close, BUG-037.)"""
+        try:
+            pack = self.pack(spec)
+        except ValueError:
+            return None
+        exchange = spec.instrument.exchange
+        today = pack.local_date(exchange, self.clock.now())
+        for bar in reversed(self.bars.get(spec.key)):
+            if pack.local_date(exchange, bar.exchange_ts) < today:
+                return bar.close
+        return None
+
+    def _ssr_key(self, spec: InstrumentSpec) -> str:
+        return f"runtime.ssr.{spec.key}"
+
+    def _note_ssr(self, spec: InstrumentSpec, state: MarketState) -> None:
+        """Remember the day a short-sale price test triggered (it also applies the next day)."""
+        try:
+            pack = self.pack(spec)
+            if state.ssr_active or not pack.short_sale_test_active(spec, state):
+                return
+            day = pack.local_date(spec.instrument.exchange, state.as_of).isoformat()
+            stored = self.oms.journal.get_state(self._ssr_key(spec))
+            if stored is None or stored[0].get("day") != day:
+                self.oms.journal.put_state(self._ssr_key(spec), {"day": day})
+        except Exception:  # remembering is best effort; today's trigger is recomputed anyway
+            return
+
+    def _ssr_carried(self, spec: InstrumentSpec) -> bool:
+        """True on the first trading day after the day the short-sale test triggered."""
+        try:
+            stored = self.oms.journal.get_state(self._ssr_key(spec))
+            if stored is None:
+                return False
+            pack = self.pack(spec)
+            inst = spec.instrument
+            triggered = date.fromisoformat(stored[0]["day"])
+            today = pack.local_date(inst.exchange, self.clock.now())
+            if today <= triggered:
+                return False
+            day = triggered + timedelta(days=1)
+            while day < today:  # any full trading day in between ends the carry-over
+                if pack.is_trading_day(inst.exchange, inst.asset_class, day):
+                    return False
+                day += timedelta(days=1)
+            return True
+        except Exception:  # unknown: the stricter answer for short sales
+            return True
 
     def product_for(self, spec: InstrumentSpec) -> ProductType:
         return self.products.get(spec.key) or default_product(spec)

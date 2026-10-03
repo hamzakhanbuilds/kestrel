@@ -242,8 +242,17 @@ class DataDrivenRulePack(RulePack):
             bands.append(spec.price_band)
         if state.price_band is not None:
             bands.append(state.price_band)
+        rules = self.exchange_rules(spec.instrument.exchange)
+        if spec.circuit_pct is None and rules.daily_price_limit_table and state.prev_close:
+            amount = rules.daily_limit_for(state.prev_close)
+            if amount is not None:
+                lower, upper = state.prev_close - amount, state.prev_close + amount
+                table = self.tick_table(spec)
+                if table is not None:
+                    lower, upper = _ceil_tick(table, lower), _floor_tick(table, upper)
+                bands.append(PriceBand(lower=max(lower, Decimal(0)), upper=upper))
         circuit = spec.circuit_pct
-        if circuit is None:
+        if circuit is None and not rules.daily_price_limit_table:
             circuit = self.exchange_rules(
                 spec.instrument.exchange
             ).daily_price_limit_pct  # the venue's own daily limit
@@ -280,6 +289,14 @@ class DataDrivenRulePack(RulePack):
     def segment_for(self, spec: InstrumentSpec, product: ProductType | None) -> str:
         """Fee segment key; packs with product/segment-specific fees override this."""
         return spec.instrument.asset_class.value.lower()
+
+    def fees_covered_until(self, day: date) -> date | None:
+        """Last day this pack's fee data covers (``None``: open-ended).  Raises ``LookupError`` if
+        the pack has no fee data, ``FeeRulesMissingError`` if none applies on ``day``: orders are
+        then refused, because their costs cannot be computed."""
+        if self._fees is None:
+            raise LookupError(f"pack '{self.pack_id}' has no fee data")
+        return self._fees.covered_until(day)
 
     def estimate_fees(
         self,
@@ -335,6 +352,7 @@ class DataDrivenRulePack(RulePack):
         violations += self._check_prices(request, spec, state)
         violations += self._check_short(request, spec, rules)
         violations += self._check_mis(request, rules, state)
+        violations += self._check_short_sale_test(request, spec, state)
         violations += self.extra_violations(request, spec, state)
         return violations
 
@@ -342,6 +360,52 @@ class DataDrivenRulePack(RulePack):
         self, request: OrderRequest, spec: InstrumentSpec, state: MarketState
     ) -> list[Violation]:
         """Hook for market-specific rules (overridden by India/US packs)."""
+        return []
+
+    def short_sale_test_active(self, spec: InstrumentSpec, state: MarketState) -> bool:
+        """Whether the venue's short-sale price test applies now: flagged by the caller
+        (``ssr_active``, e.g. carried over from yesterday) or triggered by today's fall."""
+        if state.ssr_active:
+            return True
+        rules = self.exchange_rules(spec.instrument.exchange)
+        pct = rules.short_sale_trigger_pct
+        if pct is None or state.prev_close is None or state.last_price is None:
+            return False
+        return state.last_price <= state.prev_close * (1 - pct / _HUNDRED)
+
+    def _check_short_sale_test(
+        self, request: OrderRequest, spec: InstrumentSpec, state: MarketState
+    ) -> list[Violation]:
+        if request.side is not Side.SELL or request.reduce_only:
+            return []
+        if not self.short_sale_test_active(spec, state):
+            return []
+        rules = self.exchange_rules(spec.instrument.exchange)
+        if request.order_type is not OrderType.LIMIT or request.limit_price is None:
+            return [
+                Violation(
+                    ViolationCode.SHORT_SALE_RESTRICTED,
+                    f"{spec.key} is under a short-sale price test: short sales must be "
+                    "limit orders priced above the best bid",
+                )
+            ]
+        floor = state.best_bid
+        if rules.short_sale_price_test == "above_last" and state.last_price is not None:
+            floor = state.last_price if floor is None else max(floor, state.last_price)
+        if floor is None:
+            return [
+                Violation(
+                    ViolationCode.MISSING_MARKET_DATA,
+                    f"{spec.key} is under a short-sale price test and the best bid is unknown",
+                )
+            ]
+        if request.limit_price <= floor:
+            return [
+                Violation(
+                    ViolationCode.SHORT_SALE_RESTRICTED,
+                    f"short-sale price test: limit {request.limit_price} must be above {floor}",
+                )
+            ]
         return []
 
     def validate_presend(self, request: OrderRequest, spec: InstrumentSpec) -> list[Violation]:

@@ -3,7 +3,10 @@ pack: au
 name: Australia
 effective_from: 2026-01-01
 reference_baseline: true
-source: ASX trading hours (AEST/AEDT) and price-step table.  VERIFY.
+source: >-
+  ASX price steps verified against the ASX Operating Rules Procedures (13 Oct 2025; rule 4020): 0.1 c up to
+  9.9 c, 0.5 c from 10 c to $1.995, 1 c from $2.  Trading hours: VERIFY.  No naked short selling: the broker's
+  instrument spec says whether a stock can be borrowed.
 exchanges:
   XASX:
     name: Australian Securities Exchange

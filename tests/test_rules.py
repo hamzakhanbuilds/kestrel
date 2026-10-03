@@ -7,8 +7,10 @@ from decimal import Decimal as D
 
 import pytest
 
-from bot.core.enums import OrderType, ProductType, Side, TimeInForce
-from bot.core.instruments import InstrumentSpec, PriceBand
+from bot.core.enums import AssetClass, Mode, OrderType, ProductType, Side, TimeInForce
+from bot.core.ids import new_client_order_id
+from bot.core.instruments import Instrument, InstrumentSpec, PriceBand
+from bot.core.orders import OrderRequest
 from bot.core.ticks import TickTable
 from bot.markets import (
     CircuitLock,
@@ -618,16 +620,113 @@ class TestFees:
         assert hk.amount("stamp_duty").amount == D("100")
 
     def test_packs_without_fee_data_say_so(self, registry: RulePackRegistry) -> None:
-        pack = self.pack(registry, "XETR")
-        spec = samples.nasdaq_equity().model_copy(
-            update={
-                "instrument": samples.nasdaq_equity().instrument.model_copy(
-                    update={"exchange": "XETR", "currency": "EUR"}
-                )
-            }
+        # Task 7 gave every equity pack a fee file; crypto and forex venues have none (their fees
+        # are the broker's), and asking for one there still says so.
+        pack = self.pack(registry, "CRYPTO")
+        spec = InstrumentSpec(
+            instrument=Instrument(
+                symbol="BTC-USDT", exchange="CRYPTO", asset_class=AssetClass.CRYPTO, currency="USDT"
+            ),
+            lot_size=D("0.0001"),
+            allows_fractional=True,
         )
         with pytest.raises(LookupError, match="no fee data"):
             pack.estimate_fees(spec, Side.BUY, D(1), D(1), date(2026, 10, 1))
+
+
+def _equity(exchange: str, currency: str, symbol: str = "X") -> InstrumentSpec:
+    return InstrumentSpec(
+        instrument=Instrument(
+            symbol=symbol, exchange=exchange, asset_class=AssetClass.EQUITY, currency=currency
+        ),
+        lot_size=D(1),
+        allows_short=True,
+    )
+
+
+class TestInternationalPacks:
+    """Gap G-15: the non-India/US packs carry verified ticks, limits, short-sale tests and fees."""
+
+    def pack(self, registry: RulePackRegistry, exchange: str) -> DataDrivenRulePack:
+        pack = registry.pack_for_exchange(exchange)
+        assert isinstance(pack, DataDrivenRulePack)
+        return pack
+
+    def test_tokyo_ticks_daily_limit_and_short_sale_price_test(
+        self, registry: RulePackRegistry
+    ) -> None:
+        pack, spec = self.pack(registry, "XTKS"), _equity("XTKS", "JPY")
+        table = pack.tick_table(spec)
+        assert table is not None
+        assert table.tick_for(D(2999)) == 1 and table.tick_for(D(4000)) == 5
+        assert table.tick_for(D(12000)) == 10 and table.tick_for(D(40000)) == 50
+        now = datetime(2026, 10, 1, 2, 0, tzinfo=UTC)  # 11:00 Tokyo
+        state = MarketState(as_of=now, prev_close=D(2500), last_price=D(2400), best_bid=D(2399))
+        band = pack.price_band(spec, state)
+        assert band is not None and (band.lower, band.upper) == (D(2000), D(3000))  # 2,500 +/- 500
+        assert not pack.short_sale_test_active(spec, state)
+        fallen = MarketState(as_of=now, prev_close=D(2500), last_price=D(2240), best_bid=D(2239))
+        assert pack.short_sale_test_active(spec, fallen)  # 10.4 % below the close
+        short = OrderRequest(
+            client_order_id=new_client_order_id(Mode.LIVE), mode=Mode.LIVE, instrument=spec.instrument,
+            side=Side.SELL, order_type=OrderType.LIMIT, quantity=D(100), limit_price=D(2240),
+            time_in_force=TimeInForce.DAY, strategy_id="s", strategy_version="1",
+            created_at=now,
+        )  # fmt: skip
+        codes = {v.code for v in pack.validate(short, spec, fallen)}
+        assert ViolationCode.SHORT_SALE_RESTRICTED in codes  # at the last price: not above it
+        ok = short.model_copy(update={"limit_price": D(2245)})
+        assert ViolationCode.SHORT_SALE_RESTRICTED not in {
+            v.code for v in pack.validate(ok, spec, fallen)
+        }
+
+    def test_hong_kong_spread_table_after_the_2026_reduction(
+        self, registry: RulePackRegistry
+    ) -> None:
+        table = self.pack(registry, "XHKG").tick_table(_equity("XHKG", "HKD"))
+        assert table is not None
+        assert table.tick_for(D("5")) == D("0.005")  # phase 2, 3 Aug 2026
+        assert table.tick_for(D("15")) == D("0.01")  # phase 1, 4 Aug 2025
+        assert table.tick_for(D("30")) == D("0.02")  # phase 2
+        assert table.tick_for(D("75")) == D("0.05")
+
+    def test_the_us_short_sale_restriction_triggers_on_a_ten_percent_fall(
+        self, registry: RulePackRegistry
+    ) -> None:
+        pack, spec = self.pack(registry, "XNAS"), _equity("XNAS", "USD")
+        now = datetime(2026, 10, 1, 15, 0, tzinfo=UTC)
+        assert pack.short_sale_test_active(
+            spec, MarketState(as_of=now, prev_close=D(100), last_price=D(89.9))
+        )
+        assert not pack.short_sale_test_active(
+            spec, MarketState(as_of=now, prev_close=D(100), last_price=D(91))
+        )
+
+    def test_fees_for_the_new_fee_files(self, registry: RulePackRegistry) -> None:
+        day = date(2026, 10, 1)
+        paris = self.pack(registry, "XPAR").estimate_fees(
+            _equity("XPAR", "EUR"), Side.BUY, D(100), D(10), day
+        )
+        assert paris.total.amount == D("4.00")  # 0.4 % French FTT on a 1,000 purchase
+        assert (
+            self.pack(registry, "XPAR")
+            .estimate_fees(_equity("XPAR", "EUR"), Side.SELL, D(100), D(10), day)
+            .total.amount
+            == 0
+        )  # sales are not taxed
+        sg = self.pack(registry, "XSES").estimate_fees(
+            _equity("XSES", "SGD"), Side.BUY, D(1000), D(10), day
+        )
+        assert sg.total.amount == D("4.36")  # (0.0325 % + 0.0075 %) of 10,000 = 4.00, plus 9 % GST
+        cn = self.pack(registry, "XSHG").estimate_fees(
+            _equity("XSHG", "CNY"), Side.SELL, D(100), D(100), day
+        )
+        assert cn.total.amount == D("5.64")  # 10,000 x (0.00341 + 0.002 + 0.001 + 0.05) %
+        for exchange, ccy in (("XTKS", "JPY"), ("XASX", "AUD"), ("XTSE", "CAD"), ("XETR", "EUR")):
+            fees = self.pack(registry, exchange).estimate_fees(
+                _equity(exchange, ccy), Side.BUY, D(100), D(10), day
+            )
+            assert fees.total.amount == 0  # no exchange-level tax there
 
 
 class TestCME:

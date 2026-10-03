@@ -3,7 +3,9 @@ pack: ca
 name: Canada
 effective_from: 2026-01-01
 reference_baseline: true
-source: TSX trading hours (ET) and minimum price variations.  VERIFY.
+source: >-
+  TSX trading increments verified (TSX rule book effective 13 Jan 2026): $0.005 below $0.50, $0.01 from $0.50.
+  Trading hours: VERIFY.
 exchanges:
   XTSE:
     name: Toronto Stock Exchange

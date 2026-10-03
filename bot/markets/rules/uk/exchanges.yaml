@@ -3,7 +3,10 @@ pack: uk
 name: United Kingdom
 effective_from: 2026-01-01
 reference_baseline: true
-source: LSE trading-hours rule book (08:00-16:30 UK, auctions 07:50 / 16:30).  VERIFY.
+source: >-
+  LSE trading-hours rule book (08:00-16:30 UK, auctions 07:50 / 16:30): VERIFY.  Tick sizes follow the UK
+  tick-size regime by liquidity band, so they come from the instrument master.  Price limits are dynamic and
+  static circuit breakers (auctions), not static bands.
 exchanges:
   XLON:
     name: London Stock Exchange

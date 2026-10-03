@@ -4,7 +4,7 @@ versions:
   - effective_from: 2023-11-17
     source: >-
       HK stamp duty 0.1% each side (from 17 Nov 2023), SFC transaction levy 0.0027%, HKEX trading
-      fee 0.00565%, AFRC levy 0.00015%.  VERIFY against HKEX's current fee schedule.
+      fee 0.00565%, AFRC levy 0.00015%: verified against HKEX's securities transaction fee page on 2026-10-03.
     currency: HKD
     brokerage_profiles: {default: {}}
     charges:

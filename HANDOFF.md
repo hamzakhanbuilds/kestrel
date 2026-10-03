@@ -85,9 +85,12 @@ operation (`bot --help`). In Docker, commands that talk to the running bot go th
 
 ## Rule-pack inventory
 
-India (NSE, BSE, MCX) and US (NYSE, Nasdaq, CME, CBOE) are complete: sessions, holidays, ticks, bands, fees, settlement. UK, EU, JP, HK, AU, CA,
-SG, China (Stock Connect), crypto and forex have sessions and settlement, some ticks, fee data for HK and UK only, and **no price-band or short-sale
-data**; they are suitable for paper and for markets where those rules do not bind, not for a sale without a data review (`docs/rules-data-updates.md`).
+India (NSE, BSE, MCX) and US (NYSE, Nasdaq, CME, CBOE) are complete. Task 7 (G-15) added, with sources in each file: Tokyo ticks, yen
+daily limits, short-sale price restriction and hours (jpx.co.jp); the HKEX spread table after the 2025 and 2026 reductions; ASX, TSX
+and SGX ticks; fee files for every equity pack. UK and EU tick sizes depend on each instrument's MiFID liquidity band and come from the
+instrument master. Some session hours are still marked VERIFY in the files. **Data with an end date**: US fee rates end 31 Dec 2026
+and the event calendar on the same day; both must be renewed by a release before then (the preflight fails and new orders stop
+otherwise). Tokyo moves to liquidity-based ticks on 1 March 2027, and the US half-penny tick is deferred to November 2027.
 
 ## Things a future session should know
 

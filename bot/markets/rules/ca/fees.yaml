@@ -1,0 +1,10 @@
+schema_version: 1
+pack: ca
+versions:
+  - effective_from: 2026-01-01
+    source: >-
+      Canada levies no stamp duty or transaction tax on listed-share trades; TSX and CIRO fees are charged to
+      dealers and included in commissions.  Read 2026-10-03.
+    currency: CAD
+    brokerage_profiles: {default: {}}
+    charges: []

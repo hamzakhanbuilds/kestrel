@@ -331,6 +331,28 @@ Numbering continues from Task 6. "Found by: Task 7 Phase A" means found while co
 - Regression test: (Phase D)
 - Status: open
 
+### BUG-037 — Price bands and the short-sale trigger were measured from the last bar, not yesterday's close
+- Severity: HIGH
+- Area: runtime (market state for the Risk Engine and the price-band clamp)
+- Found by: Task 7 Phase B (G-15, adding the short-sale trigger)
+- Reproduction: a strategy on intraday bars; `ContextBuilder.market_state(...).prev_close` was the close of the latest 5-minute bar of *today*.
+- Expected vs actual: daily price bands (India circuits, China, Tokyo) and the 10 % short-sale trigger are defined against the previous session's close; with intraday bars the band moved with every bar, so a limit could be clamped or refused against the wrong band and a real circuit could go unnoticed.
+- Root cause: `prev_close=last_bar.close` regardless of the bar's date.
+- Fix: `_prev_close` takes the last bar from an earlier exchange-local day.
+- Regression test: `tests/runtime/test_runner_context.py::test_bands_and_the_short_sale_trigger_use_yesterdays_close_not_the_last_bar` (fails on the old code: the reference was 149, today's bar)
+- Status: fixed
+
+### BUG-038 — The US short-sale restriction (Rule 201) never applied in the running bot
+- Severity: MEDIUM
+- Area: markets / runtime
+- Found by: Task 7 Phase B (G-15)
+- Reproduction: a US stock 12 % below yesterday's close; a short-sale entry at the bid was approved.
+- Expected vs actual: after a 10 % fall a short sale must be priced above the best bid until the end of the next trading day; the check existed (`USRulePack`) but only ran when `MarketState.ssr_active` was set, and nothing at run time set it.
+- Root cause: the trigger was left to "the caller", and the runtime never computed it.
+- Fix: the trigger is rule data (`short_sale_trigger_pct`, `short_sale_price_test`) evaluated by every pack from the previous close and the last price; the runtime remembers the trigger day and carries it to the next trading day. Japan's price restriction uses the same mechanism (stricter: above the last trade).
+- Regression test: `tests/test_rules.py::TestInternationalPacks::test_the_us_short_sale_restriction_triggers_on_a_ten_percent_fall`, `tests/runtime/test_runner_context.py::test_a_short_sale_restriction_carries_over_to_the_next_trading_day`
+- Status: fixed
+
 ### Triage of the notes made during Phase 1
 - bandit's 51 `assert` findings (32 in the Risk Engine): all are `... is not None` type narrowing (`tests/risk/test_asserts_are_only_type_narrowing.py` keeps it that way), and every
   check runs under a handler that turns an exception into a rejection, so stripping them under `python -O` could only make a check fail closed, never approve.

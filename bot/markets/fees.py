@@ -12,7 +12,7 @@ the currency's minor unit) using half-up rounding, as Indian and US brokers' con
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from enum import StrEnum
 from typing import Self
@@ -185,6 +185,21 @@ class FeeSchedule(BaseModel):
                 f"no '{self.pack}' fee rules are effective on {day}; update the fee data file"
             )
         return max(candidates, key=lambda v: v.effective_from)
+
+    def covered_until(self, day: date) -> date | None:
+        """Last day with fee rules, following the versions on from ``day`` (``None``: no end).
+
+        Raises ``FeeRulesMissingError`` if nothing covers ``day`` itself."""
+        self.version_for(day)
+        current = day
+        while True:
+            candidates = [v for v in self.versions if v.effective_on(current)]
+            if not candidates:
+                return current - timedelta(days=1)
+            version = max(candidates, key=lambda v: v.effective_from)
+            if version.effective_to is None:
+                return None
+            current = version.effective_to + timedelta(days=1)
 
     def compute(self, ctx: FeeContext, on: date) -> FeeBreakdown:
         """Fees for one execution.  Raises if no version is effective or the profile is unknown."""

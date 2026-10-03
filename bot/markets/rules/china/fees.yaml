@@ -1,0 +1,16 @@
+schema_version: 1
+pack: china
+versions:
+  - effective_from: 2023-08-28
+    source: >-
+      Northbound Stock Connect, A shares (HKEX "Securities (Stock Connect) - Transactions" fee page, read
+      2026-10-03): handling fee 0.00341% (SSE/SZSE), securities management fee 0.002% (CSRC), transfer fee
+      0.001% (ChinaClear), all per side; stamp duty 0.05% on the seller (SAT, halved from 0.1% on
+      28 Aug 2023).  ETFs pay a 0.004% handling fee only (instrument-specific: not modelled here).
+    currency: CNY
+    brokerage_profiles: {default: {}}
+    charges:
+      - {id: handling, name: Exchange handling fee, basis: turnover, rate_pct: 0.00341}
+      - {id: management, name: CSRC securities management fee, basis: turnover, rate_pct: 0.002}
+      - {id: transfer, name: ChinaClear transfer fee, basis: turnover, rate_pct: 0.001}
+      - {id: stamp, name: Stamp duty (seller), basis: turnover, sides: [SELL], rate_pct: 0.05}

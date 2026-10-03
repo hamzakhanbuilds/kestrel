@@ -91,6 +91,8 @@ from bot.learning.regime import RegimeService
 from bot.learning.store import LearningStore
 from bot.learning.versions import VersionRegistry
 from bot.licensing.manager import LicenseManager
+from bot.markets.fees import FeeRulesMissingError
+from bot.markets.pack import DataDrivenRulePack
 from bot.markets.registry import RulePackRegistry, build_registry
 from bot.markets.types import SessionState
 from bot.oms import OmsConfig, OmsKillSwitch, OrderManager, SessionWatcher
@@ -493,9 +495,12 @@ class TradingApp:
         """Once a day: warn while the event calendar nears its end, and say so when it has ended
         (the Risk Engine then refuses new entries; DECISIONS 94)."""
         cal, today = self.events, self.clock.now().date()
-        if cal is None or self._calendar_checked == today:
+        if self._calendar_checked == today:
             return
         self._calendar_checked = today
+        self._watch_fee_rules(today)
+        if cal is None:
+            return
         until = cal.valid_until
         problem = getattr(cal, "problem", None)
         if problem:
@@ -516,6 +521,30 @@ class TradingApp:
                 f"the event calendar ends on {until.isoformat()}; install the next release before "
                 "then or new entries will stop",
             )
+
+    def _watch_fee_rules(self, today: date) -> None:
+        """Once a day: fee data that ends soon (orders stop when no rates apply)."""
+        seen: set[str] = set()
+        for instruments in self.instruments.values():
+            for inst in instruments:
+                pack = self.registry.pack_for_exchange(inst.exchange)
+                if not isinstance(pack, DataDrivenRulePack) or pack.pack_id in seen:
+                    continue
+                seen.add(pack.pack_id)
+                try:
+                    until = pack.fees_covered_until(today)
+                except FeeRulesMissingError as exc:
+                    self.oms.alert(AlertLevel.CRITICAL, "runtime.fee_rules_ended", str(exc))
+                    continue
+                except LookupError:
+                    continue
+                if until is not None and (until - today).days < EVENT_CALENDAR_WARN_DAYS:
+                    self.oms.alert(
+                        AlertLevel.WARNING,
+                        "runtime.fee_rules_ending",
+                        f"{pack.pack_id} fee rules end on {until.isoformat()}; orders there stop "
+                        "then: install the next release",
+                    )
 
     async def _alert_rule_loop(self) -> None:
         while not self.stop_event.is_set():

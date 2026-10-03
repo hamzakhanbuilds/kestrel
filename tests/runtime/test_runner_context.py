@@ -432,3 +432,50 @@ async def test_a_stock_locked_at_its_upper_circuit_is_shown_to_strategies_and_no
 async def test_without_a_lock_the_market_view_is_open(live: Live) -> None:
     view = live.runner.ctx.market(KEY)
     assert view.circuit_lock == "none" and not view.halted and not view.blocks(Side.BUY)
+
+
+async def test_bands_and_the_short_sale_trigger_use_yesterdays_close_not_the_last_bar(
+    live: Live,
+) -> None:
+    """BUG-037: with intraday bars the latest bar is from today; the previous session's close is
+    the reference for price bands and the short-sale trigger."""
+    from bot.core.enums import Timeframe  # noqa: PLC0415
+    from bot.core.market import Bar  # noqa: PLC0415
+
+    spec = live.runner.specs[KEY]
+    yesterday = live.builder.market_state(spec, ADAPTER).prev_close
+    now = live.rig.h.clock.now()
+    for minutes, close in ((90, "150"), (30, "149")):  # two intraday bars today
+        ts = now - timedelta(minutes=minutes)
+        c = D(close)
+        live.bars.add(
+            Bar(instrument_key=KEY, timeframe=Timeframe.M5, open=c, high=c, low=c, close=c,
+                volume=D(1000), exchange_ts=ts, receive_ts=ts)
+        )  # fmt: skip
+    state = live.builder.market_state(spec, ADAPTER)
+    assert state.prev_close == yesterday and state.prev_close != D(149)
+
+
+async def test_a_short_sale_restriction_carries_over_to_the_next_trading_day(live: Live) -> None:
+    """Rule 201 (and Japan's rule) last until the end of the next trading day."""
+    from bot.core.market import Quote  # noqa: PLC0415
+
+    spec = live.runner.specs[KEY]
+    prev = live.builder.market_state(spec, ADAPTER).prev_close
+    assert prev is not None
+    now = live.rig.h.clock.now()  # Thursday 1 Oct 2026
+    fallen = (prev * D("0.88")).quantize(D("0.01"))
+    live.quotes.update(
+        Quote(instrument_key=KEY, bid=fallen, ask=fallen + D("0.01"), last=fallen,
+              exchange_ts=now, receive_ts=now)
+    )  # fmt: skip
+    pack = live.builder.pack(spec)
+    assert pack.short_sale_test_active(spec, live.builder.market_state(spec, ADAPTER))
+    live.rig.h.at(now + timedelta(days=1))  # Friday: carried over, whatever the price does
+    live.quotes.update(
+        Quote(instrument_key=KEY, bid=prev, ask=prev + D("0.01"), last=prev,
+              exchange_ts=now + timedelta(days=1), receive_ts=now + timedelta(days=1))
+    )  # fmt: skip
+    assert live.builder.market_state(spec, ADAPTER).ssr_active
+    live.rig.h.at(now + timedelta(days=4))  # Monday: over
+    assert not live.builder.market_state(spec, ADAPTER).ssr_active

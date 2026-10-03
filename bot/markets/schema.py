@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date, time
+from decimal import Decimal
 from enum import StrEnum
 from typing import Literal, Self
 
@@ -57,8 +58,23 @@ class ExchangeRules(BaseModel):
     daily_price_limit_pct: PosDec | None = (
         None  # exchange-wide daily limit used when the instrument master has none
     )
+    # daily limit in currency units by previous close (Tokyo): [[lower bound of the close, limit]]
+    daily_price_limit_table: tuple[tuple[NonNegDec, PosDec], ...] = ()
+    # short-sale price test (US Rule 201, Japan's price restriction): once the price has fallen this
+    # many percent below the previous close, a short sale must be a limit priced above the best bid
+    # ("above_bid") or above both the best bid and the last trade ("above_last")
+    short_sale_trigger_pct: PosDec | None = None
+    short_sale_price_test: Literal["above_bid", "above_last"] = "above_bid"
     currency_underlyings: frozenset[str] = frozenset()  # derivatives on these are "currency"
     notes: str | None = None
+
+    def daily_limit_for(self, prev_close: Decimal) -> Decimal | None:
+        """The absolute daily limit for a previous close, from ``daily_price_limit_table``."""
+        limit = None
+        for lower, amount in self.daily_price_limit_table:
+            if prev_close >= lower:
+                limit = amount
+        return limit
 
     def tick_table_default(self, asset_class: AssetClass) -> TickTable | None:
         pairs = self.tick_defaults.get(asset_class)

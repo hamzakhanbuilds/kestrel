@@ -3,7 +3,10 @@ pack: eu
 name: European Union
 effective_from: 2026-01-01
 reference_baseline: true
-source: Xetra and Euronext Paris trading hours (CET/CEST).  VERIFY.  Tick regimes are per liquidity band.
+source: >-
+  Xetra and Euronext Paris trading hours (CET/CEST): VERIFY.  Tick sizes follow the MiFID II tick-size regime,
+  which depends on each instrument's liquidity band, so they come from the instrument master (an order without
+  a tick table is refused).  Price limits are venue volatility interruptions (auctions), not static bands.
 exchanges:
   XETR:
     name: Xetra (Deutsche Boerse)

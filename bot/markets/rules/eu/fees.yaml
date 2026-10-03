@@ -1,0 +1,13 @@
+schema_version: 1
+pack: eu
+versions:
+  - effective_from: 2025-04-01
+    source: >-
+      France: taxe sur les transactions financieres 0.4% on purchases from 1 Apr 2025 (loi de finances 2025,
+      art. 98; legifiscal.fr, read 2026-10-03).  It applies only to French companies above EUR 1 bn market
+      capitalisation (an annual list); it is charged here on every Euronext Paris equity purchase, which
+      overstates costs for the others and never understates them.  Germany (Xetra): no transaction tax.
+    currency: EUR
+    brokerage_profiles: {default: {}}
+    charges:
+      - {id: fr_ftt, name: French financial transactions tax, basis: turnover, segments: [equity], exchanges: [XPAR], sides: [BUY], rate_pct: 0.4}
