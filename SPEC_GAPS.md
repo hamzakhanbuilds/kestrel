@@ -96,7 +96,7 @@ rows are 🟡 even though the library code and its tests are complete.
 |---|---|---|---|---|
 | 4.2 | Every order validated/normalised by its rule pack before the Risk Engine | ✅ | Risk Engine check 3 (`bot/risk/engine.py`), runner normalises prices (`bot/runtime/runner.py`) | — |
 | 4.2 | ... **and again before sending** | ✅ | `RulePack.validate_presend` (order type, lot, minimum, freeze, tick grid) in `OrderManager._send` for every order the OMS sends (slices, reprices, stops, targets, exits); refused orders are recorded REJECTED and never sent; protective prices rounded to the grid the safe way; `tests/oms/test_presend_rules.py` | G-13 closed |
-| 4.2 | Packs load from data files refreshed daily, not constants | 🟡 | data files in `bot/markets/rules/**`; instrument master refreshed only **at start-up** in a long-running bot | G-14 |
+| 4.2 | Packs load from data files refreshed daily, not constants | ✅ | data files in `bot/markets/rules/**`; the instrument master reloads each day in a running bot (`TradingApp.refresh_master`, 30 min loop) | G-14 closed |
 | 4.2 | Each pack defines sessions/auctions, holidays/half-days, tick tables, lots, bands, short rules, settlement, order types, freeze qty, currency, fees | ✅ India, US / 🟡 others | `tests/test_rules.py`, `tests/test_schedule.py`; UK, EU, JP, HK, AU, CA, SG, China, crypto, forex lack most tick, band, short-sale and fee data | G-15 |
 | 4.2 | Required packs: India (NSE, BSE, MCX) | ✅ | `TestIndiaNseEquity`, `TestIndiaIndexFnO`, `TestMCX` | — |
 | 4.2 | US (NYSE, Nasdaq, CME, CBOE) | ✅ | `TestUSEquities`, `TestCME` | — |
@@ -107,7 +107,7 @@ rows are 🟡 even though the library code and its tests are complete.
 | SPEC § | Requirement | Status | Evidence | Action |
 |---|---|---|---|---|
 | 4.3 | Segments: cash CNC/MIS, F&O index and stock, MCX, currency derivatives | ✅ | `bot/markets/rules/india/exchanges.yaml`, `tests/test_rules.py` | — |
-| 4.3 | Instrument master from each broker's daily file at start-up; nothing hardcoded | ✅ (start-up) | `bot/data/instrument_master.py`; `TestInstrumentMasterBug6` | G-14 (daily in long runs) |
+| 4.3 | Instrument master from each broker's daily file at start-up; nothing hardcoded | ✅ | `bot/data/instrument_master.py`; `TestInstrumentMasterBug6`; daily reload `tests/runtime/test_feeds_app.py::test_the_instrument_master_is_reloaded_when_the_day_changes` | G-14 closed |
 | 4.3 | Freeze quantity: auto-slice or reject | ✅ | `tests/oms/test_smart_orders.py` | — |
 | 4.3 | Circuit filters and F&O dynamic bands respected; OMS never places limits outside the band | ✅ | `bot/markets/pack.py::clamp_price`; BUG-015 tests | — |
 | 4.3 | Strategies are told when a stock is locked at a circuit | ❌ | the Risk Engine refuses (`CIRCUIT_LOCK`), but `StrategyContext` exposes no market state, so a strategy keeps signalling | G-04 |
@@ -317,7 +317,7 @@ All 30 rows have prevention code and a named passing test (`docs/bug-matrix.md`,
 | SPEC § | Requirement | Status | Evidence | Action |
 |---|---|---|---|---|
 | 15.1-5, 7-12, 14-19, 21-25, 27-30 | as tabled | ✅ | `docs/bug-matrix.md` | Phase C re-check |
-| 15.6 | Daily instrument-master refresh | 🟡 | start-up only in a long-running bot | G-14 |
+| 15.6 | Daily instrument-master refresh | ✅ | daily reload, changed specs applied with an alert, new entries stop while the files are out of date; `tests/runtime/test_feeds_app.py::test_the_instrument_master_is_reloaded_when_the_day_changes` | G-14 closed |
 | 15.13 | Token buckets per adapter per endpoint, from docs | ✅ / ⛔ | several brokers' limits are UNVERIFIED until live | ⛔ |
 | 15.20 | Corporate actions: detect, adjust stops and history, alert | ✅ | `bot/runtime/corporate.py::CorporateActionRunner` applies due splits/bonuses (positions, stops, the bars the bot keeps) from `data/corporate_actions.yaml` and any source offering `corporate_actions()`, once, 15 min before they take effect, with alerts; `tests/runtime/test_corporate_runtime.py` (4), `tests/oms/test_corporate_actions.py`. An automatic provider feed is G-17 | G-23 closed |
 | 15.26 | 14-day soak | ⛔ | harness ready, 2-hour soak passed (`TASK6_REPORT.md`); the 14-day run is the seller's | ⛔ hardware/time |
@@ -412,3 +412,4 @@ tests are complete and only a check against a real service remains).
 * **G-11 event calendar** — 49 scheduled high-impact events to the end of 2027 where published (BLS only to December 2026, hence `valid_until` 2026-12-31), each with its source; customer file layered and re-read; events can carry a duration (BoJ, RBI, budget); an ended calendar refuses new entries (DECISIONS 94), preflight `event_calendar` check, daily warning 14 days before the end; the soak harness supplies its own covering calendar. Tests: `tests/test_event_calendar.py` (6), preflight cases (3).
 * **G-12 sectors, correlations, ADV** — `risk_data.sectors` (configuration) and `BarCorrelations` (from the bars the bot keeps) reach every risk context, book position and pending order; unknown stays unknown (the engine's safe default); the OMS gets the bars' ADV for slicing. Tests: `tests/runtime/test_correlation.py` (5), runner-context test.
 * **G-23 corporate actions** — `CorporateActionRunner` (60 s loop) reads `data/corporate_actions.yaml` (re-read on change, last good list kept) and adapter/data sources, applies each split or bonus once from 15 minutes before it takes effect (`apply_corporate_action` is idempotent and write-ahead), and back-adjusts the bars it holds only for actions that became due while it ran (history loaded later comes adjusted from the broker). Tests: `tests/runtime/test_corporate_runtime.py` (4).
+* **G-14 daily instrument master** — a 30-minute loop loads the day's files once the date changes, applies changed specs to the order system and the runner (lot, tick, freeze, multiplier differences alerted), stops new entries for an instrument that left the files, and stops all new entries while a required file is out of date (`master_block`, alerted once each way). Test: `test_the_instrument_master_is_reloaded_when_the_day_changes`.

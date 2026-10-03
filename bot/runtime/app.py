@@ -122,6 +122,7 @@ FEED_HEARTBEAT_SECONDS = 60
 OUTAGE_CHECK_SECONDS = 15.0
 EVENT_CALENDAR_WARN_DAYS = 14
 CORPORATE_ACTION_CHECK_SECONDS = 60.0
+MASTER_CHECK_SECONDS = 1800.0  # the day's files are loaded within half an hour of the date change
 ACCOUNT_REFRESH_SECONDS = 30.0
 
 
@@ -181,6 +182,7 @@ class TradingApp:
     learning: LearningLoop | None = None
     ai: AiService | None = None
     events: EventCalendar | None = None
+    master_block: str | None = None  # set while the instrument data is out of date (no new entries)
     _calendar_checked: date | None = None
     stop_event: asyncio.Event = field(default_factory=asyncio.Event)
     trading: bool = False
@@ -411,6 +413,7 @@ class TradingApp:
             )
         s.spawn("oms-cycle", self._oms_loop)
         s.spawn("corporate-actions", self._corporate_action_loop)
+        s.spawn("instrument-master", self._master_loop)
         s.spawn("sessions", self._session_loop)
 
     def _start_trading_loops(self) -> None:
@@ -544,6 +547,79 @@ class TradingApp:
                     )
             except Exception as exc:
                 self.oms.alert(AlertLevel.WARNING, "runtime.alert_rules_failed", type(exc).__name__)
+
+    async def refresh_master(self) -> list[str]:
+        """Load today's instrument files when the day changes (SPEC §4.3, bug class #6) and apply what
+        changed; while any required file is out of date, new entries stop.  Returns the keys changed."""
+        today = self.clock.now().date()
+        for name, adapter in self.adapters.items():
+            try:
+                outcome = await self.master.refresh(AdapterInstrumentSource(adapter), today=today)
+            except Exception as exc:  # a broken download is a stale master, not a crash
+                self.oms.alert(
+                    AlertLevel.WARNING, "runtime.instrument_master_failed", f"{name}: {exc!r}"
+                )
+                continue
+            if not outcome.ok:
+                self.oms.alert(
+                    AlertLevel.WARNING,
+                    "runtime.instrument_master_failed",
+                    f"{name}: {outcome.detail}",
+                )
+        status = self.master.status(list(self.adapters), today=today)
+        block = None if status.ok else "instrument data out of date: " + "; ".join(status.details)
+        if block != self.master_block:
+            self.oms.alert(
+                AlertLevel.CRITICAL if block else AlertLevel.INFO,
+                "runtime.instrument_master_stale" if block else "runtime.instrument_master_fresh",
+                block or "today's instrument data is loaded: new entries allowed again",
+            )
+        self.master_block = block
+        changed: list[str] = []
+        for key, old in list(self.runner.specs.items()):
+            new = self.master.get(key)
+            if new is None:
+                self.runner.specs.pop(key, None)  # expired or delisted: no new entries
+                self.oms.alert(
+                    AlertLevel.WARNING,
+                    "runtime.instrument_gone",
+                    f"{key} is no longer in today's instrument files: no new entries "
+                    "(an open position keeps its stop and can still be closed)",
+                )
+                changed.append(key)
+                continue
+            if new != old:
+                diffs = [
+                    f"{f}: {getattr(old, f)} -> {getattr(new, f)}"
+                    for f in (
+                        "lot_size",
+                        "tick_table",
+                        "freeze_quantity",
+                        "multiplier",
+                        "instrument",
+                    )
+                    if getattr(old, f, None) != getattr(new, f, None)
+                ]
+                self.oms.specs[key] = new
+                self.runner.specs[key] = new
+                self.oms.alert(
+                    AlertLevel.WARNING if diffs else AlertLevel.INFO,
+                    "runtime.instrument_changed",
+                    f"{key} changed in today's instrument files"
+                    + (f": {', '.join(diffs)}" if diffs else ""),
+                )
+                changed.append(key)
+        return changed
+
+    async def _master_loop(self) -> None:
+        while not self.stop_event.is_set():
+            await self.sleep(MASTER_CHECK_SECONDS)
+            try:
+                await self.refresh_master()
+            except Exception as exc:
+                self.oms.alert(
+                    AlertLevel.WARNING, "runtime.instrument_master_failed", type(exc).__name__
+                )
 
     async def _corporate_action_loop(self) -> None:
         sources: list[Any] = [
@@ -862,9 +938,17 @@ def build_app(
     )  # fmt: skip
     oms.adv = builder.adv  # ADV slicing of large entries (SPEC §9.3) from the same bars
     bindings, timeframes, instruments = _bindings(config, built, versions)
+    app_holder: dict[str, TradingApp] = {}
+
+    def entries_blocked() -> str | None:
+        """New entries stop for the license, or while the instrument data is out of date."""
+        reason = license_manager.entry_gate(mode) if license_manager else None
+        app = app_holder.get("app")
+        return reason or (app.master_block if app is not None else None)
+
     runner = StrategyRunner(
         oms=oms, system=system, builder=builder, bars=bars, specs={}, bindings=bindings, switchboard=switchboard,
-        entry_blocked=(lambda: license_manager.entry_gate(mode)) if license_manager else (lambda: None),
+        entry_blocked=entries_blocked,
     )  # fmt: skip
     oms.exit_gateway, oms.repricer = runner, runner
 
@@ -879,7 +963,6 @@ def build_app(
             await asyncio.sleep(0.5)
         return len(report.submitted)
 
-    app_holder: dict[str, TradingApp] = {}
     modes = ModeController(
         store=mode_store, authorizer=authorizer, clock=clock,
         trading_active=lambda: app_holder["app"].trading if "app" in app_holder else False,

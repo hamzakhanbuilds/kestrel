@@ -402,6 +402,7 @@ async def test_the_paper_bot_starts_trades_and_stops_without_closing_anything(
             "quotes:paper",
             "oms-cycle",
             "corporate-actions",
+            "instrument-master",
             "sessions",
             "alert-rules",
             "outages",
@@ -671,3 +672,32 @@ async def test_opt_in_telemetry_is_off_by_default_and_sends_only_the_allow_liste
         }
     finally:
         await loud.stop()
+
+
+async def test_the_instrument_master_is_reloaded_when_the_day_changes(
+    tmp_path: Path, registry: Any
+) -> None:
+    """G-14 (SPEC §4.3, bug class #6): a bot running for days loads each day's instrument files,
+    applies what changed, and stops new entries while the files are out of date."""
+    app, broker = make_app(tmp_path, registry)
+    result = await app.start()
+    try:
+        assert result.trading and KEY in app.runner.specs
+        assert await app.refresh_master() == [] and app.master_block is None
+        broker.specs[KEY] = aapl(lot_size=D(5))  # the exchange revised the lot overnight
+        app.clock.advance(timedelta(days=1))  # type: ignore[attr-defined]
+        assert await app.refresh_master() == [KEY]
+        assert app.oms.specs[KEY].lot_size == 5 and app.runner.specs[KEY].lot_size == 5
+        codes = [a.code for a in app.system.alerts.alerts]  # type: ignore[attr-defined]
+        assert "runtime.instrument_changed" in codes
+
+        async def down() -> Any:
+            raise TransientError("instrument file not published yet")
+
+        broker.instrument_master = down  # type: ignore[method-assign]
+        app.clock.advance(timedelta(days=1))  # type: ignore[attr-defined]
+        await app.refresh_master()
+        assert app.master_block is not None and "out of date" in app.master_block
+        assert app.runner._entry_blocked() == app.master_block  # noqa: SLF001 - new entries stop
+    finally:
+        await app.stop()
