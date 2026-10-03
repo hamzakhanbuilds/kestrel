@@ -25,7 +25,7 @@ import contextlib
 import random
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from functools import partial
 from pathlib import Path
@@ -130,6 +130,7 @@ OUTAGE_CHECK_SECONDS = 15.0
 EVENT_CALENDAR_WARN_DAYS = 14
 CORPORATE_ACTION_CHECK_SECONDS = 60.0
 LEARNING_HISTORY_BARS = 1500
+REFLECTION_SECONDS = 300.0
 MASTER_CHECK_SECONDS = 1800.0  # the day's files are loaded within half an hour of the date change
 ACCOUNT_REFRESH_SECONDS = 30.0
 
@@ -193,6 +194,7 @@ class TradingApp:
     learning_history: dict[str, list[Bar]] = field(default_factory=dict)
     master_block: str | None = None  # set while the instrument data is out of date (no new entries)
     _calendar_checked: date | None = None
+    _summary_day: date | None = None
     stop_event: asyncio.Event = field(default_factory=asyncio.Event)
     trading: bool = False
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep
@@ -340,6 +342,8 @@ class TradingApp:
                 self.supervisor.spawn("reports", self._report_loop)
         self.supervisor.spawn("alert-rules", self._alert_rule_loop)
         self.supervisor.spawn("outages", self._outage_loop)
+        if self.ai is not None:
+            self.supervisor.spawn("reflection", self._reflection_loop)
         if cfg.telemetry.enabled:  # opt-in only: nothing is spawned, stored or sent otherwise
             self.supervisor.spawn("telemetry", self._telemetry_loop)
 
@@ -738,6 +742,50 @@ class TradingApp:
                     await self.telegram.monthly_report()
             await self.sleep(300)
 
+    async def reflect_once(self) -> int:
+        """SPEC §12.2: a lesson for every trade closed since the last pass, and the day's summary
+        once a day (sent to the customer).  Returns the lessons written.  Never affects trading."""
+        ai = self.ai
+        if ai is None:
+            return 0
+        marker = self.journal.get_state("runtime.reflected_until")
+        since = datetime.fromisoformat(marker[0]["at"]) if marker else self.clock.now()
+        written, newest = 0, since
+        for trade in self.journal.trades(since=since):
+            if trade.closed_at <= since:
+                continue
+            if await ai.reflection.reflect_trade(trade) is not None:
+                written += 1
+            newest = max(newest, trade.closed_at)
+        self.journal.put_state("runtime.reflected_until", {"at": newest.isoformat()})
+        now = self.clock.now()
+        hour = int(self.config.ai.get("daily_summary_hour_utc", 21))
+        if now.hour >= hour and self._summary_day != now.date():
+            self._summary_day = now.date()
+            start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+            todays = list(self.journal.trades(since=start))
+            stats = {
+                "date": now.date().isoformat(),
+                "closed_trades": len(todays),
+                "net_pnl_base": format(sum((t.pnl_base.amount for t in todays), Decimal(0)), "f"),
+                "winners": sum(1 for t in todays if t.pnl_base.amount > 0),
+                "open_positions": len(self.oms.positions()),
+            }
+            text = await ai.reflection.daily_summary(stats)
+            if text:
+                await self.notifier.send(
+                    AlertLevel.INFO, "Daily summary", text, code="ai.daily_summary"
+                )
+        return written
+
+    async def _reflection_loop(self) -> None:
+        while not self.stop_event.is_set():
+            try:
+                await self.reflect_once()
+            except Exception as exc:  # lessons are optional; trading is not
+                self.oms.alert(AlertLevel.WARNING, "runtime.reflection_failed", type(exc).__name__)
+            await self.sleep(REFLECTION_SECONDS)
+
     async def _act_on_nightly(self, report: Any) -> None:
         """Tell the customer what the nightly analysis decided, and pause a strategy that was
         demoted with no earlier version to fall back to (BUG-042)."""
@@ -1113,6 +1161,8 @@ def build_app(
     )  # fmt: skip
     ai = _ai(config, secrets, plane, clock, llm_client)
     plane.ai = ai
+    if ai is not None:
+        runner.reviewer = ai.reviewer  # SPEC §12.1: rule-approved candidates of opted-in strategies
 
     learning = None
     learning_history: dict[str, list[Bar]] = {}  # filled by the running loop before each weekly job
@@ -1325,10 +1375,15 @@ def _ai(
     key = secrets.get("anthropic_api_key")
     if client is None and key is None:
         return None  # enabled but no key yet: the assistant stays off and says so
-    ai_config = AiConfig(**config.ai)
+    settings = dict(config.ai)
+    settings.pop("daily_summary_hour_utc", None)  # the runtime's, not the AI package's
+    # DECISIONS 92: the AI-assisted swing strategy is reviewed by Claude unless the customer says otherwise
+    settings.setdefault("review_strategies", ["ai_swing"])
+    ai_config = AiConfig(**settings)
     return build_ai_service(
         ai_config, executor=ControlCommandExecutor(plane), clock=clock, api_key=(key.reveal if key else None),
         client=client, journal=plane.journal, secrets_in_use=[key.reveal()] if key else [],
+        lessons_path=Path(config.data_dir) / "ai_lessons.db",  # BUG-045: lessons survive a restart
     )  # fmt: skip
 
 

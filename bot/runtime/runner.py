@@ -124,6 +124,7 @@ class StrategyRunner:
         ] = {}  # approved entry cid -> (signal, adapter), for chasing
         self.last_report: dict[str, BarReport] = {}
         self.shadow: Any = None  # a ShadowRunner: candidates run beside LIVE and send nothing
+        self.reviewer: Any = None  # the AI trade reviewer (opt-in per strategy; SPEC §12.1)
         self._live_version = live_version
         self._version_check = version_check
         self._versions_checked_at: datetime | None = None
@@ -249,8 +250,15 @@ class StrategyRunner:
         except ValueError as exc:
             report.rejected[f"entry price: {exc}"] += 1
             return
+        review = await self._review(binding, spec, signal)
+        if review is not None and not review.trade:
+            report.rejected[f"ai review: {review.reason[:80]}"] += 1
+            return
+        weight = review.size_multiplier if review is not None else Decimal(1)
         try:
-            ctx = self.builder.risk_context(spec, binding.adapter, strategy_id=signal.strategy_id)
+            ctx = self.builder.risk_context(
+                spec, binding.adapter, strategy_id=signal.strategy_id, size_weight=weight
+            )
             decision = self.system.engine.evaluate(signal, ctx)
         except Exception as exc:  # building a context failed: reject, never guess
             report.rejected[f"context: {type(exc).__name__}"] += 1
@@ -263,13 +271,27 @@ class StrategyRunner:
         if not decision.approved or decision.approved_order is None:
             report.rejected[f"{decision.rejected_by}: {decision.reason[:80]}"] += 1
             return
+        attribution = self._attribution(binding, signal)
+        if review is not None and review.verdict is not None:
+            attribution["ai_verdict"] = review.verdict.decision.value
+            attribution["ai_thesis"] = review.verdict.thesis
         await self._submit(
-            decision.approved_order,
-            binding.adapter,
-            signal,
-            report,
-            attribution=self._attribution(binding, signal),
+            decision.approved_order, binding.adapter, signal, report, attribution=attribution
         )
+
+    async def _review(self, binding: StrategyBinding, spec: InstrumentSpec, signal: Signal) -> Any:
+        """The AI review of a rule-approved candidate (SPEC §12.1): ``None`` when there is no
+        reviewer.  The reviewer itself decides "not opted in", "AI off" or "budget spent" (all
+        PROCEED) and SKIPs on timeout, malformed output twice, or a provider failure."""
+        if self.reviewer is None:
+            return None
+        try:
+            return await self.reviewer.review(review_input(self, binding, spec, signal))
+        except Exception as exc:  # a broken reviewer skips the trade, never the Risk Engine
+            from bot.ai.reviewer import ReviewAction, ReviewOutcome  # noqa: PLC0415
+
+            self.oms.alert(AlertLevel.WARNING, "runtime.review_failed", f"{spec.key}: {exc!r}")
+            return ReviewOutcome(ReviewAction.SKIP, Decimal(0), f"review failed: {exc!r}")
 
     @staticmethod
     def _attribution(binding: StrategyBinding, signal: Signal) -> dict[str, str]:
@@ -427,3 +449,49 @@ class StrategyRunner:
             return None
         self._signals[decision.approved_order.request.client_order_id] = (signal, adapter)
         return decision.approved_order
+
+
+def review_input(
+    runner: StrategyRunner, binding: StrategyBinding, spec: InstrumentSpec, signal: Signal
+) -> Any:
+    """What the reviewer may see: summarised features of the completed bars and the book, never
+    raw bars, quantities it could act on, or anything it could name an order with."""
+    from bot.ai.reviewer import ReviewInput  # noqa: PLC0415
+
+    bars = list(runner.bars.get(spec.key, 60))
+    closes = [b.close for b in bars]
+    entry = signal.entry_price or (closes[-1] if closes else None)
+    stop_pct = abs(entry - signal.stop_price) / entry * 100 if entry else Decimal(0)
+    reward_risk = (
+        abs(signal.target_price - entry) / abs(entry - signal.stop_price)
+        if signal.target_price is not None and entry and entry != signal.stop_price
+        else None
+    )
+    features: dict[str, str] = {}
+    for n in (5, 20, 60):
+        if len(closes) > n and closes[-n - 1] > 0:
+            features[f"return_{n}_bars_pct"] = f"{(closes[-1] / closes[-n - 1] - 1) * 100:.2f}"
+    if len(bars) >= 15 and closes[-1] > 0:
+        ranges = [b.high - b.low for b in bars[-14:]]
+        avg = sum(ranges, Decimal(0)) / len(ranges)
+        features["avg_range_14_pct"] = f"{avg / closes[-1] * 100:.2f}"
+    positions = runner.oms.positions()
+    regime = None
+    if runner.oms.regime is not None:
+        try:
+            regime = runner.oms.regime(spec.instrument.exchange, runner.builder.clock.now())
+        except Exception:
+            regime = None
+    return ReviewInput(
+        strategy_id=binding.strategy.id,
+        strategy_version=binding.version_tag or binding.strategy.version,
+        instrument_key=spec.key,
+        market=spec.instrument.exchange,
+        regime=regime or "unknown",
+        side=signal.side.value,
+        entry_type=signal.entry_type.value,
+        stop_distance_pct=stop_pct.quantize(Decimal("0.01")),
+        reward_risk=reward_risk.quantize(Decimal("0.01")) if reward_risk is not None else None,
+        features=features,
+        exposure={"open_positions": str(len(positions))},
+    )

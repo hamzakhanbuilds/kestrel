@@ -419,6 +419,17 @@ Numbering continues from Task 6. "Found by: Task 7 Phase A" means found while co
 - Regression test: `tests/runtime/test_learning_runtime.py::test_the_runner_follows_a_changed_live_version`
 - Status: fixed
 
+### BUG-045 — AI lessons were kept in memory only
+- Severity: LOW
+- Area: runtime / AI
+- Found by: Task 7 Phase B (G-08)
+- Reproduction: run with the AI layer on, restart: every lesson is gone, so the reviewer retrieves nothing and the monthly distillation reads an empty month.
+- Expected vs actual: lessons persist (SPEC §12.2 "stores a structured lesson"); actual: `build_ai_service` defaulted to an in-memory SQLite store and the runtime did not pass a path.
+- Root cause: the runtime never set `lessons_path`.
+- Fix: lessons live in `<data_dir>/ai_lessons.db` (owner-only, BUG-033).
+- Regression test: `tests/runtime/test_ai_runtime.py::test_ai_enabled_wires_the_reviewer_and_lessons_persist`
+- Status: fixed
+
 ### Triage of the notes made during Phase 1
 - bandit's 51 `assert` findings (32 in the Risk Engine): all are `... is not None` type narrowing (`tests/risk/test_asserts_are_only_type_narrowing.py` keeps it that way), and every
   check runs under a handler that turns an exception into a rejection, so stripping them under `python -O` could only make a check fail closed, never approve.

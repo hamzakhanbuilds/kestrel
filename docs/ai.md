@@ -32,10 +32,14 @@ the existing Task 2 isolation tests).
   `min_approve_confidence` also reduces), `SKIP`. Timeout (10 s total) or malformed output twice → `SKIP`.
   Provider error → `SKIP` (configurable). **Budget exhausted, AI disabled, not opted in, or a prompt blocked
   by the secret check → `PROCEED` unreviewed**: the AI never blocks trading or stops. Every verdict is an
-  `AI_VERDICT` journal event.
+  `AI_VERDICT` journal event. In the running bot the strategy runner calls it for every rule-approved entry of an
+  opted-in strategy, *before* the Risk Engine sizes it; the verdict and thesis are stored with the trade.
+  `ai_swing` is opted in by default when the AI layer is on (DECISIONS 92); set `ai.review_strategies` to change it.
 * **Reflection writer** (`reflection.py`): a lesson per closed trade (Sonnet) and a daily summary (Haiku).
   Strategy/market/regime tags come from the trade record, not the model. Idempotent per trade. Nightly work
-  can go through the Batch API (`submit_batch` / `collect_batch`, costed at the discount).
+  can go through the Batch API (`submit_batch` / `collect_batch`, costed at the discount). The running bot reflects
+  on every closed trade within five minutes and sends the daily summary once a day after `ai.daily_summary_hour_utc`
+  (default 21); lessons are kept in `data/ai_lessons.db` (owner-only), so monthly distillation sees a whole month.
 * **Research assistant** (`research.py`): answers from facts the caller supplies; cannot act.
 * **Natural-language control** (`commands.py`): free text → one whitelisted typed command
   (`PauseStrategy`, `ResumeStrategy`, `ClosePosition`, `SetAlert`, `Freeze`, `ShowRisk`, `ShowPositions`,

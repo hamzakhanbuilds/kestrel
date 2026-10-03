@@ -265,7 +265,9 @@ class ContextBuilder:
         product: ProductType | None = None,
         strategy_id: str | None = None,
         replacing: frozenset[str] = frozenset(),
+        size_weight: Decimal = Decimal(1),
     ) -> RiskContext:
+        """``size_weight`` (in (0, 1]) further reduces size, e.g. an AI review's "reduce"."""
         key, now = spec.key, self.clock.now()
         pack = self.pack(spec)
         quote = self.quotes.get(key)
@@ -295,7 +297,7 @@ class ContextBuilder:
             clock_checked_at=self.clock_state.checked_at,
             margin_estimator=self._margin_estimator(adapter, spec),  # type: ignore[arg-type]
             cash_ledger=self.oms.settlement.ledger(adapter) if self.oms.settlement else None,
-            allocator_weight=self._allocation(spec, strategy_id),
+            allocator_weight=min(Decimal(1), self._allocation(spec, strategy_id) * size_weight),
             sector=self.sectors.get(key),
             correlations=self.correlations,
             brokerage_profile=self.brokerage_profile,
