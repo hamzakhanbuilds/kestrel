@@ -154,7 +154,7 @@ rows are 🟡 even though the library code and its tests are complete.
 | 6.6 | Pairs / statistical arbitrage | ✅ | `pairs_stat_arb.py` | — |
 | 6.7 | Options premium selling with defined risk (spreads only), off by default, Aggressive + opt-in | ❌ | `options_spreads.py` is "planned, not executable": no option-chain model and no multi-leg execution | G-03 |
 | 6.8 | AI-assisted swing: rule-based candidates, **Claude review**, Risk Engine sizing | 🟡 | `ai_swing.py` uses a deterministic rule-based advisor; the Claude trade reviewer is not wired into the running bot | G-08 |
-| 6 | Uncorrelated strategies combined; allocator and correlation limits enforce it | 🟡 | allocator ✅; the running bot provides **no correlation or sector data**, so the engine treats the whole book as one cluster (safe but it caps the book at the cluster limit) | G-12 |
+| 6 | Uncorrelated strategies combined; allocator and correlation limits enforce it | ✅ | allocator (`tests/learning/test_allocation.py`); the running bot supplies bar-based correlations and configured sectors (`bot/runtime/correlation.py`, `risk_data.sectors`); `tests/runtime/test_correlation.py` | G-12 closed |
 
 ## §7 Self-learning loop
 
@@ -202,14 +202,14 @@ rows are 🟡 even though the library code and its tests are complete.
 | 8.3.3 | Market rules (tick, lot, band, freeze, order type, short sale) | ✅ | `tests/risk/test_adversarial.py` | — |
 | 8.3.4 | Stop present, distance sane (not zero, ≤ N × ATR) | ✅ | same | — |
 | 8.3.5 | Size = equity × risk ÷ (stop × multiplier × FX), rounded down to lot; zero lots → reject | ✅ | `tests/risk/test_sizing.py` (100k property test) | — |
-| 8.3.6 | Per-instrument, per-sector, per-currency, gross, net exposure | 🟡 | engine checks exist (`tests/risk/test_policy_checks.py`); the running bot never supplies **sector** | G-12 |
+| 8.3.6 | Per-instrument, per-sector, per-currency, gross, net exposure | ✅ | `tests/risk/test_policy_checks.py`; sectors from `risk_data.sectors` reach the context, book and pending orders (`tests/runtime/test_runner_context.py::test_sectors_and_correlations_reach_the_risk_context`) | G-12 closed |
 | 8.3.7 | Margin check (broker estimate) ≤ available × 80 % | ✅ | `tests/risk/test_policy_checks.py`; `ContextBuilder._margin_estimator` | — |
 | 8.3.8 | Cash/settlement check | ✅ | `tests/oms/test_settlement.py`, `tests/risk/test_policy_checks.py` | — |
 | 8.3.9 | Fat finger (price vs last/mid, notional % equity, quantity % ADV) | ✅ | `tests/risk/test_adversarial.py` | — |
 | 8.3.10 | Order rate per second and per minute (and jurisdiction OPS) | ✅ | `bot/risk/ratelimit.py`; adversarial runaway loop (1,000/s) | — |
 | 8.3.11 | Duplicate guard | ✅ | `tests/risk/test_adversarial.py` | — |
 | 8.3.12 | Event blackout | ✅ | `tests/risk/test_policy_checks.py`; the running bot's calendar: G-11 (`tests/test_event_calendar.py`) | G-11 closed |
-| 8.3.13 | Correlation check | 🟡 | check tested; the running bot supplies no correlations (everything counts as one cluster) | G-12 |
+| 8.3.13 | Correlation check | ✅ | `BarCorrelations` (Pearson of shared close-to-close returns, Decimal, unknown below 20 shared returns); `tests/runtime/test_correlation.py` incl. `::test_a_correlated_cluster_is_capped_and_an_uncorrelated_one_is_not` | G-12 closed |
 | 8.3 in-trade | Every position has a live protective stop: native where supported, else synthetic with heartbeat; watchdog flattens if the stop process dies | ✅ | `tests/oms/test_protection.py`, `test_crash_chaos.py` | — |
 | 8.3 in-trade | Trailing and time stops per strategy | ✅ | `bot/risk/stops.py`; `tests/risk/test_components.py` | — |
 | 8.3 in-trade | Gap through stop: market exit (limit-with-offset configurable) | ✅ | `bot/risk/stops.py::GapMode`; `tests/oms/test_protection.py` | — |
@@ -244,7 +244,7 @@ rows are 🟡 even though the library code and its tests are complete.
 | 9.2 | client_order_id generated and persisted before submission | ✅ | `tests/oms/test_crash.py` | — |
 | 9.2 | On timeout/loss: query order_status before any retry | ✅ | `tests/oms/test_core.py`; BUG-001/030 tests | — |
 | 9.2 | Backoff with jitter; circuit breaker per adapter | ✅ | `bot/brokers/backoff.py`, `bot/oms/circuit.py`; tests in `tests/oms/` | — |
-| 9.3 | Auto-slice above freeze qty or % of ADV; children of one parent | ✅ (freeze) / 🟡 (ADV in the running bot) | `tests/oms/test_smart_orders.py`; `build_app` passes no `adv` to the OMS, so ADV slicing is off at run time | G-12 (same bars-derived data) |
+| 9.3 | Auto-slice above freeze qty or % of ADV; children of one parent | ✅ | `tests/oms/test_smart_orders.py`; the running bot gives the OMS the same bars-derived ADV as the Risk Engine (`oms.adv = builder.adv`) | G-12 closed |
 | 9.3 | Limit-first with configurable chase | ✅ | `OmsConfig.chase_after`; `tests/oms/test_smart_orders.py` | — |
 | 9.3 | Market orders only for exits and kill switch, with venue protection | ✅ | `tests/oms/test_smart_orders.py`; Zerodha `market_protection` | — |
 | 9.3 | Bracket/OCO emulation | ✅ | `tests/oms/test_protection.py` | — |
@@ -410,3 +410,4 @@ tests are complete and only a check against a real service remains).
 * **G-24 / C-3 exits during outages** — a reduce-only exit passes an open circuit (`AdapterHandle.call(protective=)`, `OrderManager.submit`), an "unreachable" reconciliation flag (`ReconciliationFlags.flag(exits_allowed=)`, persisted) and a silent market-data feed (`register(gates_exits=False)`); a real position difference and an authentication block still stop it. Tests: `tests/risk/test_exits.py` (3 new), `tests/oms/test_core.py::test_an_exit_passes_an_open_circuit_but_an_entry_does_not`, `::test_an_authentication_block_stops_exits_too`, `tests/oms/test_reconcile_killswitch_sessions.py` (2 new); the 150-seed chaos run passes.
 * **G-13 rules before sending** — `validate_presend` (structural rules; session and band stay with the approval, judged against the market then) runs in `_send` immediately before the write-ahead SUBMITTING step; a refused order is stored REJECTED (`RULES: ...`) with an alert, and a refused protective order falls back to a synthetic stop as any broker refusal does. Protective stop and target prices are put on the tick grid the safe way. Tests: `tests/oms/test_presend_rules.py` (4).
 * **G-11 event calendar** — 49 scheduled high-impact events to the end of 2027 where published (BLS only to December 2026, hence `valid_until` 2026-12-31), each with its source; customer file layered and re-read; events can carry a duration (BoJ, RBI, budget); an ended calendar refuses new entries (DECISIONS 94), preflight `event_calendar` check, daily warning 14 days before the end; the soak harness supplies its own covering calendar. Tests: `tests/test_event_calendar.py` (6), preflight cases (3).
+* **G-12 sectors, correlations, ADV** — `risk_data.sectors` (configuration) and `BarCorrelations` (from the bars the bot keeps) reach every risk context, book position and pending order; unknown stays unknown (the engine's safe default); the OMS gets the bars' ADV for slicing. Tests: `tests/runtime/test_correlation.py` (5), runner-context test.

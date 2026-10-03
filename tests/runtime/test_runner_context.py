@@ -256,7 +256,7 @@ async def test_the_risk_context_is_built_from_live_state_and_leaves_gaps_as_gaps
     assert ctx.margin_estimator is None  # no estimate source: margin products stay refused
     assert (
         ctx.correlations is None and ctx.sector is None
-    )  # not provided: the engine's safe defaults apply
+    )  # not configured here: the engine's safe defaults apply
     assert ctx.market.best_bid is not None and ctx.market.prev_close is not None
     live.rig.h.system.reconciliation.flag(ADAPTER, "mismatch")
     assert (
@@ -378,3 +378,18 @@ async def test_a_marketable_entry_is_pulled_inside_the_price_band_at_a_circuit_l
         low.model_copy(update={"bid": D("800.00"), "ask": D("800.10"), "last": D("800.00")})
     )
     assert live.runner._priced(sell, spec, "alpaca").entry_price == D("800.00")  # noqa: SLF001
+
+
+async def test_sectors_and_correlations_reach_the_risk_context(live: Live) -> None:
+    """G-12: the running bot supplies sector and correlation data (SPEC §8.3 checks 6 and 13)."""
+    from bot.runtime.correlation import BarCorrelations  # noqa: PLC0415
+
+    live.builder.sectors = {KEY: "tech"}
+    live.builder.correlations = BarCorrelations(live.bars, lookback=30, min_returns=10)
+    live.strategy.actions = [live.strategy.buy(live.runner.ctx)]
+    await live.next_bar()
+    spec = live.rig.specs[KEY]
+    ctx = live.builder.risk_context(spec, ADAPTER, product=ProductType.CASH, strategy_id="script")
+    assert ctx.sector == "tech" and ctx.book[0].sector == "tech"
+    assert ctx.correlations is not None and ctx.correlations.correlation(KEY, KEY) == 1
+    assert live.builder.adv(KEY) == ctx.adv

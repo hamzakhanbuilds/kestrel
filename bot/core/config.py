@@ -128,6 +128,15 @@ class HeartbeatSettings(_Section):
     auto_flatten: frozenset[Literal["feed", "broker", "stops", "oms"]] = frozenset()
 
 
+class RiskDataSettings(_Section):
+    """What the exposure checks need from the customer (SPEC §8.3 checks 6 and 13)."""
+
+    # instrument key -> sector or cluster, e.g. {"XNSE:HDFCBANK": "banks"}; unlisted = unknown
+    sectors: dict[str, str] = Field(default_factory=dict)
+    correlation_lookback_bars: int = Field(default=60, ge=10, le=1000)
+    correlation_min_returns: int = Field(default=20, ge=5, le=1000)
+
+
 class RulesConfig(_Section):
     # Directory with locally refreshed rule data; bundled defaults are used when absent.
     rules_dir: Path | None = None
@@ -254,6 +263,7 @@ class AppConfig(_Section):
     market_data: MarketDataConfig = Field(default_factory=MarketDataConfig)
     clock: ClockConfig = Field(default_factory=ClockConfig)
     heartbeats: HeartbeatSettings = Field(default_factory=HeartbeatSettings)
+    risk_data: RiskDataSettings = Field(default_factory=RiskDataSettings)
     rules: RulesConfig = Field(default_factory=RulesConfig)
     secrets: SecretsConfig = Field(default_factory=SecretsConfig)
     brokers: tuple[BrokerSettings, ...] = ()

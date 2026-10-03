@@ -106,6 +106,7 @@ from bot.risk.signing import write_signed_limits
 from bot.risk.system import RiskSystem
 from bot.runtime import feeds
 from bot.runtime.context import ContextBuilder
+from bot.runtime.correlation import BarCorrelations
 from bot.runtime.credentials import build_adapter_kwargs
 from bot.runtime.outage import OutageMonitor
 from bot.runtime.runner import StrategyBinding, StrategyRunner
@@ -836,7 +837,13 @@ def build_app(
     builder = ContextBuilder(
         mode=mode, system=system, oms=oms, registry=rules, fx=fx_service, guard=guard, clock=clock, bars=bars,
         quotes=quotes, accounts=accounts, clock_state=clock_state, events=events, allocations=allocations,
+        sectors=dict(config.risk_data.sectors),
+        correlations=BarCorrelations(
+            bars, lookback=config.risk_data.correlation_lookback_bars,
+            min_returns=min(config.risk_data.correlation_min_returns, config.risk_data.correlation_lookback_bars),
+        ),
     )  # fmt: skip
+    oms.adv = builder.adv  # ADV slicing of large entries (SPEC §9.3) from the same bars
     bindings, timeframes, instruments = _bindings(config, built, versions)
     runner = StrategyRunner(
         oms=oms, system=system, builder=builder, bars=bars, specs={}, bindings=bindings, switchboard=switchboard,

@@ -6,7 +6,9 @@ that is missing is passed as missing (``None``), never invented: the Risk Engine
 
 * margin products get a margin estimate only from the adapter (``estimate_margin``) or an explicit ``margin_rate``; with neither,
   the engine refuses margin products;
-* correlation and sector data are not provided, which the engine treats as "everything is correlated" (the safe default);
+* sectors come from the configuration (``risk_data.sectors``) and correlations from the bars kept here
+  (``BarCorrelations``); an instrument with no sector, or a pair without enough shared history, is passed as unknown, which
+  the engine treats as "correlated" (the safe default);
 * the allocation multiplier from the learning loop is passed as ``allocator_weight`` and can only be 1 or lower.
 """
 
@@ -33,7 +35,7 @@ from bot.markets.pack import DataDrivenRulePack
 from bot.markets.registry import RulePackRegistry
 from bot.markets.types import MarketState
 from bot.oms.manager import OrderManager
-from bot.risk.context import BookPosition, PendingOrder, RiskContext
+from bot.risk.context import BookPosition, CorrelationProvider, PendingOrder, RiskContext
 from bot.risk.system import RiskSystem
 from bot.runtime.state import AccountBook, BarStore, ClockState, QuoteBook
 from bot.strategies.indicators import atr, percentile_rank, returns, stdev
@@ -59,6 +61,8 @@ class ContextBuilder:
     margin_rate: Decimal | None = None
     brokerage_profile: str | None = None
     products: Mapping[str, ProductType] = field(default_factory=dict)
+    sectors: Mapping[str, str] = field(default_factory=dict)  # instrument key -> sector/cluster
+    correlations: CorrelationProvider | None = None
     atr_period: int = 14
     adv_lookback: int = 20
     vol_lookback: int = 120
@@ -84,6 +88,10 @@ class ContextBuilder:
 
     def product_for(self, spec: InstrumentSpec) -> ProductType:
         return self.products.get(spec.key) or default_product(spec)
+
+    def adv(self, key: str) -> Decimal | None:
+        """Average daily volume (units) from the kept bars: the fat-finger check and ADV slicing."""
+        return self._adv(key)
 
     def _adv(self, key: str) -> Decimal | None:
         recent = self.bars.get(key, self.adv_lookback)
@@ -132,6 +140,7 @@ class ContextBuilder:
                     mark_price=mark,
                     strategy_id=p.strategy_id or None,
                     stop_price=protection.stop_price if protection else None,
+                    sector=self.sectors.get(p.instrument_key),
                 )
             )
         return tuple(out)
@@ -151,7 +160,7 @@ class ContextBuilder:
                 or meta.kind not in ("entry", "child")
             ):
                 continue
-            out.append(PendingOrder(meta.adapter, order, spec))
+            out.append(PendingOrder(meta.adapter, order, spec, self.sectors.get(spec.key)))
         return tuple(out)
 
     def _margin_estimator(self, adapter: str, spec: InstrumentSpec) -> object:
@@ -212,6 +221,8 @@ class ContextBuilder:
             margin_estimator=self._margin_estimator(adapter, spec),  # type: ignore[arg-type]
             cash_ledger=self.oms.settlement.ledger(adapter) if self.oms.settlement else None,
             allocator_weight=self._allocation(spec, strategy_id),
+            sector=self.sectors.get(key),
+            correlations=self.correlations,
             brokerage_profile=self.brokerage_profile,
         )
 

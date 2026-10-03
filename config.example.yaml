@@ -26,6 +26,10 @@ logging:
 
 # ---------------------------------------------------------------- what to trade (the setup wizard writes these)
 brokers: []             # e.g. - {name: alpaca-live, adapter: alpaca, account_id: "PA123", instruments: ["XNAS:AAPL", "XNAS:MSFT"]}
+risk_data:               # what the exposure checks need (instruments with no sector count as one cluster)
+  sectors: {}            # e.g. {"XNSE:HDFCBANK": banks, "XNSE:ICICIBANK": banks, "XNAS:AAPL": tech}
+heartbeats:
+  auto_flatten: []       # components whose long outage closes everything: feed, broker, stops, oms (off by default)
 strategies: []          # e.g. - {id: trend_following, instruments: ["XNAS:AAPL"], broker: alpaca-live, timeframe: 1d}
 
 dashboard:
