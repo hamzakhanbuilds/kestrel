@@ -167,6 +167,34 @@ async def test_reconciling_an_unreachable_broker_flags_it(rig: Rig) -> None:
     assert rig.h.system.reconciliation.reason(ADAPTER) is not None
 
 
+async def test_an_unreachable_broker_flag_still_lets_a_protective_exit_through(rig: Rig) -> None:
+    """DECISIONS 93: an unreachable broker is flagged (entries stop) but the position's exit is not
+    held hostage once the broker answers again; a real difference blocks exits as before."""
+    await rig.start()
+    await rig.manager.submit(rig.approve(), adapter=ADAPTER)
+    await rig.broker.disconnect()
+    await reconcile_adapter(rig.manager, ADAPTER)
+    flags = rig.h.system.reconciliation
+    assert flags.reason(ADAPTER) is not None and not flags.blocks_exits(ADAPTER)
+    rig.broker.connected = True  # the broker answers again before the next reconciliation
+    rig.h.beat(rig.h.clock.now())
+    order = await rig.manager.exit_position(ADAPTER, rig.spec.key, reason="stop hit")
+    assert order is not None and rig.position() == 0
+    with pytest.raises(AssertionError, match="reconciliation"):
+        rig.approve()  # the Risk Engine still refuses entries on the flagged adapter
+
+
+async def test_a_real_position_difference_still_blocks_exits(rig: Rig) -> None:
+    await rig.start()
+    await rig.manager.submit(rig.approve(), adapter=ADAPTER)
+    rig.broker._positions.clear()  # noqa: SLF001 - the broker lost the position
+    report = await reconcile_adapter(rig.manager, ADAPTER)
+    assert report.mismatches[0].kind == "position_quantity"
+    assert rig.h.system.reconciliation.blocks_exits(ADAPTER)
+    assert await rig.manager.exit_position(ADAPTER, rig.spec.key, reason="stop hit") is None
+    assert rig.alerts("oms.exit_refused")
+
+
 # ------------------------------------------------------------------ kill switch (A.7)
 async def test_freeze_cancels_working_orders_but_leaves_protective_stops_alive(rig: Rig) -> None:
     from bot.oms.store import OrderMeta

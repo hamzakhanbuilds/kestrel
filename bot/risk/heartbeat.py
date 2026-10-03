@@ -25,6 +25,9 @@ class _Component:
     prolonged_after: timedelta
     auto_flatten: bool
     adapter: str | None  # which adapter it gates; None = gates everything
+    gates_exits: bool = (
+        True  # False: its silence blocks entries only (market data: a market exit needs no price)
+    )
 
 
 @dataclass(frozen=True)
@@ -54,11 +57,17 @@ class HeartbeatRegistry:
         auto_flatten: bool = False,
         adapter: str | None = None,
         at: datetime | None = None,
+        gates_exits: bool = True,
     ) -> None:
         """``at`` (registration time) lets a component that never beat count as prolonged too."""
         with self._lock:
             self._components[name] = _Component(
-                name, max_silence, prolonged_after or max_silence * 6, auto_flatten, adapter
+                name,
+                max_silence,
+                prolonged_after or max_silence * 6,
+                auto_flatten,
+                adapter,
+                gates_exits,
             )
             if at is not None:
                 self._registered[name] = at
@@ -79,6 +88,7 @@ class HeartbeatRegistry:
                 prolonged_after or comp.prolonged_after,
                 comp.auto_flatten if auto_flatten is None else auto_flatten,
                 comp.adapter,
+                comp.gates_exits,
             )
 
     def beat(self, name: str, at: datetime) -> None:
@@ -89,14 +99,20 @@ class HeartbeatRegistry:
             if previous is None or at > previous:
                 self._last[name] = at
 
-    def status(self, now: datetime, adapter: str | None = None) -> HeartbeatStatus:
-        """Health of the components relevant to ``adapter`` (global ones always count)."""
+    def status(
+        self, now: datetime, adapter: str | None = None, *, for_exit: bool = False
+    ) -> HeartbeatStatus:
+        """Health of the components relevant to ``adapter`` (global ones always count).
+
+        ``for_exit``: only the components that gate exits (market data does not)."""
         missing: list[str] = []
         prolonged: list[str] = []
         flatten: list[str] = []
         with self._lock:
             for comp in self._components.values():
                 if adapter is not None and comp.adapter not in (None, adapter):
+                    continue
+                if for_exit and not comp.gates_exits:
                     continue
                 last = self._last.get(comp.name)
                 silence = None if last is None else now - last
@@ -128,14 +144,28 @@ class ReconciliationFlags:
         self._store = store
         loaded = store.load(self._KEY) or {}
         self._flags: dict[str, str] = dict(loaded.get("flags", {}))
+        self._exits_ok: set[str] = set(loaded.get("exits_ok", [])) & set(self._flags)
 
-    def flag(self, adapter: str, reason: str) -> None:
+    def flag(self, adapter: str, reason: str, *, exits_allowed: bool = False) -> None:
+        """``exits_allowed``: the flag only means "could not compare" (the broker was
+        unreachable), not "the books differ"; reduce-only exits stay possible (DECISIONS 93)."""
         self._flags[adapter] = reason
-        self._store.save(self._KEY, {"flags": self._flags})
+        if exits_allowed:
+            self._exits_ok.add(adapter)
+        else:
+            self._exits_ok.discard(adapter)
+        self._save()
 
     def clear(self, adapter: str) -> None:
         self._flags.pop(adapter, None)
-        self._store.save(self._KEY, {"flags": self._flags})
+        self._exits_ok.discard(adapter)
+        self._save()
+
+    def _save(self) -> None:
+        self._store.save(self._KEY, {"flags": self._flags, "exits_ok": sorted(self._exits_ok)})
+
+    def blocks_exits(self, adapter: str) -> bool:
+        return adapter in self._flags and adapter not in self._exits_ok
 
     def reason(self, adapter: str) -> str | None:
         return self._flags.get(adapter)

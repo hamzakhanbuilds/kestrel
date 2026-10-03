@@ -144,7 +144,13 @@ def _finish(m: OrderManager, adapter: str, report: ReconcileReport) -> None:
             for x in report.mismatches[:5]
         )
         newly = flags.reason(adapter) != reason
-        flags.flag(adapter, reason)
+        # "unreachable" alone means we could not compare, not that the books differ: protective
+        # exits stay possible (DECISIONS 93); any real difference blocks them too.
+        flags.flag(
+            adapter,
+            reason,
+            exits_allowed=all(x.kind == "unreachable" for x in report.mismatches),
+        )
         m.journal.append(
             NewEvent(
                 event_type=EventType.RECONCILIATION,

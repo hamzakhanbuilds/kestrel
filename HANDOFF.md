@@ -100,9 +100,8 @@ data**; they are suitable for paper and for markets where those rules do not bin
 * **Logging is configured by `build_app`** (JSON, scrubbed, rotated, under `<data_dir>/logs`).
 * `bot/runtime/app.py` is the least covered file (68 %): the report, learning and telemetry loops are exercised by the soak and short tests, not by unit tests.
 * The paper simulator keeps a `calls` list for tests that grows without bound; the soak harness trims it so it cannot look like a leak.
-* **Exits are refused while an adapter is flagged** (a reconciliation mismatch, or the circuit breaker's 30 s cool-off after a dropped connection; Task 2 decision 30). A *synthetic*
-  stop cannot fire in that window (native stops at the broker are unaffected); the OMS raises `oms.exit_refused`. The soak shows it after an injected drop. Whether an
-  unreachable adapter should hold exits that the broker can again accept is a design question worth asking SPEC.
+* **Exits during outages (Task 7, DECISIONS 93):** a reduce-only exit passes the circuit breaker's cool-off and an "unreachable" reconciliation flag, and is not held
+  by a silent market-data feed; it is still refused while the books really differ (a position mismatch) or the adapter is blocked for authentication.
 * A backtest slightly overstates how often a strategy enters (the stop-distance rule at the real entry price): `docs/backtest-vs-paper.md`.
 * Strategy reports in `docs/strategies/reports/` and the transparency pack use synthetic data only.
 

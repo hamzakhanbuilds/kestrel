@@ -115,6 +115,41 @@ class TestExits:
         h.clock.set(NOW + timedelta(seconds=60))
         assert "heartbeat" in h.engine.evaluate_exit(req, replace(ctx, now=h.clock.now())).reason
 
+    def test_an_unreachable_flag_still_allows_a_protective_exit(self, h: Harness) -> None:
+        """DECISIONS 93 (SPEC priority 1): "could not compare" is not "the books differ"."""
+        req = h.exit_request(SPEC, Side.SELL, "10")
+        ctx = h.ctx(book=long_book(h))
+        h.system.reconciliation.flag("alpaca", "unreachable * (timeout)", exits_allowed=True)
+        assert h.engine.evaluate_exit(req, ctx).approved
+        entry = h.evaluate()  # entries stay blocked by the same flag
+        assert not entry.approved and "reconciliation" in entry.reason
+        h.system.reconciliation.flag("alpaca", "position_quantity AAPL (ours 10, broker 0)")
+        assert not h.engine.evaluate_exit(req, ctx).approved  # a real difference blocks exits
+
+    def test_the_exit_permission_of_a_flag_survives_a_restart(self, h: Harness) -> None:
+        from bot.risk.heartbeat import ReconciliationFlags  # noqa: PLC0415
+
+        h.system.reconciliation.flag("alpaca", "unreachable", exits_allowed=True)
+        h.system.reconciliation.flag("ibkr", "position_quantity X")
+        reloaded = ReconciliationFlags(h.store)
+        assert reloaded.reason("alpaca") and not reloaded.blocks_exits("alpaca")
+        assert reloaded.blocks_exits("ibkr")
+        reloaded.clear("alpaca")
+        assert not ReconciliationFlags(h.store).blocks_exits("alpaca")
+
+    def test_a_silent_market_data_feed_blocks_entries_but_not_exits(self, h: Harness) -> None:
+        h.system.heartbeats.register("feed", max_silence=timedelta(seconds=30), gates_exits=False)
+        h.at(NOW)
+        later = NOW + timedelta(seconds=45)
+        h.clock.set(later)
+        for name in h.system.heartbeats.components:
+            if name != "feed":
+                h.system.heartbeats.beat(name, later)
+        ctx = replace(h.ctx(book=long_book(h)), now=later)
+        assert h.engine.evaluate_exit(h.exit_request(SPEC, Side.SELL, "10"), ctx).approved
+        entry = h.evaluate(ctx=replace(h.ctx(), now=later))
+        assert not entry.approved and "feed" in entry.reason
+
     def test_exit_rejects_foreign_mode_context(self, h: Harness) -> None:
         from bot.core.enums import Mode
 

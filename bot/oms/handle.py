@@ -98,11 +98,14 @@ class AdapterHandle:
         self.heartbeats.beat(self.beat_name, self.clock.now())
 
     # ------------------------------------------------------------------ calls
-    async def call(self, fn: Callable[[], Awaitable[T]], *, op: str) -> T:
+    async def call(self, fn: Callable[[], Awaitable[T]], *, op: str, protective: bool = False) -> T:
+        """``protective``: an order that only reduces a position passes an open circuit (one more
+        try at a failing broker is worth less than a position left without its exit; DECISIONS 93).
+        An authentication block still refuses it."""
         now = self.clock.now()
         if self.blocked_reason is not None:
             raise AdapterBlockedError(f"{self.name} is blocked: {self.blocked_reason}")
-        if not self.circuit.allow(now):
+        if not self.circuit.allow(now) and not protective:
             raise AdapterBlockedError(f"{self.name} circuit is open ({op})")
         try:
             result = await fn()

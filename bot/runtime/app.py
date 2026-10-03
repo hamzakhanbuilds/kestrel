@@ -747,8 +747,11 @@ def build_app(
         limits_keys=lkeys, token_keys=tkeys, registry=rules, journal=journal, alerts=sink,
     )  # fmt: skip
     for name in ("feed",):
-        system.heartbeats.register(
-            name, max_silence=timedelta(seconds=FEED_HEARTBEAT_SECONDS), at=clock.now()
+        system.heartbeats.register(  # market data gates entries; a market exit needs no price
+            name,
+            max_silence=timedelta(seconds=FEED_HEARTBEAT_SECONDS),
+            at=clock.now(),
+            gates_exits=False,
         )
 
     # ---- adapters

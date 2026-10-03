@@ -495,6 +495,44 @@ async def test_circuit_opens_after_repeated_failures_then_recovers(rig: Rig) -> 
     assert order.status in (S.FILLED, S.ACKNOWLEDGED) and handle.usable
 
 
+async def test_an_exit_passes_an_open_circuit_but_an_entry_does_not(rig: Rig) -> None:
+    """DECISIONS 93: the circuit's cool-off protects a failing broker from new entries, not a
+    position from its exit; an authentication block still stops everything."""
+    from datetime import timedelta
+
+    from bot.oms import OmsConfig
+
+    cfg = OmsConfig(
+        circuit_failures=2,
+        circuit_cooldown=timedelta(seconds=30),
+        max_send_attempts=1,
+        backoff_base=timedelta(milliseconds=1),
+        backoff_cap=timedelta(milliseconds=2),
+    )
+    mgr = rig.restart(config=cfg)
+    await mgr.start()
+    late_entry = rig.approve(strategy_id="late")  # approved while the book was still empty
+    await mgr.submit(rig.approve(strategy_id="held"), adapter=ADAPTER)
+    assert rig.position() > 0
+    handle = mgr.handle(ADAPTER)
+    for _ in range(cfg.circuit_failures):  # the broker failed twice: the circuit opens
+        handle.circuit.failure(rig.h.clock.now())
+    assert not handle.usable
+    with pytest.raises(AdapterBlockedError, match="circuit"):
+        await mgr.submit(late_entry, adapter=ADAPTER)
+    order = await mgr.exit_position(ADAPTER, rig.spec.key, reason="stop hit")
+    assert order is not None and rig.position() == 0  # the exit went out inside the cool-off
+
+
+async def test_an_authentication_block_stops_exits_too(rig: Rig) -> None:
+    await rig.start()
+    await rig.manager.submit(rig.approve(), adapter=ADAPTER)
+    rig.manager.handle(ADAPTER).block("authentication failed")
+    with pytest.raises(AdapterBlockedError, match="authentication"):
+        await rig.manager.exit_position(ADAPTER, rig.spec.key, reason="x")
+    assert rig.position() > 0
+
+
 async def test_the_kill_switch_state_blocks_non_flatten_orders_in_the_oms_too(rig: Rig) -> None:
     from bot.risk.switch_state import KillSwitchState
 

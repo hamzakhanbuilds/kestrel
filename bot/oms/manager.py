@@ -245,7 +245,9 @@ class OrderManager:
         handle = self.handle(adapter)
         if handle.entries_blocked and kind in (ApprovalKind.ENTRY, ApprovalKind.SPREAD_LEG):
             raise AdapterBlockedError(f"{adapter}: new orders blocked: {handle.entries_blocked}")
-        if not handle.usable and kind is not ApprovalKind.FLATTEN:
+        protective_exit = kind is ApprovalKind.EXIT and handle.blocked_reason is None
+        if not handle.usable and kind is not ApprovalKind.FLATTEN and not protective_exit:
+            # an exit passes the circuit's cool-off (DECISIONS 93); an auth block stops it too
             raise AdapterBlockedError(
                 f"{adapter} is not usable: {handle.blocked_reason or 'circuit open'}"
             )
@@ -534,7 +536,9 @@ class OrderManager:
         for _ in range(self.config.max_send_attempts):
             try:
                 ack = await handle.call(
-                    lambda: handle.adapter.place_order(request), op="place_order"
+                    lambda: handle.adapter.place_order(request),
+                    op="place_order",
+                    protective=request.reduce_only,
                 )
                 return _Placed(ack)
             except RateLimitError as exc:  # throttled: nothing was processed

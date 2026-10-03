@@ -58,7 +58,10 @@ Engine, a real journal and the in-memory `PaperBroker` (plus a `FlakyBroker` tha
     **orphans** (orders at the broker we do not know: cancelled by default or adopted), compare positions. Any difference
     sets the adapter's reconciliation flag (the Risk Engine then refuses entries on it, and so does the OMS), records the
     details for the resolution screen (`RECONCILIATION` event), and alerts. `accept_broker_position` is the operator's
-    resolution. A scheduled broker restart (IBKR) is waited out, not flagged (bug #16).
+    resolution. A scheduled broker restart (IBKR) is waited out, not flagged (bug #16). A broker that could not be
+    reached is flagged too, but that flag only means "could not compare": reduce-only exits stay possible, and an exit
+    also passes the circuit breaker's cool-off (an authentication block still stops it). A real difference blocks exits
+    as well (DECISIONS 93).
 12. **Start-up (bug #10, #11).** Per adapter: reconnect, load the instrument master, rebuild indexes, resolve unfinished
     intents, reject approved-but-unsent orders, recover fills, reconcile, rebuild protection for every open position
     (a position with no recoverable stop is flattened) and only then accept signals (`ready`). Restarting twice changes nothing.

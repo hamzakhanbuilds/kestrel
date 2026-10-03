@@ -1227,11 +1227,11 @@ class RiskEngine:
                 f"kill switch is {state.value}: only kill-switch flatten orders are accepted"
             )
         self._check_clock(ctx.now)
-        beats = self._heartbeats.status(ctx.now, ctx.adapter)
+        beats = self._heartbeats.status(ctx.now, ctx.adapter, for_exit=True)
         if beats.missing:
             raise _Reject(f"missing heartbeat: {', '.join(beats.missing)}", fault=True)
         flag = self._recon.reason(ctx.adapter)
-        if flag is not None:
+        if flag is not None and self._recon.blocks_exits(ctx.adapter):
             raise _Reject(
                 f"adapter {ctx.adapter} halted by reconciliation mismatch: {flag}", fault=True
             )

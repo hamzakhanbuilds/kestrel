@@ -272,4 +272,5 @@ how to reverse it.
     (SPEC §6.8, §12.1). A timeout, a malformed answer twice, an exhausted budget or a disabled AI layer skips the *trade*, never the Risk Engine.
 93. **A protective exit that only reduces a position passes the circuit breaker's cool-off** (SPEC priority 1 and §8.3 "every position has a live protective
     stop"); it is still refused while the adapter is flagged by a reconciliation mismatch, because the true quantity is then unknown. Replaces the part of Task 2
-    decision 30 that held synthetic stops during the cool-off.
+    decision 30 that held synthetic stops during the cool-off. In the same spirit an "unreachable" reconciliation flag (we could not compare, the books are not known
+    to differ) and a silent market-data feed (a market exit needs no price) no longer hold exits; an authentication block does.
