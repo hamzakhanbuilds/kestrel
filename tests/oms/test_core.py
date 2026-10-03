@@ -544,3 +544,32 @@ async def test_the_kill_switch_state_blocks_non_flatten_orders_in_the_oms_too(ri
 
 
 _ = (FlakyBroker, OrderChanges)
+
+
+async def test_fill_notify_is_called_after_a_fill_is_applied(rig: Rig) -> None:
+    """G-18: a push notification is delivered for every fill."""
+    import asyncio
+
+    calls: list[tuple[str, Any, Any, Any]] = []
+
+    async def hook(adapter: str, fill: Any, order: Any, meta: Any) -> None:
+        calls.append((adapter, fill, order, meta))
+
+    rig.manager.fill_notify = hook
+    await rig.start()
+    await rig.manager.submit(rig.approve(), adapter=ADAPTER)
+    await asyncio.sleep(0)  # let the fire-and-forget notification task run
+    assert calls and calls[0][0] == ADAPTER
+    fill = calls[0][1]
+    assert fill.side.value == "BUY" and fill.price > 0
+
+
+async def test_fill_notify_failure_does_not_crash_the_order_path(rig: Rig) -> None:
+    async def broken(_a: Any, _f: Any, _o: Any, _m: Any) -> None:
+        raise RuntimeError("notification service down")
+
+    rig.manager.fill_notify = broken
+    await rig.start()
+    order = await rig.manager.submit(rig.approve(), adapter=ADAPTER)
+    assert order.status.is_terminal  # the fill was still applied
+    assert rig.position() > 0  # the position is correct despite the hook failure

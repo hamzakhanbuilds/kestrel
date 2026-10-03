@@ -1071,6 +1071,7 @@ def build_app(
         specs={}, base_currency=config.base_currency, fx=fx_service,
         entry_gate=(lambda: license_manager.entry_gate(mode)) if license_manager else None,
         registry=rules, regime=regimes.label_at if regimes else None, compliance=compliance,
+        fill_notify=_make_fill_notify(notifier),
     )  # fmt: skip
 
     _configure_heartbeats(system.heartbeats, config.heartbeats)
@@ -1328,6 +1329,34 @@ def _bindings(
         )
         timeframes[broker].add(tf)
     return out, timeframes, {name: [] for name in adapters}
+
+
+def _make_fill_notify(notifier: Notifier) -> "Callable[..., Awaitable[None]]":
+    """Return a fill-notification hook for the OMS (G-18).
+
+    Called after every applied fill; formats a one-line subject and a detail body and delivers it
+    on every configured channel whose threshold is INFO or below.  A channel failure never reaches
+    the order path (caught by ``OrderManager._deliver_fill_notify``)."""
+    from bot.core.orders import Fill  # noqa: PLC0415 - local import avoids a circular dep in tests
+    from bot.oms.store import OrderMeta  # noqa: PLC0415
+
+    async def _notify(adapter: str, fill: Fill, order: Any, meta: OrderMeta) -> None:
+        side = fill.side.value
+        qty = format(fill.quantity, "f")
+        price = format(fill.price, "f")
+        key = fill.instrument_key.split(":")[-1]  # strip exchange prefix for readability
+        subject = f"Fill: {side} {qty} {key} @ {price}"
+        body_parts = [f"adapter: {adapter}", f"kind: {meta.kind}", f"strategy: {meta.strategy_id}"]
+        if fill.fees is not None:
+            body_parts.append(f"fee: {format(fill.fees.amount, 'f')} {fill.fees.currency}")
+        if order is not None:
+            total = format(order.request.quantity, "f")
+            filled = format(order.filled_quantity, "f")
+            if filled != total:
+                body_parts.append(f"filled {filled}/{total}")
+        await notifier.send(AlertLevel.INFO, subject, "\n".join(body_parts), code="oms.fill")
+
+    return _notify
 
 
 def _channels(
