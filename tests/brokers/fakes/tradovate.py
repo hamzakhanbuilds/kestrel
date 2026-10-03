@@ -257,3 +257,101 @@ class FakeTradovate:
             return jr({"failureReason": "TooLate", "failureText": "order is not working"})
         o["ordStatus"] = "Canceled"
         return jr({"failureReason": "Success", "commandId": 2})
+
+
+class FakeMarketDataSocket:
+    """The Tradovate market-data WebSocket protocol, as documented: ``o`` on open, ``authorize``, then
+    ``endpoint\\nid\\n\\nbody`` requests answered with ``a[...]`` frames."""
+
+    def __init__(self, owner: FakeTradovate) -> None:
+        import asyncio  # noqa: PLC0415
+
+        self.owner = owner
+        self.inbox: asyncio.Queue[str] = asyncio.Queue()
+        self.inbox.put_nowait("o")
+        self.sent: list[str] = []
+        self.closed = False
+        self.authorised = False
+
+    def push(self, *items: dict[str, Any]) -> None:
+        self.inbox.put_nowait("a" + json.dumps(list(items), default=str))
+
+    async def send(self, message: str) -> None:
+        self.sent.append(message)
+        if message == "[]":
+            return
+        endpoint, rid, _, body = message.split("\n", 3)
+        i = int(rid)
+        if endpoint == "authorize":
+            self.authorised = body == self.owner.md_token
+            self.push(
+                {
+                    "s": 200 if self.authorised else 401,
+                    "i": i,
+                    "d": "" if self.authorised else "Access denied",
+                }
+            )
+            return
+        if not self.authorised:
+            self.push({"s": 401, "i": i, "d": "not authorised"})
+            return
+        req = json.loads(body) if body else {}
+        if endpoint == "md/getChart":
+            self.owner.chart_requests.append(req)
+            self.push({"s": 200, "i": i, "d": {"historicalId": 32, "realtimeId": 31}})
+            bars = [
+                {"timestamp": stamp(t), "open": float(o), "high": float(h), "low": float(lo),
+                 "close": float(c), "upVolume": 600.0, "downVolume": 400.0}
+                for t, o, h, lo, c in self.owner.chart_bars
+            ]  # fmt: skip
+            self.push(
+                {"e": "chart", "d": {"charts": [{"id": 31, "td": 20261001, "bars": bars[-1:]}]}}
+            )
+            self.push({"e": "chart", "d": {"charts": [{"id": 32, "td": 20261001, "bars": bars}]}})
+            self.push({"e": "chart", "d": {"charts": [{"id": 32, "eoh": True}]}})
+        elif endpoint == "md/subscribeQuote":
+            self.push({"s": 200, "i": i})
+            bid, ask = self.owner.quote
+            self.push(
+                {"e": "md", "d": {"quotes": [{"timestamp": stamp(NOW), "contractId": CONTRACT_ID, "entries": {
+                    "Bid": {"price": float(bid), "size": 7}, "Offer": {"price": float(ask), "size": 12},
+                    "Trade": {"price": float(ask), "size": 2}, "TotalTradeVolume": {"size": 4118}}}]}}
+            )  # fmt: skip
+        elif endpoint == "md/cancelChart":
+            pass
+        else:
+            self.push({"s": 404, "i": i, "d": f"unknown endpoint {endpoint}"})
+
+    async def recv(self) -> str:
+        if self.closed and self.inbox.empty():
+            raise ConnectionError("closed")
+        return await self.inbox.get()
+
+    async def close(self) -> None:
+        self.closed = True
+
+
+def attach_market_data(fake: FakeTradovate) -> Any:
+    """Give ``fake`` a market-data socket factory (``md_connect=``) and recorded daily bars."""
+    fake.md_token = fake.token
+    fake.chart_requests = []
+    fake.sockets = []
+    fake.chart_bars = [
+        (
+            NOW.replace(hour=0) - timedelta(days=d),
+            D(5400 + d),
+            D(5410 + d),
+            D(5390 + d),
+            D(5405 + d),
+        )
+        for d in range(20, 0, -1)
+    ]
+
+    async def connect(url: str) -> FakeMarketDataSocket:
+        fake.md_urls.append(url)
+        sock = FakeMarketDataSocket(fake)
+        fake.sockets.append(sock)
+        return sock
+
+    fake.md_urls = []
+    return connect

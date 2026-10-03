@@ -106,6 +106,7 @@ ignore = [
 "bot/brokers/registry.py" = ["PLC0415"]  # lazy imports: load a broker SDK only when it is used
 "bot/brokers/**/adapter.py" = ["E501", "RUF002"]
 "bot/brokers/**/bridge.py" = ["E501"]
+"bot/brokers/**/md.py" = ["E501", "RUF002"]  # market-data clients: docstring prose
 "bot/licensing/**" = ["E501", "PLR0911"]
 "bot/updates.py" = ["E501", "PLR0913"]  # docstring prose
 "bot/telemetry.py" = ["E501"]  # docstring prose

@@ -26,7 +26,7 @@ internal `PaperBroker`. **This is the most constrained Indian API; read the limi
 | Fills | **derived** from executed quantity (qty − pending − cancelled) per order; each slice's price from the change in cumulative cost; remembered in memory. After a restart a part-filled order is re-reported as one cumulative fill → the OMS flags an overfill and a human resolves (same trade-off as Tradier) |
 | Errors | HTTP 200 + `Status != 200`: session/token/checksum words → `AuthError`; API-limit words → `RateLimitError`; **any other error on a mutating call → `AmbiguousError`** (the body cannot tell validation from system errors; the OMS then queries by remark); on a read → `TransientError` |
 | Quotes | one `GET /quotes` per instrument (counts toward the daily cap) |
-| History | **not implemented** (the historical API lives elsewhere and was not in the docs read): `history()` raises `NotSupportedError`; use another data source |
+| History | `GET /historicalcharts` (docs read 2026-10-03): 1minute, 5minute, 30minute and 1day bars, requested in chunks (the page limit is not documented); row times are exchange-local and read as IST bar starts (UNVERIFIED: a late reading only delays a bar). Every call counts against the 5,000/day budget |
 | Funds | equity = `total_bank_balance`; margin used = `block_by_trade_balance`; available = `allocated_equity − block_by_trade_equity` (semantics UNVERIFIED) |
 | Security master | `SecurityMaster.zip`: `NSEScripMaster.txt` (equity series EQ) and `FONSEScripMaster.txt` (FUT/OPT). ICICI's own short stock code is what orders use; the neutral symbol is the NSE symbol |
 

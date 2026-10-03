@@ -33,6 +33,7 @@ def jerr(status: int, code: int, message: str) -> httpx.Response:
 
 class FakeAlpaca:
     def __init__(self) -> None:
+        self.crypto_queries: list[dict[str, str]] = []
         self.prices = {
             "AAPL": Decimal("189.35"),
             "IBM": Decimal("150.00"),
@@ -125,6 +126,21 @@ class FakeAlpaca:
                     out[sym] = {"latestTrade": {"t": STAMP, "p": float(px), "s": 100},
                                 "latestQuote": {"t": STAMP, "bp": float(px - Decimal("0.01")), "bs": 2, "ap": float(px + Decimal("0.01")), "as": 3}}  # fmt: skip
             return httpx.Response(200, json=out)
+        if path == "/v1beta3/crypto/us/snapshots":  # documented shape: symbols under "snapshots"
+            self.crypto_queries.append(dict(query))
+            snaps = {}
+            for sym in query["symbols"].split(","):
+                px = self.prices.get(sym, Decimal("65000"))
+                snaps[sym] = {"latestTrade": {"t": STAMP, "p": float(px), "s": 0.01},
+                              "latestQuote": {"t": STAMP, "bp": float(px - 5), "bs": 0.5, "ap": float(px + 5), "as": 0.4}}  # fmt: skip
+            return httpx.Response(200, json={"snapshots": snaps})
+        if path == "/v1beta3/crypto/us/bars":
+            self.crypto_queries.append(dict(query))
+            bars = [{"t": f"2026-09-{d:02d}T00:00:00Z", "o": 64000 + d, "h": 64500 + d, "l": 63500 + d,
+                     "c": 64200 + d, "v": 12.5, "n": 40, "vw": 64100} for d in (29, 30)]  # fmt: skip
+            return httpx.Response(
+                200, json={"bars": {query["symbols"]: bars}, "next_page_token": None}
+            )
         if path == "/v2/stocks/bars":
             page = int(query.get("page_token", "1"))
             bars = [

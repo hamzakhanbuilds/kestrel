@@ -13,8 +13,11 @@ same user while the bot runs. `session_expires_at` moves with each renewal.
 
 ## What the REST API cannot do (read this)
 
-* **No quotes or charts over REST** (market data is websocket-only): `stream_quotes`/`history` raise `NotSupportedError`. Futures
-  prices must come from another data provider; synthetic stops/chasing in the OMS need a quote feed from that provider.
+* **Quotes and charts come from the market-data WebSocket** (`wss://md.tradovateapi.com/v1/websocket`, docs read 2026-10-03;
+  `bot/brokers/tradovate/md.py`): `stream_quotes` subscribes with `md/subscribeQuote`, `history` asks `md/getChart` (1, 5, 15,
+  30, 60, 240-minute and daily bars) and reads until the end-of-history packet. It authorises with `md_access_token` when you
+  give one, else the access token. Real-time CME data needs a market-data subscription on your live Tradovate user.
+  UNVERIFIED: whether a chart bar's timestamp is its start or its end (read as the start, so a bar can only arrive late).
 * **No bulk instrument master**: pass `symbols={"ESZ6": "XCME", ...}` (contract name → MIC). Each is resolved with
   `contract/find` + `contractMaturity/item` (expiry) + `product/find` (tick size, value per point → multiplier; product name is
   the contract name minus month/year, e.g. `ES`).

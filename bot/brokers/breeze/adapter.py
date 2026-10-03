@@ -37,6 +37,7 @@ from bot.brokers.base import (
     AuthError,
     BrokerOrder,
     HealthStatus,
+    NotSupportedError,
     OrderChanges,
     OrderRejectedError,
     RateLimitError,
@@ -55,10 +56,11 @@ from bot.core.enums import (
     OrderType,
     ProductType,
     Side,
+    Timeframe,
     TimeInForce,
 )
 from bot.core.instruments import Instrument, InstrumentSpec
-from bot.core.market import Quote
+from bot.core.market import Bar, Quote
 from bot.core.money import Money
 from bot.core.orders import AccountSummary, Fill, OrderAck, OrderRequest, Position
 from bot.core.secrets import Secret
@@ -588,6 +590,49 @@ class BreezeAdapter(RestBrokerAdapter):
             )
         return out
 
+    # ------------------------------------------------------------------ history
+    async def _bars(
+        self, inst: Instrument, tf: Timeframe, start: datetime, end: datetime
+    ) -> list[Bar]:
+        """``GET /historicalcharts`` (docs read 2026-10-03): interval 1minute/5minute/30minute/1day,
+        ISO-8601 ``from_date``/``to_date``; rows carry ``datetime`` as exchange-local time
+        (``2025-02-03 09:21:00``, read as IST and as the bar's *start*: UNVERIFIED, a late reading
+        only delays a bar) and string prices.  The page limit is not documented, so the range is
+        requested in chunks; every call counts against the 5,000/day budget."""
+        interval = _HISTORY_INTERVAL.get(tf)
+        if interval is None:
+            raise NotSupportedError(f"Breeze has no {tf.value} candles")
+        spec = self._specs.get(inst.key)
+        if spec is None:
+            raise NotSupportedError(f"{inst.key} is not in the Breeze instrument master")
+        p = self._parts(spec)
+        out: dict[datetime, Bar] = {}
+        step = _HISTORY_CHUNK[tf]
+        cursor = start
+        while cursor < end:
+            upto = min(end, cursor + step)
+            body: dict[str, Any] = {
+                "interval": interval,
+                "from_date": cursor.strftime("%Y-%m-%dT%H:%M:%S.000Z"),
+                "to_date": upto.strftime("%Y-%m-%dT%H:%M:%S.000Z"),
+                "stock_code": p["stock_code"],
+                "exchange_code": p["exchange_code"],
+                "product_type": p["product"],
+            }
+            if p["expiry"]:
+                body.update(
+                    expiry_date=f"{p['expiry']}T06:00:00.000Z",
+                    right=p["right"] or "others",
+                    strike_price=p["strike"] or "0",
+                )
+            rows = await self._call("GET", "/historicalcharts", body)
+            for row in rows or []:
+                bar = _history_bar(row, inst.key, tf)
+                if bar is not None:
+                    out[bar.exchange_ts] = bar
+            cursor = upto
+        return [out[t] for t in sorted(out)]
+
     async def _master(self) -> list[InstrumentSpec]:
         try:
             response = await self._http.get(self._master_url)
@@ -691,3 +736,35 @@ def _read_table(text: str) -> list[dict[str, str]]:
         for row in reader
         if row
     ]
+
+
+_HISTORY_INTERVAL = {
+    Timeframe.M1: "1minute",
+    Timeframe.M5: "5minute",
+    Timeframe.M30: "30minute",
+    Timeframe.D1: "1day",
+}
+_HISTORY_CHUNK = {
+    Timeframe.M1: timedelta(days=2),
+    Timeframe.M5: timedelta(days=10),
+    Timeframe.M30: timedelta(days=60),
+    Timeframe.D1: timedelta(days=1000),
+}
+
+
+def _history_bar(row: dict[str, Any], key: str, tf: Timeframe) -> Bar | None:
+    raw = str(row.get("datetime") or "").strip()
+    if not raw or row.get("open") in (None, ""):
+        return None
+    ts = datetime.strptime(raw, "%Y-%m-%d %H:%M:%S").replace(tzinfo=IST).astimezone(UTC)
+    return Bar(
+        instrument_key=key,
+        timeframe=tf,
+        open=to_decimal(row["open"]),
+        high=to_decimal(row["high"]),
+        low=to_decimal(row["low"]),
+        close=to_decimal(row["close"]),
+        volume=to_decimal(row.get("volume") or 0),
+        exchange_ts=ts,
+        receive_ts=ts + tf.duration,
+    )

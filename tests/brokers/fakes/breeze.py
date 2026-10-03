@@ -7,8 +7,10 @@ import io
 import itertools
 import json
 import zipfile
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal as D
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import httpx
 
@@ -46,8 +48,16 @@ def fail(message: str, status: int = 500) -> httpx.Response:
     return httpx.Response(200, json={"Success": None, "Status": status, "Error": message})
 
 
+_IST = ZoneInfo("Asia/Kolkata")
+NOW = datetime(2026, 10, 1, 14, 0, tzinfo=UTC)  # 19:30 IST (same as the tests)
+
+
 class FakeBreeze:
     def __init__(self) -> None:
+        self.history_requests: list[dict[str, Any]] = []
+        self.daily_closes = [
+            ((NOW - timedelta(days=d)).date(), D(2500) + d) for d in range(40, 0, -1)
+        ]
         self.quote = (D("2499.90"), D("2500.00"))
         self.orders: dict[str, dict[str, Any]] = {}
         self.positions: dict[str, dict[str, D]] = {}
@@ -147,6 +157,22 @@ class FakeBreeze:
                     }
                 ]
             )
+        if p == "/historicalcharts":
+            self.history_requests.append(body)
+            lo = datetime.fromisoformat(body["from_date"].replace("Z", "+00:00"))
+            hi = datetime.fromisoformat(body["to_date"].replace("Z", "+00:00"))
+            rows = []
+            for day, close in self.daily_closes:
+                local = datetime.combine(day, datetime.min.time())  # documented shape: local time
+                as_utc = local.replace(tzinfo=_IST).astimezone(UTC)
+                if lo <= as_utc < hi:
+                    rows.append({
+                        "datetime": local.strftime("%Y-%m-%d %H:%M:%S"), "stock_code": body["stock_code"],
+                        "exchange_code": body["exchange_code"], "product_type": None, "open": str(close - 2),
+                        "high": str(close + 3), "low": str(close - 5), "close": str(close), "volume": "1951",
+                        "open_interest": None, "count": 7,
+                    })  # fmt: skip
+            return ok(rows)
         return httpx.Response(404, json={"Status": 404, "Error": "no route", "Success": None})
 
     @staticmethod

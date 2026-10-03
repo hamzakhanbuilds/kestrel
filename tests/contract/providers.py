@@ -676,9 +676,10 @@ async def tradovate_fake_provider() -> ContractEnv:
     from bot.brokers.ratelimit import RateLimiter, RateSpec
     from bot.brokers.tradovate import TradovateAdapter
     from bot.core.secrets import Secret
-    from tests.brokers.fakes.tradovate import NOW, FakeTradovate
+    from tests.brokers.fakes.tradovate import NOW, FakeTradovate, attach_market_data
 
     fake = FakeTradovate()
+    md_connect = attach_market_data(fake)
     adapter = TradovateAdapter(
         Secret(fake.token),
         token_expires_at=NOW + timedelta(minutes=70),
@@ -694,6 +695,7 @@ async def tradovate_fake_provider() -> ContractEnv:
             }
         ),
         poll_seconds=0.001,
+        md_connect=md_connect,
     )
     await adapter.connect()
     spec = next(s for s in await adapter.instrument_master() if s.key == "XCME:ESZ6")

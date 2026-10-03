@@ -61,6 +61,8 @@ _OPEN = {
     OrderStatus.UNKNOWN,
 }
 _CHAIN_LIMIT = 5
+CRYPTO_SNAPSHOTS = "/v1beta3/crypto/us/snapshots"
+CRYPTO_BARS = "/v1beta3/crypto/us/bars"
 
 
 class WebSocketLike(Protocol):
@@ -421,17 +423,28 @@ class AlpacaAdapter:
 
     # ------------------------------------------------------------------ market data
     async def stream_quotes(self, instruments: list[Instrument]) -> AsyncIterator[Quote]:
-        """Polls snapshots (REST).  Streaming market data over websocket is a TODO."""
+        """Polls snapshots (REST): ``/v2/stocks/snapshots`` and, for crypto pairs,
+        ``/v1beta3/crypto/us/snapshots`` (docs read 2026-10-03; its answer nests the symbols under
+        ``snapshots``).  Streaming market data over websocket is a TODO."""
         self._require()
-        symbols = [i.symbol for i in instruments if i.asset_class.value != "CRYPTO"]
-        if len(symbols) != len(instruments):
-            raise NotSupportedError("Alpaca crypto market data is not implemented yet")
+        stocks = [i.symbol for i in instruments if i.asset_class.value != "CRYPTO"]
+        crypto = [i.symbol for i in instruments if i.asset_class.value == "CRYPTO"]
         while self._connected:
-            snaps = await self._data.request(
-                "GET",
-                "/v2/stocks/snapshots",
-                params={"symbols": ",".join(symbols), "feed": self._feed},
-            )
+            snaps: dict[str, Any] = {}
+            if stocks:
+                snaps.update(
+                    await self._data.request(
+                        "GET",
+                        "/v2/stocks/snapshots",
+                        params={"symbols": ",".join(stocks), "feed": self._feed},
+                    )
+                    or {}
+                )
+            if crypto:
+                page = await self._data.request(
+                    "GET", CRYPTO_SNAPSHOTS, params={"symbols": ",".join(crypto)}
+                )
+                snaps.update((page or {}).get("snapshots") or {})
             now = self._clock.now()
             for inst in instruments:
                 snap = snaps.get(inst.symbol)
@@ -457,21 +470,21 @@ class AlpacaAdapter:
         self, inst: Instrument, tf: Timeframe, start: datetime, end: datetime
     ) -> list[Bar]:
         self._require()
-        if inst.asset_class.value == "CRYPTO":
-            raise NotSupportedError("Alpaca crypto history is not implemented yet")
+        crypto = inst.asset_class.value == "CRYPTO"
         params: dict[str, str] = {
             "symbols": inst.symbol,
             "timeframe": mapping.TIMEFRAMES[tf],
-            "adjustment": "raw",
-            "feed": self._feed,
             "start": start.astimezone(UTC).isoformat(),
             "end": end.astimezone(UTC).isoformat(),
             "limit": "10000",
         }
+        if not crypto:  # crypto bars take no feed or adjustment (docs read 2026-10-03)
+            params.update(adjustment="raw", feed=self._feed)
+        path = CRYPTO_BARS if crypto else "/v2/stocks/bars"
         bars: list[Bar] = []
         now = self._clock.now()
         while True:
-            page = await self._data.request("GET", "/v2/stocks/bars", params=params)
+            page = await self._data.request("GET", path, params=params)
             for b in (page.get("bars") or {}).get(inst.symbol, []):
                 bars.append(
                     Bar(

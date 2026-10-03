@@ -33,7 +33,7 @@ from bot.core.enums import (
 from bot.core.ids import new_client_order_id
 from bot.core.orders import OrderRequest
 from bot.core.secrets import Secret
-from tests.brokers.fakes.tradovate import ACCOUNT_NAME, NOW, FakeTradovate, jr
+from tests.brokers.fakes.tradovate import ACCOUNT_NAME, NOW, FakeTradovate, attach_market_data, jr
 
 FAST = RateLimiter(
     {
@@ -65,6 +65,7 @@ def build(
 
 async def make(**over: Any) -> tuple[TradovateAdapter, FakeTradovate]:
     fake = FakeTradovate()
+    over.setdefault("md_connect", attach_market_data(fake))
     adapter = build(fake, **over)
     await adapter.connect()
     return adapter, fake
@@ -309,7 +310,7 @@ def test_status_vocabulary() -> None:
     assert status_for("Unknown", D(0), D(2)) is OrderStatus.UNKNOWN
 
 
-async def test_account_and_unsupported_market_data() -> None:
+async def test_account_summary() -> None:
     adapter, _ = await make()
     s = await adapter.account_summary()
     assert (
@@ -318,10 +319,39 @@ async def test_account_and_unsupported_market_data() -> None:
         and s.margin_used.amount == D("1000.25")
     )
     assert s.margin_available.amount == D("49000.50") and s.account_id == ACCOUNT_NAME
+
+
+async def test_history_comes_from_the_market_data_socket() -> None:
+    """G-16 (docs read 2026-10-03): ``md/getChart`` over the market-data WebSocket."""
+    adapter, fake = await make()
     inst = (await adapter.instrument_master())[0].instrument
+    bars = await adapter.history(inst, Timeframe.D1, datetime(2026, 9, 1, tzinfo=UTC), NOW)
+    assert len(bars) == 20 and all(b.instrument_key == inst.key for b in bars)
+    assert [b.exchange_ts for b in bars] == sorted(b.exchange_ts for b in bars)
+    assert bars[-1].close == D("5406") and bars[-1].volume == D(1000)  # up + down volume
+    req = fake.chart_requests[0]
+    assert req["symbol"] == "ESZ6" and req["chartDescription"]["underlyingType"] == "DailyBar"
+    assert fake.md_urls == ["wss://md.tradovateapi.com/v1/websocket"]
+    sock = fake.sockets[0]
+    assert sock.sent[0] == f"authorize\n1\n\n{fake.token}" and sock.closed
+    assert any(m.startswith("md/cancelChart") for m in sock.sent)  # the subscription is released
     with pytest.raises(NotSupportedError):
-        await anext(adapter.stream_quotes([inst]))
-    with pytest.raises(NotSupportedError):
+        await adapter.history(inst, Timeframe.W1, datetime(2026, 9, 1, tzinfo=UTC), NOW)
+
+
+async def test_quotes_stream_from_the_market_data_socket() -> None:
+    adapter, fake = await make()
+    inst = (await adapter.instrument_master())[0].instrument
+    quote = await anext(adapter.stream_quotes([inst]))
+    assert quote.instrument_key == inst.key and quote.bid == D("5499.75") and quote.ask == D("5500")
+    assert quote.bid_size == 7 and quote.ask_size == 12
+
+
+async def test_a_refused_market_data_token_is_an_auth_error() -> None:
+    adapter, fake = await make()
+    fake.md_token = "something else"
+    inst = (await adapter.instrument_master())[0].instrument
+    with pytest.raises(AuthError):
         await adapter.history(inst, Timeframe.D1, datetime(2026, 9, 1, tzinfo=UTC), NOW)
 
 

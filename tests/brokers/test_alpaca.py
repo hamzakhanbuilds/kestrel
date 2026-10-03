@@ -381,10 +381,15 @@ class TestAccountAndData:
             and bars[0].close == D("189.9")
             and bars[0].volume == D(1234567)
         )
-        with pytest.raises(NotSupportedError):
-            await adapter.history(BTC, Timeframe.D1, NOW, NOW)
+        fake = alpaca[1]
+        crypto = await adapter.history(BTC, Timeframe.D1, datetime(2026, 9, 1, tzinfo=UTC), NOW)
+        assert [b.exchange_ts.day for b in crypto] == [29, 30] and crypto[0].volume == D("12.5")
+        assert (
+            "feed" not in fake.crypto_queries[-1]
+            and fake.crypto_queries[-1]["symbols"] == "BTC/USD"
+        )
 
-    async def test_quote_polling_and_crypto_refusal(
+    async def test_quote_polling_for_stocks_and_crypto(
         self, alpaca: tuple[AlpacaAdapter, FakeAlpaca]
     ) -> None:
         adapter, _ = alpaca
@@ -396,8 +401,11 @@ class TestAccountAndData:
             D("189.35"),
         ) and q.bid_size == D(2)
         await stream.aclose()
-        with pytest.raises(NotSupportedError):
-            await anext(adapter.stream_quotes([BTC]))
+        mixed = adapter.stream_quotes([AAPL, BTC])  # G-16: crypto quotes from v1beta3 snapshots
+        quotes = [await asyncio.wait_for(anext(mixed), 1) for _ in range(2)]
+        await mixed.aclose()
+        btc = next(x for x in quotes if x.instrument_key == BTC.key)
+        assert btc.bid is not None and btc.ask is not None and btc.bid < btc.ask
 
     def test_time_parsing(self) -> None:
         assert mapping.parse_time("2021-03-16T18:38:01.937734Z") == datetime(

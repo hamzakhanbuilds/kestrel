@@ -14,14 +14,14 @@ contracts by ``contract/find?name=``, ``product/find?name=`` (``tickSize``, ``va
 (``expirationDate``); user limit 5,000 requests/hour; **endpoint-level limits answer HTTP 200 with a penalty ticket**
 (``p-ticket``, ``p-time``, ``p-captcha``) which must be inspected on every response.
 
-Not available through the REST docs: quotes and charts are websocket-only, so ``stream_quotes`` and ``history`` raise
-``NotSupportedError`` (use another data source for futures prices).  UNVERIFIED items: docs/brokers/tradovate.md.
+Quotes and chart history are websocket-only: they come from the market-data socket (``bot/brokers/tradovate/md.py``, docs read
+2026-10-03), authorised with the market-data token when given, else the access token.  UNVERIFIED items: docs/brokers/tradovate.md.
 """
 
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Mapping
+from collections.abc import AsyncIterator, Mapping
 from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Any
@@ -43,6 +43,7 @@ from bot.brokers.http import RestClient
 from bot.brokers.ratelimit import RateLimiter, RateSpec
 from bot.brokers.restbase import RestBrokerAdapter
 from bot.brokers.timeparse import utc_from
+from bot.brokers.tradovate.md import MD_URL, TradovateMarketData, WsConnect
 from bot.brokers.wire import wire_number
 from bot.core.clock import Clock
 from bot.core.decimals import ZERO, to_decimal
@@ -53,9 +54,11 @@ from bot.core.enums import (
     OrderType,
     ProductType,
     Side,
+    Timeframe,
     TimeInForce,
 )
 from bot.core.instruments import Instrument, InstrumentSpec
+from bot.core.market import Bar, Quote
 from bot.core.money import Money
 from bot.core.orders import AccountSummary, Fill, OrderAck, OrderRequest, Position
 from bot.core.secrets import Secret
@@ -120,6 +123,9 @@ class TradovateAdapter(RestBrokerAdapter):
         limiter: RateLimiter | None = None,
         poll_seconds: float = 3.0,
         guard_duplicates: bool = True,
+        md_access_token: Secret | None = None,
+        md_connect: WsConnect | None = None,
+        md_url: str = MD_URL,
     ) -> None:
         super().__init__(clock=clock, poll_seconds=poll_seconds, guard_duplicates=guard_duplicates)
         self.paper = paper
@@ -130,6 +136,13 @@ class TradovateAdapter(RestBrokerAdapter):
         self._account_spec: str | None = None
         self._contracts: dict[int, InstrumentSpec] = {}
         self._renew_lock = asyncio.Lock()
+        self._md_token = md_access_token
+        self._md = TradovateMarketData(
+            self._md_token_value,
+            clock=self._clock,
+            url=md_url,
+            connect=md_connect,
+        )
         shared = limiter or RateLimiter(
             {
                 "default": RateSpec(Decimal("1.2"), 8),
@@ -532,3 +545,21 @@ class TradovateAdapter(RestBrokerAdapter):
                 )
             )
         return out
+
+    # ------------------------------------------------------------------ market data (websocket)
+    def _md_token_value(self) -> str:
+        return (self._md_token or self._token).reveal()
+
+    async def _bars(
+        self, inst: Instrument, tf: Timeframe, start: datetime, end: datetime
+    ) -> list[Bar]:
+        await self._renew_if_needed()
+        return await self._md.bars(inst.symbol, inst.key, tf, start, end)
+
+    async def stream_quotes(self, instruments: list[Instrument]) -> AsyncIterator[Quote]:
+        self._require()
+        await self._renew_if_needed()
+        names = {i.symbol: i.key for i in instruments}
+        contract_keys = {cid: spec.key for cid, spec in self._contracts.items()}
+        async for quote in self._md.quotes(names, contract_keys):
+            yield quote

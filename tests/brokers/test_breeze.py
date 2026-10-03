@@ -8,7 +8,6 @@ import httpx
 import pytest
 
 from bot.brokers.base import (
-    AdapterError,
     AmbiguousError,
     AuthError,
     NotSupportedError,
@@ -28,7 +27,6 @@ from bot.core.enums import (
     OrderType,
     ProductType,
     Side,
-    Timeframe,
     TimeInForce,
 )
 from bot.core.ids import new_client_order_id
@@ -302,8 +300,7 @@ async def test_account_quotes_and_history_not_implemented() -> None:
     inst = next(i for i in await adapter.instrument_master() if i.key == "XNSE:RELIANCE").instrument
     q = await anext(adapter.stream_quotes([inst]))
     assert q.bid == D("2499.90") and q.ask == D("2500.00") and q.ask_size == 200
-    with pytest.raises((NotSupportedError, AdapterError)):
-        await adapter.history(inst, Timeframe.D1, datetime(2026, 9, 1, tzinfo=UTC), NOW)
+    # history exists since Task 7 (G-16): test_history_comes_from_historicalcharts_in_chunks
 
 
 async def test_calls_before_connect_are_not_sent() -> None:
@@ -313,3 +310,24 @@ async def test_calls_before_connect_are_not_sent() -> None:
         await adapter.positions()
     assert fake.calls == []
     await adapter.aclose()
+
+
+async def test_history_comes_from_historicalcharts_in_chunks() -> None:
+    """G-16 (docs read 2026-10-03): ``GET /historicalcharts``; rows are exchange-local (IST) times."""
+    from bot.core.enums import Timeframe  # noqa: PLC0415
+
+    adapter, fake = await make()
+    spec = next(iter(await adapter.instrument_master()))
+    start = NOW - timedelta(days=30)
+    bars = await adapter.history(spec.instrument, Timeframe.D1, start, NOW)
+    assert len(bars) == 29 and [b.exchange_ts for b in bars] == sorted(b.exchange_ts for b in bars)
+    first = bars[0]
+    assert first.exchange_ts.hour == 18 and first.exchange_ts.minute == 30  # 00:00 IST in UTC
+    assert first.close == first.open + 2 and first.volume == 1951
+    req = fake.history_requests[0]
+    assert req["interval"] == "1day" and req["stock_code"] and req["exchange_code"] == "NSE"
+    await adapter.history(spec.instrument, Timeframe.M1, NOW - timedelta(days=5), NOW)
+    assert len(fake.history_requests) == 1 + 3  # five days of minute bars in two-day chunks
+    assert fake.history_requests[-1]["interval"] == "1minute"
+    with pytest.raises(NotSupportedError):
+        await adapter.history(spec.instrument, Timeframe.H4, start, NOW)
