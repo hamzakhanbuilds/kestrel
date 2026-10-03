@@ -20,7 +20,7 @@ Set-up asks, in order:
 
 1. *LIVE or PAPER?* Choose **paper** first. Live is a deliberate step, taken only after the pre-flight passes and you type the risk acknowledgement.
 2. *Broker:* type `tradovate`.
-3. *Credentials:* `access_token` (hidden), `token_expires_at`, `symbols`. Secrets are typed hidden and stored in your keychain (or an owner-only file in Docker), never in `config.yaml`.
+3. *Credentials:* `access_token` (hidden), `token_expires_at`, `symbols`, `md_access_token` (hidden). Secrets are typed hidden and stored in your keychain (or an owner-only file in Docker), never in `config.yaml`.
 4. Your account id, the instruments to trade, a risk profile (conservative, balanced or aggressive) and the strategies to run.
 
 Set-up verifies the broker connection and runs the pre-flight checks before saving anything. Fix every item marked FAIL and run it again.
