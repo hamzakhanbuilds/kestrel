@@ -61,6 +61,7 @@ nav:
           - Options spreads: strategies/options_spreads.md
       - TradingView webhooks: webhooks/tradingview.md
       - The AI assistant: ai.md
+      - The learning loop: learning.md
   - Compliance:
       - Overview: compliance.md
       - India (SEBI retail algo): india-compliance.md

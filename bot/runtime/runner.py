@@ -19,8 +19,10 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from datetime import datetime, timedelta
 from decimal import Decimal
+from typing import Any
 
 from bot.brokers.base import AdapterError
 from bot.core.decimals import RoundDirection
@@ -45,6 +47,7 @@ from bot.risk.tokens import ApprovedOrder
 from bot.runtime.context import ContextBuilder, LiveStrategyContext
 from bot.runtime.state import BarStore
 from bot.strategies.base import ExitSignal, Strategy, StrategyAction
+from bot.strategies.registry import create
 
 __all__ = ["BarReport", "StrategyBinding", "StrategyRunner"]
 
@@ -100,7 +103,11 @@ class StrategyRunner:
         switchboard: StrategySwitchboard,
         entry_blocked: Callable[[], str | None] = lambda: None,
         entry_buffer_bps: Decimal = Decimal(10),
+        live_version: Callable[[str], tuple[str, Mapping[str, Decimal]] | None] | None = None,
+        version_check: timedelta = timedelta(seconds=60),
     ) -> None:
+        """``live_version(strategy_id)`` -> (tag, params) of the version that should be trading
+        (the learning loop's registry): a changed tag rebuilds the strategy (BUG-044)."""
         self.oms, self.system, self.builder, self.bars = oms, system, builder, bars
         self.specs = dict(specs)
         self.bindings = list(bindings)
@@ -116,6 +123,10 @@ class StrategyRunner:
             str, tuple[Signal, str]
         ] = {}  # approved entry cid -> (signal, adapter), for chasing
         self.last_report: dict[str, BarReport] = {}
+        self.shadow: Any = None  # a ShadowRunner: candidates run beside LIVE and send nothing
+        self._live_version = live_version
+        self._version_check = version_check
+        self._versions_checked_at: datetime | None = None
 
     # ------------------------------------------------------------------ bars
     async def on_bar(self, bar: Bar) -> BarReport:
@@ -123,6 +134,7 @@ class StrategyRunner:
         report = BarReport(bar.instrument_key)
         if not self.bars.add(bar):
             return report  # a replayed or out-of-order bar: nothing new to decide on
+        self.follow_live_versions()
         spec = self.specs.get(bar.instrument_key)
         if spec is None:
             report.errors.append(f"no instrument spec for {bar.instrument_key}")
@@ -131,8 +143,56 @@ class StrategyRunner:
             if bar.instrument_key not in binding.instruments:
                 continue
             await self._run_binding(binding, spec, report)
+        if self.shadow is not None:
+            try:
+                self.shadow.on_bar(bar, self.ctx)
+            except Exception as exc:  # never in the way of the live strategies
+                report.errors.append(f"shadow: {type(exc).__name__}: {exc}")
         self.last_report[bar.instrument_key] = report
         return report
+
+    def follow_live_versions(self, *, force: bool = False) -> list[str]:
+        """Rebuild any strategy whose live version changed (approval, rollback, auto-demotion), so
+        the change takes effect without a restart and its ramp-up starts.  Returns those rebuilt."""
+        if self._live_version is None:
+            return []
+        now = self.builder.clock.now()
+        if (
+            not force
+            and self._versions_checked_at is not None
+            and now - self._versions_checked_at < self._version_check
+        ):
+            return []
+        self._versions_checked_at = now
+        changed: list[str] = []
+        for i, binding in enumerate(self.bindings):
+            sid = binding.strategy.id
+            try:
+                live = self._live_version(sid)
+            except Exception as exc:  # unreadable: keep trading what is running, say so
+                self.oms.alert(AlertLevel.WARNING, "runtime.version_unreadable", f"{sid}: {exc}")
+                continue
+            if live is None or live[0] == binding.version_tag:
+                continue
+            tag, params = live
+            try:
+                strategy = create(sid, params)
+            except (KeyError, ValueError) as exc:
+                self.oms.alert(
+                    AlertLevel.CRITICAL,
+                    "runtime.version_unusable",
+                    f"{sid} version {tag} cannot be built ({exc}); pausing it",
+                )
+                self.switchboard.pause(sid, "runtime", now, f"version {tag} unusable")
+                continue
+            self.bindings[i] = replace(binding, strategy=strategy, version_tag=tag)
+            self.oms.alert(
+                AlertLevel.INFO,
+                "runtime.strategy_version_changed",
+                f"{sid} now trades version {tag} (was {binding.version_tag})",
+            )
+            changed.append(sid)
+        return changed
 
     async def _run_binding(
         self, binding: StrategyBinding, spec: InstrumentSpec, report: BarReport

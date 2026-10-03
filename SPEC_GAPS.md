@@ -23,7 +23,7 @@ rows are 🟡 even though the library code and its tests are complete.
 
 | SPEC § | Requirement | Status | Evidence | Action |
 |---|---|---|---|---|
-| 1 | Four modes LIVE, PAPER, BACKTEST, SHADOW | 🟡 | `bot/core/enums.py::Mode`; LIVE/PAPER/BACKTEST run end to end; SHADOW exists in the promotion pipeline but **the running bot never runs a candidate in SHADOW** (no shadow runner in `bot/runtime`) | G-07 |
+| 1 | Four modes LIVE, PAPER, BACKTEST, SHADOW | ✅ | `Mode`; SHADOW candidates run beside LIVE in the running bot (`bot/runtime/shadow.py`, hooked into `StrategyRunner.on_bar`); `tests/runtime/test_learning_runtime.py` | G-07 closed |
 | 1 | LIVE is the shipped default | ✅ | `tests/test_core_rules.py` (LIVE default); `config.example.yaml` `mode: live` | — |
 | 1 | PAPER via one setting / one dashboard toggle | ✅ | `tests/interfaces/test_modes.py::test_switch_to_paper_and_back_needs_2fa_each_time` | — |
 | 1 | BACKTEST from CLI and dashboard | ✅ | `bot backtest` op; `tests/interfaces/test_ops_cli_hotkey.py` (parity), dashboard Backtest card | — |
@@ -52,9 +52,9 @@ rows are 🟡 even though the library code and its tests are complete.
 
 | SPEC § | Requirement | Status | Evidence | Action |
 |---|---|---|---|---|
-| 2 | Optimise out-of-sample MAR (Calmar), secondary Sortino, subject to max-drawdown limit, minimum trades, positive after-cost expectancy | ✅ (library) / 🟡 (running bot) | `bot/learning/optimizer.py`, `promotion.py::compare`; `tests/learning/test_optimizer.py`; the running bot never runs the weekly optimiser (no evaluator wired) | G-07 |
+| 2 | Optimise out-of-sample MAR (Calmar), secondary Sortino, subject to max-drawdown limit, minimum trades, positive after-cost expectancy | ✅ | `bot/learning/optimizer.py`, `promotion.py::compare`; `tests/learning/test_optimizer.py`; the running bot's weekly job now has an evaluator over broker history (`tests/runtime/test_learning_runtime.py::test_the_weekly_job_has_an_evaluator_and_loads_history`) | G-07 closed |
 | 2 | Win rate reported, never optimised alone; profit factor and expectancy reported | ✅ | `bot/learning/analytics.py`, `bot/backtest/metrics.py`; `tests/learning/test_analytics_regime.py` | — |
-| 2 | Optimisation uses costs measured from the journal | ✅ (library) | `bot/learning/loop.py::run_weekly` (`calibrate_costs(measured_costs(...))`); `tests/learning/test_loop.py` | G-07 (wire) |
+| 2 | Optimisation uses costs measured from the journal | ✅ | `bot/learning/loop.py::run_weekly` (`calibrate_costs(measured_costs(...))`); `tests/learning/test_loop.py`; fee-rate units: BUG-041 | — |
 | 2 | Negative after-cost expectancy over the last N trades → allocator downweights and flags | ✅ | `downweight_negative_expectancy` in the nightly allocation (size x0.5 over the last 30 trades, at least 10), flags raised as alerts by the running bot; `tests/learning/test_allocation.py::test_negative_after_cost_expectancy_is_downweighted_and_flagged`, `tests/runtime/test_feeds_app.py::test_the_nightly_report_is_acted_on` | G-05 closed |
 
 ## §3 Architecture and stack
@@ -143,7 +143,7 @@ rows are 🟡 even though the library code and its tests are complete.
 | SPEC § | Requirement | Status | Evidence | Action |
 |---|---|---|---|---|
 | 6 | Plugin interface: on_bar, on_quote, on_fill, on_session_open/close, parameters(), requirements() | ✅ | `bot/strategies/base.py` | — |
-| 6 | Same code path in LIVE, PAPER, SHADOW, BACKTEST | 🟡 | LIVE/PAPER/BACKTEST share it (`tests/backtest/test_paper_parity.py`); SHADOW is not run | G-07 |
+| 6 | Same code path in LIVE, PAPER, SHADOW, BACKTEST | ✅ | LIVE/PAPER/BACKTEST (`tests/backtest/test_paper_parity.py`); SHADOW runs the same strategy classes on the same bars (`bot/runtime/shadow.py`) | G-07 closed |
 | 6 | Signals carry a stop and a target, never raw orders; sizing by the Risk Engine | ✅ | `tests/strategies/test_logic.py`, `tests/risk/test_adversarial.py` (missing stop) | — |
 | 6 | Each strategy has documentation and walk-forward reports | ✅ docs / ⛔ real-data reports | `docs/strategies/*`; reports in `docs/strategies/reports/` use **synthetic** data; real reports need a historical data subscription | ⛔ data |
 | 6.1 | Trend following | ✅ | `bot/strategies/trend_following.py` | — |
@@ -165,9 +165,9 @@ rows are 🟡 even though the library code and its tests are complete.
 | 7.1 | Nightly analytics per strategy × market × regime (expectancy, win rate, payoff, PF, Sharpe, Sortino, MAR, max DD, slippage drift, cost drag) | ✅ | `bot/learning/analytics.py`; `tests/learning/test_analytics_regime.py` | (slippage depends on G-06) |
 | 7.2 | Explainable daily regime label (trend × volatility, optional HMM), stored on bars and trades | ✅ | `bot/learning/regime.py`; `tests/oms/test_core.py::test_the_regime_label_known_at_entry_is_stored_on_the_trade` | — |
 | 7.3 | Thompson-sampling allocation by regime, after-cost risk-adjusted rewards, cap, floor, weekly change, correlation penalty | ✅ | `tests/learning/test_allocation.py` | — |
-| 7.4 | Weekly walk-forward re-optimisation with min trades, plateaus, DSR, PBO, OOS ≥ 30 %, measured costs | ✅ (library) / 🟡 (running bot) | `tests/learning/test_optimizer.py`, `test_stats.py`; `build_app` passes no `evaluator_for`, so the weekly job skips every strategy | G-07 |
-| 7.5 | Monthly AI lesson distillation → candidates only | ✅ (library) / 🟡 (running bot) | `tests/learning/test_distill.py`; `build_app` passes no `distiller` | G-07 |
-| 7.6 | Promotion: candidate → walk-forward → SHADOW → customer approval → LIVE ramp → full | 🟡 | `tests/learning/test_versions_promotion.py`; the SHADOW stage never receives shadow signals in the running bot and ramp completion is not advanced (`ramp_active` not wired) | G-07 |
+| 7.4 | Weekly walk-forward re-optimisation with min trades, plateaus, DSR, PBO, OOS ≥ 30 %, measured costs | ✅ | `tests/learning/test_optimizer.py`, `test_stats.py`; the running bot fetches history (`TradingApp.load_learning_history`) and builds a `BacktestEvaluator` per strategy | G-07 closed |
+| 7.5 | Monthly AI lesson distillation → candidates only | ✅ | `tests/learning/test_distill.py`; `build_app` gives the loop a `Distiller` when the AI layer is enabled (⛔ live model calls need the customer's key) | G-07 closed |
+| 7.6 | Promotion: candidate → walk-forward → SHADOW → customer approval → LIVE ramp → full | ✅ | `tests/learning/test_versions_promotion.py`; SHADOW scored by the running bot (`tests/runtime/test_learning_runtime.py`, 3 shadow tests); ramp completion from the Risk Engine's ramp status; approvals, rollbacks and demotions take effect without a restart (BUG-044) | G-07 closed |
 | 7.6 | Advance only if it beats the incumbent on OOS MAR without worse max DD | ✅ | `promotion.py::compare`; tests above | — |
 | 7.6 | Immutable tagged versions; one-click rollback | ✅ | `bot/learning/versions.py`; `rollback` op | — |
 | 7.6 | Auto-demotion on live DD > 1.5× backtested max or negative expectancy over N trades | ✅ | `tests/learning/test_loop.py`, `test_versions_promotion.py` | — |
@@ -418,3 +418,4 @@ tests are complete and only a check against a real service remains).
 * **G-16 adapters** — Tradovate quotes and chart history over the market-data WebSocket (`bot/brokers/tradovate/md.py`: open frame, authorize, `md/subscribeQuote`, `md/getChart` until end of history, `md/cancelChart`, `[]` heartbeats), ICICI Breeze history from `/historicalcharts` in chunks, Alpaca crypto quotes and bars from v1beta3; docs read 2026-10-03, unknowns marked UNVERIFIED. Every adapter now implements history and quotes. Tests: Tradovate (3 new, fake WebSocket), Breeze (1), Alpaca (2 changed), contract suite (2 fewer skips).
 * **G-06 trade attribution** — a position remembers the order that opened it, the fees paid for it and its price extremes, and accumulates partial exits; the trade is the whole round trip with all costs, entry signal and order times, parameters hash, AI verdict/thesis (passed by the runner with the entry), slippage, MAE/MFE; P&L divides by the price divisor. Every round trip now feeds the consecutive-loss breaker (BUG-040). Tests: `tests/oms/test_trade_journal.py` (5).
 * **G-05 negative expectancy** — the nightly allocation halves the size multiplier of, and flags, any strategy with negative after-cost expectancy over its last 30 trades (at least 10); the running bot now acts on the nightly report (flags as alerts, and a demotion with no fallback version pauses the strategy: BUG-042). Tests: 1 allocation, 1 runtime, 1 outage path.
+* **G-07 learning loop in the running bot** — configured strategies become the first live versions (BUG-043); the runner follows the live version (BUG-044); a `ShadowRunner` scores SHADOW candidates on the same bars (R-sized hypothetical trades, stop before target, gaps at the open); the weekly job fetches up to 1,500 bars of broker history and builds a `BacktestEvaluator`; the monthly job gets a `Distiller` when the AI layer is on; ramp completion reads the Risk Engine's ramp status. `docs/learning.md`. Tests: `tests/runtime/test_learning_runtime.py` (6).

@@ -397,6 +397,28 @@ Numbering continues from Task 6. "Found by: Task 7 Phase A" means found while co
 - Regression test: `tests/runtime/test_feeds_app.py::test_the_nightly_report_is_acted_on`, `tests/runtime/test_outage.py::test_the_running_bot_can_flatten_on_its_own_behalf`
 - Status: fixed
 
+### BUG-043 — The learning loop had no live versions to work on
+- Severity: MEDIUM
+- Area: runtime / learning
+- Found by: Task 7 Phase B (G-07)
+- Reproduction: enable `learning`; the weekly job reports "no live version" for every strategy, the monthly job and the demotion checks skip them all.
+- Expected vs actual: the configured parameters are the incumbent the loop optimises against, compares with and demotes; actual: nothing registered them, so the loop never did anything.
+- Root cause: `_bindings` read `versions.live()` but never created the first version.
+- Fix: the configured parameters (with the strategy's defaults) are registered and set live at build time when no live version exists.
+- Regression test: `tests/runtime/test_learning_runtime.py::test_configured_strategies_become_the_first_live_versions`
+- Status: fixed
+
+### BUG-044 — Approvals, rollbacks and auto-demotions only took effect after a restart
+- Severity: HIGH
+- Area: runtime (strategy runner)
+- Found by: Task 7 Phase B (G-07)
+- Reproduction: approve a candidate, or let auto-demotion revert a losing version: the registry's live pointer moves, but the running strategy keeps the old parameters and the old version tag (so the per-version ramp-up never starts).
+- Expected vs actual: the new version trades from the next bar, at ramp-up size; actual: a demoted version kept trading until the bot was restarted.
+- Root cause: bindings were built once in `build_app` and never compared with the registry again.
+- Fix: `StrategyRunner.follow_live_versions` (checked on bars, at most once a minute) rebuilds a strategy whose live version changed, with an alert; an unusable version pauses the strategy.
+- Regression test: `tests/runtime/test_learning_runtime.py::test_the_runner_follows_a_changed_live_version`
+- Status: fixed
+
 ### Triage of the notes made during Phase 1
 - bandit's 51 `assert` findings (32 in the Risk Engine): all are `... is not None` type narrowing (`tests/risk/test_asserts_are_only_type_narrowing.py` keeps it that way), and every
   check runs under a handler that turns an exception into a rejection, so stripping them under `python -O` could only make a check fail closed, never approve.

@@ -36,6 +36,7 @@ import httpx
 from bot.ai.client import LlmClient
 from bot.ai.config import AiConfig
 from bot.ai.service import AiService, build_ai_service
+from bot.backtest.engine import BacktestConfig
 from bot.brokers.base import AdapterError, BrokerAdapter
 from bot.brokers.paper import PaperBroker
 from bot.brokers.registry import AdapterRegistry, default_registry
@@ -49,6 +50,7 @@ from bot.core.enums import Mode, Timeframe
 from bot.core.instruments import Instrument, InstrumentSpec
 from bot.core.journal import Journal
 from bot.core.logging import configure_logging
+from bot.core.market import Bar
 from bot.core.secrets import ChainSecrets, EnvSecrets, KeyringSecrets, SecretsProvider
 from bot.data.events import EventCalendar, LayeredEventCalendar
 from bot.data.freshness import FreshnessGuard, seconds_to_timedelta
@@ -85,7 +87,9 @@ from bot.interfaces.preflight import PreflightInputs, PreflightReport
 from bot.interfaces.service import ControlCommandExecutor, ControlPlane, StrategySwitchboard
 from bot.interfaces.telegram import HttpTelegramApi, TelegramApi, TelegramBot
 from bot.interfaces.tls import ensure_self_signed_certificate
+from bot.learning.distill import Distiller
 from bot.learning.loop import AllocationBook, LearningLoop
+from bot.learning.optimizer import BacktestEvaluator
 from bot.learning.promotion import PromotionPipeline
 from bot.learning.regime import RegimeService
 from bot.learning.store import LearningStore
@@ -113,6 +117,7 @@ from bot.runtime.correlation import BarCorrelations
 from bot.runtime.credentials import build_adapter_kwargs
 from bot.runtime.outage import OutageMonitor
 from bot.runtime.runner import StrategyBinding, StrategyRunner
+from bot.runtime.shadow import ShadowRunner
 from bot.runtime.state import AccountBook, BarStore, ClockState, QuoteBook
 from bot.runtime.stores import stores_for
 from bot.runtime.supervisor import Supervisor
@@ -124,6 +129,7 @@ FEED_HEARTBEAT_SECONDS = 60
 OUTAGE_CHECK_SECONDS = 15.0
 EVENT_CALENDAR_WARN_DAYS = 14
 CORPORATE_ACTION_CHECK_SECONDS = 60.0
+LEARNING_HISTORY_BARS = 1500
 MASTER_CHECK_SECONDS = 1800.0  # the day's files are loaded within half an hour of the date change
 ACCOUNT_REFRESH_SECONDS = 30.0
 
@@ -184,6 +190,7 @@ class TradingApp:
     learning: LearningLoop | None = None
     ai: AiService | None = None
     events: EventCalendar | None = None
+    learning_history: dict[str, list[Bar]] = field(default_factory=dict)
     master_block: str | None = None  # set while the instrument data is out of date (no new entries)
     _calendar_checked: date | None = None
     stop_event: asyncio.Event = field(default_factory=asyncio.Event)
@@ -753,6 +760,48 @@ class TradingApp:
                     f"{demotion.strategy_id} should be paused ({demotion.reason}) but: {exc}",
                 )
 
+    async def load_learning_history(self) -> int:
+        """Fetch the history the weekly re-optimisation backtests on: up to ``LEARNING_HISTORY_BARS``
+        bars of each strategy's timeframe per instrument, from its broker.  Returns the bars loaded."""
+        loaded = 0
+        now = self.clock.now()
+        for s in self.config.strategies:
+            if not s.enabled:
+                continue
+            try:
+                tf = Timeframe(s.timeframe)
+            except ValueError:
+                continue
+            adapter = s.broker or next(iter(self.adapters), None)
+            handle = self.oms.handles.get(adapter or "")
+            if handle is None:
+                continue
+            for key in s.instruments:
+                spec = self.oms.spec_for(key)
+                if spec is None:
+                    continue
+                try:
+                    bars = await handle.call(
+                        partial(
+                            handle.adapter.history,
+                            spec.instrument,
+                            tf,
+                            now - tf.duration * LEARNING_HISTORY_BARS * 2,
+                            now,
+                        ),
+                        op="history",
+                    )
+                except Exception as exc:
+                    self.oms.alert(
+                        AlertLevel.WARNING,
+                        "learning.history_failed",
+                        f"{key}: {type(exc).__name__}",
+                    )
+                    continue
+                self.learning_history[key] = list(bars)[-LEARNING_HISTORY_BARS:]
+                loaded += len(self.learning_history[key])
+        return loaded
+
     async def _learning_loop(self) -> None:
         loop = self.learning
         assert loop is not None
@@ -767,6 +816,7 @@ class TradingApp:
                 await self._act_on_nightly(nightly)
                 if now.weekday() == 6 and done.get("weekly") != now.date():
                     done["weekly"] = now.date()
+                    await self.load_learning_history()
                     await asyncio.to_thread(loop.run_weekly, now)
                 if now.day == 1 and done.get("monthly") != now.date():
                     done["monthly"] = now.date()
@@ -989,7 +1039,7 @@ def build_app(
         ),
     )  # fmt: skip
     oms.adv = builder.adv  # ADV slicing of large entries (SPEC §9.3) from the same bars
-    bindings, timeframes, instruments = _bindings(config, built, versions)
+    bindings, timeframes, instruments = _bindings(config, built, versions, clock)
     app_holder: dict[str, TradingApp] = {}
 
     def entries_blocked() -> str | None:
@@ -1000,7 +1050,7 @@ def build_app(
 
     runner = StrategyRunner(
         oms=oms, system=system, builder=builder, bars=bars, specs={}, bindings=bindings, switchboard=switchboard,
-        entry_blocked=entries_blocked,
+        entry_blocked=entries_blocked, live_version=_live_version_reader(versions),
     )  # fmt: skip
     oms.exit_gateway, oms.repricer = runner, runner
 
@@ -1065,11 +1115,65 @@ def build_app(
     plane.ai = ai
 
     learning = None
+    learning_history: dict[str, list[Bar]] = {}  # filled by the running loop before each weekly job
     if store and pipeline and versions:
+        live_versions = versions
+
+        def instruments_of(strategy_id: str) -> tuple[str, ...]:
+            return tuple(
+                k for b in runner.bindings if b.strategy.id == strategy_id for k in b.instruments
+            )
+
+        def evaluator_for(strategy_id: str, cfg: BacktestConfig) -> BacktestEvaluator | None:
+            keys = [
+                k
+                for k in instruments_of(strategy_id)
+                if k in runner.specs and learning_history.get(k)
+            ]
+            if not keys:
+                return None
+            try:
+                return BacktestEvaluator(
+                    rules,
+                    [runner.specs[k] for k in keys],
+                    info(strategy_id).cls,
+                    {k: learning_history[k] for k in keys},
+                    config=cfg,
+                )
+            except ValueError:  # not enough bars for an in-sample and an out-of-sample window
+                return None
+
+        def risk_amount() -> Decimal | None:
+            try:
+                equity = _equity(accounts, config.base_currency)
+                return (
+                    equity * system.effective_limits().risk_per_trade_pct / 100
+                    if equity > 0
+                    else None
+                )
+            except Exception:
+                return None
+
+        distiller = (
+            Distiller(
+                ai.gateway,
+                ai.lessons,
+                param_space=lambda sid: info(sid).cls.parameters(),
+                current_params=lambda sid: live.params if (live := live_versions.live(sid)) else {},
+            )
+            if ai is not None
+            else None
+        )
         learning = LearningLoop(
             journal=journal, store=store, pipeline=pipeline, clock=clock,
             strategies=lambda: [b.strategy.id for b in runner.bindings], start_equity=lambda: _equity(accounts, config.base_currency),
             regimes=regimes, reference_bars=lambda market: _reference_bars(bars, oms, market),
+            evaluator_for=evaluator_for, distiller=distiller,
+            ramp_active=lambda sid, tag: system.ramp_status(Mode.LIVE, sid, tag, clock.now().date()).multiplier < 1,
+        )  # fmt: skip
+        runner.shadow = ShadowRunner(
+            pipeline, instruments_of=instruments_of, params_of=lambda sid, tag: live_versions.get(sid, tag).params,
+            risk_amount=risk_amount, alert=lambda code, message: oms.alert(AlertLevel.WARNING, code, message),
         )  # fmt: skip
 
     telegram = _telegram(config, secrets, plane, clock, http, telegram_api)
@@ -1093,6 +1197,7 @@ def build_app(
         instruments=instruments, timeframes=timeframes, licenses=license_manager,
         control=ControlServer(plane, socket_path(data_dir)), dashboard=dashboard, dashboard_auth=dashboard_auth,
         telegram=telegram, learning=learning, ai=ai, sleep=sleep, ntp=ntp, events=events,
+        learning_history=learning_history,
     )  # fmt: skip
     app.gate = StartupGate(mode_store, app.preflight_inputs, clock)
     app_holder["app"] = app
@@ -1115,8 +1220,24 @@ def _create_adapter(
     return reg.create_for_mode(setting.adapter, mode, **kwargs)
 
 
+def _live_version_reader(
+    versions: VersionRegistry | None,
+) -> Callable[[str], tuple[str, Mapping[str, Decimal]] | None] | None:
+    if versions is None:
+        return None
+
+    def read(strategy_id: str) -> tuple[str, Mapping[str, Decimal]] | None:
+        live = versions.live(strategy_id)
+        return (live.tag, live.params) if live is not None else None
+
+    return read
+
+
 def _bindings(
-    config: AppConfig, adapters: Mapping[str, BrokerAdapter], versions: VersionRegistry | None
+    config: AppConfig,
+    adapters: Mapping[str, BrokerAdapter],
+    versions: VersionRegistry | None,
+    clock: Clock,
 ) -> tuple[list[StrategyBinding], dict[str, set[Timeframe]], dict[str, list[Instrument]]]:
     out: list[StrategyBinding] = []
     timeframes: dict[str, set[Timeframe]] = {name: set() for name in adapters}
@@ -1138,6 +1259,20 @@ def _bindings(
             strategy = create(s.id, params)
         except (KeyError, ValueError) as exc:
             raise BuildError(f"strategy {s.id}: {exc}") from exc
+        if versions is not None and live is None:
+            # BUG-043: the configured parameters are the first live version, so the learning loop
+            # has an incumbent to optimise, compare against, demote and distil from
+            first = versions.register(
+                s.id,
+                strategy.params,
+                base_version=info(s.id).cls.version,
+                origin="configuration",
+                now=clock.now(),
+                note="initial version from config.yaml",
+            )
+            live = versions.set_live(
+                s.id, first.tag, by="setup", now=clock.now(), reason="initial version"
+            )
         out.append(
             StrategyBinding(strategy, tuple(s.instruments), broker, live.tag if live else None)
         )
