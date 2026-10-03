@@ -696,7 +696,7 @@ class TestInternationalPacks:
         pack, spec = self.pack(registry, "XNAS"), _equity("XNAS", "USD")
         now = datetime(2026, 10, 1, 15, 0, tzinfo=UTC)
         assert pack.short_sale_test_active(
-            spec, MarketState(as_of=now, prev_close=D(100), last_price=D(89.9))
+            spec, MarketState(as_of=now, prev_close=D(100), last_price=D("89.9"))
         )
         assert not pack.short_sale_test_active(
             spec, MarketState(as_of=now, prev_close=D(100), last_price=D(91))
