@@ -436,3 +436,14 @@ Numbering continues from Task 6. "Found by: Task 7 Phase A" means found while co
 - `except ...: pass` in `bot/risk/engine.py` (payload logging) and `bot/oms/handle.py` (reconnect): the engine one only affects what is written to the journal about a broken input;
   the reconnect ones are now deliberate and annotated (BUG-030).
 - CI ran the 100,000-example property test under coverage (slower than ten minutes): CI now runs it in its own step without coverage, and also runs the security checks and a short soak.
+
+### BUG-046 — The OMS cycle could unwind or double-close a spread that was being opened or closed
+- Severity: HIGH
+- Area: OMS (options spreads, G-03)
+- Found by: Task 7 Phase C (review of `SpreadManager` against the concurrent `run_cycle`)
+- Reproduction: `tests/oms/test_spreads.py::test_bug_046_*` - a `check()` between the legs of `open()` (or during `close()`).
+- Expected vs actual: an operation in flight is left alone; actual: `check()` saw an `opening` record with a long leg and no short, treated it as a crash leftover and sold the long leg that had just been bought (or re-ran a close that was still executing).
+- Root cause: interrupted and in-flight operations were indistinguishable; both are `opening`/`closing` records.
+- Fix: an in-flight set held by `open()` and `close()` that `check()` skips; only records whose operation died with the process are repaired.
+- Regression test: the two tests above.
+- Status: fixed

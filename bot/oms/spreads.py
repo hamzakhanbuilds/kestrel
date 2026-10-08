@@ -96,6 +96,9 @@ class SpreadManager:
     def __init__(self, oms: OrderManager, settings: SpreadSettings | None = None) -> None:
         self.m = oms
         self.settings = settings or SpreadSettings()
+        # Groups being opened or closed right now.  The OMS cycle calls ``check`` concurrently; a spread
+        # in flight is not "interrupted" (BUG-046), only one whose operation died with the process is.
+        self._inflight: set[str] = set()
 
     # ------------------------------------------------------------------ the book
     def records(self) -> list[SpreadRecord]:
@@ -134,6 +137,25 @@ class SpreadManager:
     ) -> SpreadRecord | None:
         """Open an approved vertical spread, long leg first.  Returns the record (``open`` or
         ``aborted``), or ``None`` if it was refused before anything was sent."""
+        group = next((ap.group_id for ap in approved if ap.group_id), None) or uuid.uuid4().hex
+        self._inflight.add(group)  # before the write-ahead record exists
+        try:
+            return await self._open(
+                approved, adapter, group=group, width=width, expiry=expiry, reason=reason
+            )
+        finally:
+            self._inflight.discard(group)
+
+    async def _open(
+        self,
+        approved: tuple[ApprovedOrder, ...],
+        adapter: str,
+        *,
+        group: str,
+        width: Decimal,
+        expiry: date | None,
+        reason: str,
+    ) -> SpreadRecord | None:
         legs = {ap.request.side.value: ap for ap in approved}
         long_ap, short_ap = legs.get("BUY"), legs.get("SELL")
         if long_ap is None or short_ap is None or len(approved) != 2:
@@ -154,7 +176,7 @@ class SpreadManager:
                 )
                 return None
         record = SpreadRecord(
-            group_id=long_ap.group_id or uuid.uuid4().hex,
+            group_id=group,
             adapter=adapter,
             strategy_id=long_ap.request.strategy_id,
             long_key=long_key,
@@ -239,6 +261,15 @@ class SpreadManager:
     # ------------------------------------------------------------------ close
     async def close(self, group_id: str, reason: str) -> bool:
         """Buy back the short leg, then sell the long leg.  True when both are flat."""
+        if group_id in self._inflight:
+            return False  # already being closed
+        self._inflight.add(group_id)
+        try:
+            return await self._close(group_id, reason)
+        finally:
+            self._inflight.discard(group_id)
+
+    async def _close(self, group_id: str, reason: str) -> bool:
         record = next((r for r in self.active() if r.group_id == group_id), None)
         if record is None:
             return True
@@ -274,6 +305,8 @@ class SpreadManager:
         acted: list[str] = []
         now = self.m.clock.now()
         for record in self.active():
+            if record.group_id in self._inflight:
+                continue  # an open or close is running: not interrupted, nothing to repair
             try:
                 if record.status == "closing":
                     await self.close(record.group_id, "resuming an interrupted close")

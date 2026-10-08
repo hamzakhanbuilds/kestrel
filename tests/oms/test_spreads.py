@@ -232,3 +232,49 @@ async def test_the_kill_switch_never_sells_a_long_leg_while_its_short_is_open(
     await OmsKillSwitch(rig.manager).submit(fake, ADAPTER)  # type: ignore[arg-type]
     assert len(book.sent()) == sent_before and rig.alerts("oms.spread_long_kept")
     assert book.position(book.long) == 7
+
+
+async def test_bug_046_a_cycle_during_an_open_does_not_unwind_the_leg_in_flight(
+    make_rig: Callable[..., Rig],
+) -> None:
+    """The OMS cycle calls ``check()`` while ``open()`` is between its legs: the half-open record must
+    not be repaired as if a crash had interrupted it."""
+    rig, book = await started(make_rig)
+    spreads = rig.manager.spreads
+    real = spreads._settle  # noqa: SLF001
+    calls = 0
+
+    async def settle_then_cycle(adapter: str, cid: str) -> Any:
+        nonlocal calls
+        order = await real(adapter, cid)
+        calls += 1
+        if calls == 1:  # the long leg has just filled; the short is not sent yet
+            assert await spreads.check() == []
+        return order
+
+    spreads._settle = settle_then_cycle  # type: ignore[method-assign]  # noqa: SLF001
+    record = await book.open()
+    assert record is not None and record.status == "open"
+    assert book.position(book.long) == 7 and book.position(book.short) == -7
+
+
+async def test_bug_046_a_cycle_during_a_close_does_not_close_twice(
+    make_rig: Callable[..., Rig],
+) -> None:
+    rig, book = await started(make_rig)
+    record = await book.open()
+    assert record is not None
+    spreads = rig.manager.spreads
+    real = rig.manager.exit_position
+    nested: list[list[str]] = []
+
+    async def exit_then_cycle(*a: Any, **kw: Any) -> Any:
+        result = await real(*a, **kw)
+        if not nested:
+            nested.append(await spreads.check())  # a cycle while this close is still running
+        return result
+
+    rig.manager.exit_position = exit_then_cycle  # type: ignore[method-assign]
+    assert await spreads.close(record.group_id, "test")
+    assert nested == [[]]  # the cycle left the closing spread alone
+    assert len(book.sent()) == 4  # open: 2 orders, close: 2 orders, none doubled
