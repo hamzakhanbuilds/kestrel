@@ -1,7 +1,7 @@
 # Global Multi-Market AI Trading System
 
 A commercial, broker-agnostic trading system that customers run with their own capital.
-`SPEC.md` is the full specification; `00_START_HERE.md` explains the five build tasks.
+`SPEC.md` is the full specification; `tasks/00_START_HERE.md` explains the seven build tasks (all briefs are in `tasks/`).
 
 **Status:** all five build tasks are implemented and under test: foundation and market rules, the Risk Engine, the order
 management system, broker adapters, the backtester and strategies, the AI layer and learning loop, the dashboard / command line /
