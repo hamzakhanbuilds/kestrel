@@ -22,7 +22,6 @@ from collections.abc import Sequence
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
-from zoneinfo import ZoneInfo
 
 import httpx
 
@@ -30,6 +29,7 @@ from bot.core.enums import Timeframe
 from bot.core.instruments import Instrument
 from bot.core.market import Bar, Quote
 from bot.core.secrets import ChainSecrets, Secret
+from bot.markets.localtime import local_to_utc
 
 __all__ = [
     "AlphaVantageSource",
@@ -40,7 +40,7 @@ __all__ = [
     "TrueDataSource",
 ]
 
-NEW_YORK = ZoneInfo("America/New_York")
+US_EASTERN = "America/New_York"  # Alpha Vantage stamps (documented)
 _US_MICS = frozenset({"XNAS", "XNYS", "ARCX", "BATS", "XASE"})
 
 
@@ -268,9 +268,8 @@ class AlphaVantageSource(ExternalDataSource):
                 # Daily OHLC is as-traded; scale it onto the adjusted close so a split is not a gap.
                 factor = Decimal(f(row, "adjusted close")) / c
                 o, h, lo, c = o * factor, h * factor, lo * factor, c * factor
-                ts = datetime.fromisoformat(stamp).replace(tzinfo=NEW_YORK)
-            else:  # intraday stamps are US Eastern, not UTC
-                ts = datetime.fromisoformat(stamp).replace(tzinfo=NEW_YORK)
+            # daily and intraday stamps are US Eastern wall-clock time, not UTC
+            ts = local_to_utc(datetime.fromisoformat(stamp), US_EASTERN)
             if self._within(ts.astimezone(UTC), start, end):
                 bars.append(self._bar(instrument, timeframe, ts, (o, h, lo, c, f(row, "volume"))))
         return sorted(bars, key=lambda b: b.exchange_ts)
