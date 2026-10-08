@@ -79,7 +79,9 @@ async def test_canary_secrets_never_leave_the_running_bot(
         logging.getLogger("bot.plain").warning(
             "credentials were %s and %s", ANTHROPIC_CANARY, TELEGRAM_CANARY
         )
-        assert await app.backup_once() is not None  # G-02: the passphrase must not leak from this path either
+        assert (
+            await app.backup_once() is not None
+        )  # G-02: the passphrase must not leak from this path either
         caller = Caller("alice", "dashboard")
         try:
             await run_op(
