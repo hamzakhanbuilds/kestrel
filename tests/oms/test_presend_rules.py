@@ -91,3 +91,27 @@ def test_protective_prices_are_put_on_the_tick_grid_the_safe_way(
     assert grid(rig.spec, Side.SELL, D("180.355")) == D("180.36")  # a long's stop fires earlier
     assert grid(rig.spec, Side.BUY, D("180.355")) == D("180.35")  # a short's stop too
     assert grid(rig.spec, Side.SELL, D("180.36")) == D("180.36")
+
+
+async def test_bug_047_a_reduce_only_exit_is_not_blocked_by_missing_instrument_data(
+    make_rig: Callable[..., Rig],
+) -> None:
+    """If the instrument left the daily files the rules cannot be checked - but a position must still be
+    closable.  Entries stay refused; a reduce-only order goes out and the gap is alerted."""
+    rig = ruled(make_rig)
+    await rig.start()
+    rig.manager.specs.pop(rig.spec.key)  # the instrument master no longer knows it
+    exit_req = request(
+        rig, order_type=OrderType.MARKET, stop_price=None, time_in_force=TimeInForce.DAY
+    )
+    meta = OrderMeta(exit_req.client_order_id, ADAPTER, "flatten", rig.spec.key, "trend")
+    order = await rig.manager._send(exit_req, ADAPTER, meta)  # noqa: SLF001
+    assert not (order.reject_reason or "").startswith("RULES:")
+    assert len(rig.broker_orders()) == 1  # it reached the broker
+    assert rig.alerts("oms.presend_unchecked")
+    entry = request(rig, side=Side.BUY, order_type=OrderType.LIMIT, stop_price=None,
+                    limit_price=D("180"), reduce_only=False, time_in_force=TimeInForce.DAY)  # fmt: skip
+    refused = await rig.manager._send(  # noqa: SLF001
+        entry, ADAPTER, OrderMeta(entry.client_order_id, ADAPTER, "entry", rig.spec.key, "trend")
+    )
+    assert refused.status is S.REJECTED and len(rig.broker_orders()) == 1

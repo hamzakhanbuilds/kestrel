@@ -447,3 +447,14 @@ Numbering continues from Task 6. "Found by: Task 7 Phase A" means found while co
 - Fix: an in-flight set held by `open()` and `close()` that `check()` skips; only records whose operation died with the process are repaired.
 - Regression test: the two tests above.
 - Status: fixed
+
+### BUG-047 — Missing instrument data blocked the exit of a position
+- Severity: HIGH
+- Area: OMS (pre-send rules, G-13)
+- Found by: Task 7 Phase C (reading the pre-send path against the instrument-master changes of G-14)
+- Reproduction: `tests/oms/test_presend_rules.py::test_bug_047_*` - a reduce-only market order for an instrument the order system has no spec for.
+- Expected vs actual: a position stays closable; actual: `_presend_problem` returned "no market rules or instrument data" and the order was stored REJECTED, for flatten and exit orders as for entries (the kill-switch flatten included).
+- Root cause: "cannot check" and "rule broken" were the same refusal, applied to every order kind.
+- Fix: a rule that cannot be checked still refuses entries, but a reduce-only order is sent with a CRITICAL `oms.presend_unchecked` alert; a rule that is actually broken refuses every kind as before.
+- Regression test: the test above.
+- Status: fixed

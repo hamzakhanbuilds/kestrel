@@ -361,20 +361,35 @@ class OrderManager:
     def _presend_problem(self, request: OrderRequest) -> str | None:
         """Structural market rules (order type, lot, freeze, tick grid) for the order as it will be
         sent: slices, reprices and protective orders are built here, after the Risk Engine's check.
-        Without a rule registry (unit tests of the order system alone) nothing is checked."""
+        Without a rule registry (unit tests of the order system alone) nothing is checked.
+
+        A rule that is *broken* refuses the order.  A rule that *cannot be checked* (the instrument
+        left the daily files, the pack is missing, the check raised) refuses an entry (fail closed)
+        but never a reduce-only order: a position must stay closable (BUG-047, DECISIONS 93)."""
         if self.registry is None:
             return None
         spec = self.spec_for(request.instrument.key)
         pack = self.registry.pack_for_exchange(request.instrument.exchange)
+        unchecked: str | None = None
+        violations: list[Any] = []
         if spec is None or pack is None:
-            return f"no market rules or instrument data for {request.instrument.key}"
-        try:
-            violations = pack.validate_presend(request, spec)
-        except Exception as exc:  # a broken check refuses the order (fail closed)
-            return f"market-rule check failed ({type(exc).__name__}: {exc})"
-        if not violations:
+            unchecked = f"no market rules or instrument data for {request.instrument.key}"
+        else:
+            try:
+                violations = list(pack.validate_presend(request, spec))
+            except Exception as exc:  # a broken check
+                unchecked = f"market-rule check failed ({type(exc).__name__}: {exc})"
+        if unchecked is not None:
+            if not request.reduce_only:
+                return unchecked
+            self.alert(
+                AlertLevel.CRITICAL,
+                "oms.presend_unchecked",
+                f"reduce-only {request.instrument.key} sent unchecked: {unchecked}",
+                client_order_id=request.client_order_id,
+            )
             return None
-        return "; ".join(v.message for v in violations)
+        return "; ".join(v.message for v in violations) if violations else None
 
     def _expected_price(self, req: OrderRequest) -> Decimal | None:
         """The price an entry expects as it goes out: the touch (ask for a buy, bid for a sell).
