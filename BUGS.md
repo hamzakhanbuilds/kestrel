@@ -480,3 +480,14 @@ Numbering continues from Task 6. "Found by: Task 7 Phase A" means found while co
 - Fix: the product selects the pure-Python multidict (`MULTIDICT_NO_EXTENSIONS=1`, set in `bot/__init__.py` before any import and in the Dockerfile); the dependency audit lists the advisory in `ACCEPTED_ADVISORIES` with its reason, so anything else still fails the audit. The bot never evaluates items-view set operations on remote input, so it was not reachable in any case.
 - Regression test: `tests/security/test_dependency_mitigation.py` (3): the import selects the pure-Python build, that build does not leak, the container sets it, every accepted advisory is explained.
 - Status: mitigated. Re-check when a ccxt release allows multidict 6.9.1 or later, then remove the exception.
+
+### BUG-050 — The soak harness delivered no bars to the bot on long or fast runs
+- Severity: MEDIUM (it would have invalidated the seller's 14-day soak, an acceptance criterion; it does not affect trading)
+- Area: tooling (`tools/soak.py`)
+- Found by: Task 7 Phase E (the first 2-hour run showed 0 orders after 12 minutes; a probe reproduced it)
+- Reproduction: `tests/test_soak.py::test_bug_050_*`. The harness started virtual time `expected_bars + 400` minutes in the past whatever the bar speed. The bot's bar poller reads only the last five days (`poll_bars`), so a 14-day run at one real minute per bar (14 days back) or a 2-hour run at 0.5 s per bar (10 days back) had every bar outside the window: the bot saw no data and traded nothing, and the run's verdict would only have said "no activity" at the very end.
+- Expected vs actual: bars reach the bot from the first minute; actual: none did.
+- Root cause: the lead was meant for accelerated runs (virtual time faster than real time, bars must already be complete) and was applied to real-time runs too; nothing checked it against the poll window.
+- Fix: the lead is computed from the speed-up (none at one real minute per bar), and a run whose lead would leave the poll window is refused up front with the advice to raise `--bar-seconds`.
+- Regression tests: the two tests above (a 14-day real-time run starts within a day of now; a 10-day lead is refused).
+- Status: fixed

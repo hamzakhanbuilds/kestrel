@@ -300,6 +300,7 @@ def load_samples(path: Path) -> list[Sample]:
 # ---------------------------------------------------------------------------------- the simulated world
 
 LABELS = ("kite", "ibkr", "alpaca", "ccxt")
+POLL_WINDOW = timedelta(days=5)  # bot.runtime.feeds.poll_bars reads this much history
 
 
 @dataclass
@@ -398,7 +399,16 @@ def _build(
     app.warmup_seconds, app.bar_poll_seconds = 2.0, max(0.05, bar_seconds / 4)
 
     # history that is already complete: virtual time starts far enough in the past that every bar the run adds has finished
-    virtual_start = clock.now() - timedelta(minutes=expected_bars + 400)
+    # Virtual time runs 60 / bar_seconds times faster than real time, so a run of N bars must start far enough back
+    # that every bar it adds has finished.  At one real minute per bar there is no such lead.  The bot reads only the
+    # last POLL_WINDOW of bars, so a lead beyond that would deliver nothing (BUG-050): refuse it instead.
+    lead = timedelta(minutes=400 + int(expected_bars * max(0.0, 1 - bar_seconds / 60)))
+    if lead > POLL_WINDOW - timedelta(days=1):
+        raise ValueError(
+            f"this run needs {lead.days} days of virtual history, but the bot reads only the last "
+            f"{POLL_WINDOW.days} days of bars, so it would trade nothing: raise --bar-seconds or shorten the run"
+        )
+    virtual_start = clock.now() - lead
     virtual_start_for_run = virtual_start
     for label in labels:
         for key in keys[label]:

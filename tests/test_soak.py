@@ -186,3 +186,29 @@ async def test_the_final_book_check_reads_the_brokers_positions_correctly() -> N
 
     assert await soak._final_mismatches(world("5", "5")) == 0  # type: ignore[arg-type]  # noqa: SLF001
     assert await soak._final_mismatches(world("5", "3")) == 1  # type: ignore[arg-type]  # noqa: SLF001
+
+
+# ---------------------------------------------------------------------------- BUG-050: where virtual time starts
+def test_bug_050_a_real_time_soak_starts_virtual_time_near_now_whatever_its_length(
+    tmp_path: Path,
+) -> None:
+    """The bot reads only the last five days of bars, so a 14-day run must not start its bars 14 days back."""
+    from datetime import UTC, datetime, timedelta  # noqa: PLC0415
+
+    expected = (
+        int(14 * 24 * 3600 / 60) + 50
+    )  # fourteen days of one-minute bars, one per real minute
+    world = soak._build(  # noqa: SLF001
+        tmp_path, seed=1, bar_seconds=60.0, expected_bars=expected, adapters=1, per_adapter=1
+    )
+    assert datetime.now(UTC) - world.virtual_now < timedelta(days=1)
+
+
+def test_bug_050_an_accelerated_soak_the_bot_could_not_read_is_refused_up_front(
+    tmp_path: Path,
+) -> None:
+    """Ten days of virtual bars start ten days back: outside the bot's poll window, so nothing would trade."""
+    with pytest.raises(ValueError, match="bar-seconds"):
+        soak._build(  # noqa: SLF001
+            tmp_path, seed=1, bar_seconds=0.5, expected_bars=14_450, adapters=1, per_adapter=1
+        )
