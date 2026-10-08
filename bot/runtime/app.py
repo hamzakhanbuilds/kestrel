@@ -1050,6 +1050,10 @@ def build_app(
             at=clock.now(),
         )
 
+    # ---- tier enforcement (G-20): checked in LIVE; PAPER is always free
+    if license_manager is not None and mode is Mode.LIVE:
+        _enforce_license_tier(license_manager, config, set(built), built)
+
     # ---- learning (optional)
     learning_on = bool(config.learning.get("enabled"))
     store = LearningStore(journal) if learning_on else None
@@ -1234,10 +1238,15 @@ def build_app(
             CredentialStore(data_dir), totp,
             config=AuthConfig(ip_allowlist=config.dashboard.ip_allowlist, trusted_proxies=config.dashboard.trusted_proxies),
         )  # fmt: skip
+        claims = license_manager.evaluate().claims if license_manager else None
+        _branding = claims.branding if claims else None  # no license (PAPER): the default name
         dashboard = create_dashboard(
             plane,
             dashboard_auth,
-            config=DashboardConfig(require_https=not config.dashboard.allow_insecure_loopback),
+            config=DashboardConfig(
+                require_https=not config.dashboard.allow_insecure_loopback,
+                product_name=_branding.product_name if _branding else "Trading Bot",
+            ),
         )
 
     master = InstrumentMaster(data_dir / "instrument_master", clock=clock)
@@ -1331,7 +1340,53 @@ def _bindings(
     return out, timeframes, {name: [] for name in adapters}
 
 
-def _make_fill_notify(notifier: Notifier) -> "Callable[..., Awaitable[None]]":
+def _enforce_license_tier(
+    lm: LicenseManager,
+    config: AppConfig,
+    adapter_names: set[str],
+    built: dict[str, Any],
+) -> None:
+    """Enforce tier restrictions at bot start-up in LIVE mode (G-20).
+
+    Raises :class:`BuildError` for anything that violates the license so the operator learns about it
+    before any orders are placed, not silently at the first entry.  PAPER is always unrestricted."""
+    from bot.licensing.models import Feature  # noqa: PLC0415
+
+    violations: list[str] = []
+
+    # broker count (Standard: 1; Pro: 1+; Enterprise: multi-account)
+    reason = lm.check_broker_count(adapter_names)
+    if reason:
+        violations.append(reason)
+
+    # adapter names (wildcard "*" needs ALL_ADAPTERS; specific names must be listed)
+    for name in adapter_names:
+        r = lm.check_adapter(name)
+        if r:
+            violations.append(r)
+
+    # strategies
+    for s in config.strategies:
+        if not lm.strategy_allowed(s.id):
+            violations.append(
+                f"strategy {s.id!r} requires Pro or above (not in this license's feature set)"
+            )
+
+    # learning loop
+    if config.learning.get("enabled") and not lm.has_feature(Feature.LEARNING_LOOP):
+        violations.append("the learning loop requires a Pro license; disable it or upgrade")
+
+    # AI layer
+    if config.ai.get("enabled") and not lm.has_feature(Feature.AI_LAYER):
+        violations.append("the AI layer requires a Pro license; disable it or upgrade")
+
+    if violations:
+        raise BuildError(
+            "License tier violation(s) in LIVE mode:\n" + "\n".join(f"  • {v}" for v in violations)
+        )
+
+
+def _make_fill_notify(notifier: Notifier) -> Callable[..., Awaitable[None]]:
     """Return a fill-notification hook for the OMS (G-18).
 
     Called after every applied fill; formats a one-line subject and a detail body and delivers it

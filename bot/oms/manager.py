@@ -148,7 +148,7 @@ class OrderManager:
         registry: RulePackRegistry | None = None,
         regime: Callable[[str, datetime], str | None] | None = None,
         compliance: ComplianceHook | None = None,
-        fill_notify: Callable[[str, Fill, "Order", "OrderMeta"], Awaitable[None]] | None = None,
+        fill_notify: Callable[[str, Fill, Order, OrderMeta], Awaitable[None]] | None = None,
     ) -> None:
         self.risk, self.journal, self.clock = risk, journal, clock
         self.compliance = compliance
@@ -156,7 +156,8 @@ class OrderManager:
             str, dict[str, str]
         ] = {}  # order id -> tags (Algo-ID ...) for the audit trail
         self.regime = regime  # (exchange, time) -> regime label at that time, stored on every trade
-        self.fill_notify = fill_notify  # G-18: async (adapter, fill, order, meta) -> None; for push alerts
+        self.fill_notify = fill_notify  # G-18: async (adapter, fill, order, meta) -> None
+        self._notify_tasks: set[asyncio.Task[None]] = set()
         self.entry_gate = entry_gate  # e.g. the license: a reason string freezes NEW entries only
         self.adv = adv  # instrument key -> average daily volume (units); enables ADV slicing
         self.registry = registry  # rule packs (ticks, settlement dates); optional
@@ -903,32 +904,38 @@ class OrderManager:
         self.beat()
         return True
 
-    def _fire_fill_notify(
-        self, adapter: str, fill: Fill, order: "Order", meta: "OrderMeta"
-    ) -> None:
+    def _fire_fill_notify(self, adapter: str, fill: Fill, order: Order, meta: OrderMeta) -> None:
         """Schedule a fill-notification delivery without blocking the order path."""
+        hook = self.fill_notify
+        if hook is None:
+            return
         try:
             loop = asyncio.get_running_loop()
         except RuntimeError:
             return
-        hook = self.fill_notify
-        if hook is None:
-            return
         task = loop.create_task(self._deliver_fill_notify(hook, adapter, fill, order, meta))
-        task.add_done_callback(lambda _t: None)  # suppress unhandled-exception warnings
+        self._notify_tasks.add(
+            task
+        )  # a strong reference: an unreferenced task can be collected mid-flight
+        task.add_done_callback(self._notify_tasks.discard)
 
-    @staticmethod
     async def _deliver_fill_notify(
+        self,
         hook: Callable[..., Awaitable[None]],
         adapter: str,
         fill: Fill,
-        order: "Order",
-        meta: "OrderMeta",
+        order: Order,
+        meta: OrderMeta,
     ) -> None:
         try:
             await hook(adapter, fill, order, meta)
-        except Exception:
-            pass  # the notification path must never crash the order path
+        except Exception as exc:  # the notification path must never crash the order path
+            self.alert(AlertLevel.WARNING, "oms.fill_notify_failed", f"{fill.fill_id}: {exc!r}")
+
+    async def drain_notifications(self) -> None:
+        """Wait for scheduled fill notifications (shutdown and tests)."""
+        while self._notify_tasks:
+            await asyncio.gather(*list(self._notify_tasks), return_exceptions=True)
 
     def _fee_in_instrument_currency(self, fill: Fill, spec: InstrumentSpec | None) -> Decimal:
         """The fill's commission in the instrument's currency (converted when the broker charged in

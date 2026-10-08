@@ -87,7 +87,9 @@ class ControlServer:
         self.plane, self.path = plane, Path(path)
         self._allow_other = allow_other_users
         self._rate_limiter = (
-            RequestRateLimiter(max_requests=requests_per_minute) if requests_per_minute > 0 else None
+            RequestRateLimiter(max_requests=requests_per_minute)
+            if requests_per_minute > 0
+            else None
         )
         self._server: asyncio.AbstractServer | None = None
 

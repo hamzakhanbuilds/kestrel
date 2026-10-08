@@ -1,7 +1,4 @@
-"""External data sources: FMP, Polygon, Alpha Vantage, TrueData (G-17).
-
-Every test uses a fake httpx transport so no real network calls are made.
-"""
+"""External data sources (G-17).  A fake httpx transport: no real network call is made."""
 
 from __future__ import annotations
 
@@ -13,7 +10,7 @@ from typing import Any
 import httpx
 import pytest
 
-from bot.core.enums import Timeframe
+from bot.core.enums import AssetClass, Timeframe
 from bot.core.instruments import Instrument
 from bot.core.secrets import ChainSecrets, EnvSecrets
 from bot.data.sources import (
@@ -24,168 +21,163 @@ from bot.data.sources import (
     TrueDataSource,
 )
 
-AAPL = Instrument(symbol="AAPL", exchange="XNAS", asset_class="EQUITY", currency="USD")
-RELIANCE = Instrument(symbol="RELIANCE", exchange="NSE", asset_class="EQUITY", currency="INR")
-
+AAPL = Instrument(symbol="AAPL", exchange="XNAS", asset_class=AssetClass.EQUITY, currency="USD")
+RELIANCE = Instrument(
+    symbol="RELIANCE", exchange="XNSE", asset_class=AssetClass.EQUITY, currency="INR"
+)
 START = datetime(2026, 9, 1, tzinfo=UTC)
 END = datetime(2026, 9, 5, tzinfo=UTC)
 
 
-def secrets(*pairs: tuple[str, str]) -> ChainSecrets:
-    return ChainSecrets([EnvSecrets({k: v for k, v in pairs})])
+def secrets(name: str) -> ChainSecrets:
+    return ChainSecrets([EnvSecrets({f"BOT_SECRET_{name}": "key"})])
 
 
-class FakeTransport(httpx.AsyncBaseTransport):
-    def __init__(self, responses: dict[str, Any]) -> None:
-        self._responses = responses  # url_prefix -> (status, body)
+class Fake(httpx.AsyncBaseTransport):
+    def __init__(self, routes: dict[str, Any]) -> None:
+        self.routes = routes
+        self.seen: list[httpx.Request] = []
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
-        url = str(request.url)
-        for prefix, (status, body) in self._responses.items():
-            if prefix in url:
-                return httpx.Response(status, content=json.dumps(body).encode())
-        return httpx.Response(404, content=b'{"error": "not found"}')
+        self.seen.append(request)
+        for part, body in self.routes.items():
+            if part in str(request.url):
+                return httpx.Response(200, content=json.dumps(body).encode())
+        return httpx.Response(404, content=b"{}")
 
 
-def client(responses: dict[str, Any]) -> httpx.AsyncClient:
-    return httpx.AsyncClient(transport=FakeTransport(responses))
+def make(cls: Any, key: str, routes: dict[str, Any]) -> tuple[Any, Fake]:
+    fake = Fake(routes)
+    return cls(secrets(key), httpx.AsyncClient(transport=fake)), fake
 
 
-# ------------------------------------------------------------------------------- FMP
-async def test_fmp_history_daily_parses_rows() -> None:
-    rows = [
-        {"date": "2026-09-01", "open": 180, "high": 182, "low": 179, "close": 181, "volume": 1_000_000},
-        {"date": "2026-09-02", "open": 181, "high": 183, "low": 180, "close": 182, "volume": 900_000},
-    ]
-    src = FMPSource(
-        secrets(("BOT_SECRET_FMP_API_KEY", "key")),
-        client({"historical-price-full": (200, {"historical": rows})}),
+# ---------------------------------------------------------------------------- Polygon
+def ms(dt: datetime) -> int:
+    return int(dt.timestamp() * 1000)
+
+
+async def test_polygon_history_reads_epoch_milliseconds_and_follows_pagination() -> None:
+    page1 = {
+        "results": [{"t": ms(START), "o": 1, "h": 2, "l": 1, "c": 2, "v": 10}],
+        "next_url": "https://api.massive.com/v2/aggs/page2?cursor=abc",
+    }
+    page2 = {"results": [{"t": ms(START) + 86_400_000, "o": 2, "h": 3, "l": 2, "c": 3, "v": 20}]}
+    src, fake = make(
+        PolygonSource, "POLYGON_API_KEY", {"page2": page2, "/v2/aggs/ticker/AAPL": page1}
     )
     bars = await src.history(AAPL, Timeframe.D1, START, END)
-    assert len(bars) == 2
-    assert bars[0].open == D("180") and bars[1].close == D("182")
-    assert all(b.instrument_key == "XNAS:AAPL" for b in bars)
+    assert [b.close for b in bars] == [D(2), D(3)] and bars[0].exchange_ts == START
+    assert bars[0].instrument_key == "XNAS:AAPL"
+    assert fake.seen[0].url.host == "api.massive.com"
+    assert str(fake.seen[1].url).count("apiKey") == 1  # the key is not sent twice
 
 
-async def test_fmp_history_intraday_parses_rows() -> None:
-    rows = [
-        {"date": "2026-09-01 10:00:00", "open": 180, "high": 181, "low": 179, "close": 180, "volume": 100},
-    ]
-    src = FMPSource(
-        secrets(("BOT_SECRET_FMP_API_KEY", "key")),
-        client({"historical-chart/5min": (200, rows)}),
-    )
-    bars = await src.history(AAPL, Timeframe.M5, START, END)
-    assert len(bars) == 1 and bars[0].timeframe is Timeframe.M5
+async def test_polygon_quote_keeps_the_snapshot_time_so_a_stale_one_looks_stale() -> None:
+    old = datetime(2026, 9, 1, 15, 0, tzinfo=UTC)
+    ns = int(old.timestamp()) * 1_000_000_000
+    snap = {
+        "ticker": {
+            "lastTrade": {"p": 183.5, "t": ns},
+            "lastQuote": {"p": 183.4, "P": 183.6, "t": ns},
+        }
+    }
+    src, _ = make(PolygonSource, "POLYGON_API_KEY", {"/v2/snapshot/": snap})
+    q = await src.latest_quote(AAPL)
+    assert q is not None and q.exchange_ts == old  # not "now"
+    assert (q.bid, q.ask, q.last) == (D("183.4"), D("183.6"), D("183.5"))
 
 
-async def test_fmp_unsupported_timeframe_raises() -> None:
-    src = FMPSource(secrets(("BOT_SECRET_FMP_API_KEY", "key")), client({}))
-    with pytest.raises(ValueError, match="unsupported"):
-        await src.history(AAPL, Timeframe.W1, START, END)
-
-
-# ------------------------------------------------------------------------------- Polygon
-async def test_polygon_history_parses_aggregates() -> None:
-    results = [
-        {"t": int(datetime(2026, 9, 1, tzinfo=UTC).timestamp() * 1000),
-         "o": 180, "h": 182, "l": 179, "c": 181, "v": 1_000_000},
-    ]
-    src = PolygonSource(
-        secrets(("BOT_SECRET_POLYGON_API_KEY", "key")),
-        client({"/v2/aggs/ticker/AAPL": (200, {"results": results})}),
-    )
-    bars = await src.history(AAPL, Timeframe.D1, START, END)
-    assert len(bars) == 1 and bars[0].close == D("181")
-
-
-async def test_polygon_latest_quote_parses_snapshot() -> None:
-    snap = {"ticker": {"lastTrade": {"p": 183.5}, "day": {"c": 183}}}
-    src = PolygonSource(
-        secrets(("BOT_SECRET_POLYGON_API_KEY", "key")),
-        client({"/v2/snapshot/": (200, snap)}),
+async def test_polygon_quote_never_invents_a_bid_or_ask() -> None:
+    ns = int(START.timestamp()) * 1_000_000_000
+    src, _ = make(
+        PolygonSource,
+        "POLYGON_API_KEY",
+        {"/v2/snapshot/": {"ticker": {"lastTrade": {"p": 10, "t": ns}}}},
     )
     q = await src.latest_quote(AAPL)
-    assert q is not None and q.last == D("183.5")
-
-
-async def test_polygon_pagination_follows_next_url() -> None:
-    page1 = {
-        "results": [{"t": int(START.timestamp() * 1000), "o": 1, "h": 2, "l": 1, "c": 2, "v": 10}],
-        "next_url": "https://api.polygon.io/v2/aggs/page2",
-    }
-    page2 = {
-        "results": [{"t": int(START.timestamp() * 1000) + 60000, "o": 2, "h": 3, "l": 2, "c": 3, "v": 20}],
-    }
-    src = PolygonSource(
-        secrets(("BOT_SECRET_POLYGON_API_KEY", "key")),
-        client({"/v2/aggs/ticker/AAPL": (200, page1), "page2": (200, page2)}),
+    assert q is not None and q.bid is None and q.ask is None and q.last == D(10)
+    src, _ = make(
+        PolygonSource, "POLYGON_API_KEY", {"/v2/snapshot/": {"ticker": {"lastTrade": {"p": 10}}}}
     )
-    bars = await src.history(AAPL, Timeframe.D1, START, END)
-    assert len(bars) == 2
+    assert await src.latest_quote(AAPL) is None  # no timestamp: no quote
 
 
-# ------------------------------------------------------------------------------- Alpha Vantage
-async def test_alphavantage_daily_adjusted_parses_series() -> None:
-    series = {
-        "2026-09-01": {
-            "1. open": "180", "2. high": "182", "3. low": "179",
-            "5. adjusted close": "181", "6. volume": "1000000",
-        },
+# ---------------------------------------------------------------------------- Alpha Vantage
+async def test_alphavantage_intraday_stamps_are_us_eastern_not_utc() -> None:
+    body = {
+        "Time Series (5min)": {
+            "2026-09-01 10:00:00": {
+                "1. open": "180",
+                "2. high": "181",
+                "3. low": "179",
+                "4. close": "180",
+                "5. volume": "500",
+            }
+        }
     }
-    body = {"Time Series (Daily)": series}
-    src = AlphaVantageSource(
-        secrets(("BOT_SECRET_ALPHAVANTAGE_API_KEY", "key")),
-        client({"alphavantage.co/query": (200, body)}),
-    )
-    bars = await src.history(AAPL, Timeframe.D1, START, END)
-    assert len(bars) == 1 and bars[0].close == D("181")
-
-
-async def test_alphavantage_intraday_parses_series() -> None:
-    series = {
-        "2026-09-01 10:00:00": {
-            "1. open": "180", "2. high": "181", "3. low": "179", "4. close": "180", "5. volume": "500",
-        },
-    }
-    body = {"Time Series (5min)": series}
-    src = AlphaVantageSource(
-        secrets(("BOT_SECRET_ALPHAVANTAGE_API_KEY", "key")),
-        client({"alphavantage.co/query": (200, body)}),
-    )
+    src, _ = make(AlphaVantageSource, "ALPHAVANTAGE_API_KEY", {"alphavantage.co": body})
     bars = await src.history(AAPL, Timeframe.M5, START, END)
-    assert len(bars) == 1 and bars[0].timeframe is Timeframe.M5
+    assert bars[0].exchange_ts == datetime(2026, 9, 1, 14, 0, tzinfo=UTC)  # 10:00 EDT
 
 
-# ------------------------------------------------------------------------------- TrueData (India)
-async def test_truedata_history_parses_rows() -> None:
-    login_resp = {"token": "fake-td-token"}
-    rows = [
-        ["2026-09-01 09:15:00", 2800, 2810, 2790, 2805, 50000],
-    ]
-    src = TrueDataSource(
-        secrets(
-            ("BOT_SECRET_TRUEDATA_USER", "user"),
-            ("BOT_SECRET_TRUEDATA_PASS", "pass"),
-        ),
-        client({"auth/login": (200, login_resp), "history/bars": (200, {"data": rows})}),
+async def test_alphavantage_daily_is_scaled_onto_the_adjusted_close() -> None:
+    row = {
+        "1. open": "200",
+        "2. high": "210",
+        "3. low": "190",
+        "4. close": "200",
+        "5. adjusted close": "100",
+        "6. volume": "7",
+        "7. dividend amount": "0",
+        "8. split coefficient": "2",
+    }
+    src, _ = make(
+        AlphaVantageSource,
+        "ALPHAVANTAGE_API_KEY",
+        {"alphavantage.co": {"Time Series (Daily)": {"2026-09-02": row}}},
     )
-    bars = await src.history(RELIANCE, Timeframe.M1, START, END)
-    assert len(bars) == 1 and bars[0].open == D("2800")
+    (bar,) = await src.history(AAPL, Timeframe.D1, START, END)
+    assert (bar.open, bar.high, bar.low, bar.close) == (
+        D(100),
+        D(105),
+        D(95),
+        D(100),
+    )  # no split gap
 
 
-# ------------------------------------------------------------------------------- QuiverQuant
-async def test_quiverquant_history_is_not_implemented() -> None:
-    src = QuiverQuantSource(secrets(("BOT_SECRET_QUIVERQUANT_API_KEY", "key")), client({}))
-    with pytest.raises(NotImplementedError, match="QuiverQuant"):
+async def test_alphavantage_errors_and_non_us_instruments_are_refused() -> None:
+    src, _ = make(
+        AlphaVantageSource,
+        "ALPHAVANTAGE_API_KEY",
+        {"alphavantage.co": {"Information": "premium endpoint"}},
+    )
+    with pytest.raises(RuntimeError, match="premium"):
         await src.history(AAPL, Timeframe.D1, START, END)
+    with pytest.raises(ValueError, match="not a US exchange"):
+        await src.history(RELIANCE, Timeframe.D1, START, END)
 
 
-def test_source_provides_sets_are_correct() -> None:
-    assert "history" in FMPSource.provides
-    assert "history" in PolygonSource.provides
-    assert "quotes" in PolygonSource.provides
-    assert "history" in AlphaVantageSource.provides
-    assert "history" in TrueDataSource.provides
-    assert "alternative_data" in QuiverQuantSource.provides
-    assert "history" not in QuiverQuantSource.provides
+# ---------------------------------------------------------------------------- FMP
+async def test_fmp_daily_history_parses_rows() -> None:
+    rows = [{"date": "2026-09-01", "open": 180, "high": 182, "low": 179, "close": 181, "volume": 5}]
+    src, _ = make(FMPSource, "FMP_API_KEY", {"historical-price-full": {"historical": rows}})
+    (bar,) = await src.history(AAPL, Timeframe.D1, START, END)
+    assert bar.close == D(181) and bar.instrument_key == "XNAS:AAPL"
+
+
+async def test_fmp_intraday_is_refused_because_its_timezone_is_unverified() -> None:
+    src, fake = make(FMPSource, "FMP_API_KEY", {})
+    with pytest.raises(NotImplementedError, match="timezone"):
+        await src.history(AAPL, Timeframe.M5, START, END)
+    assert fake.seen == []
+
+
+# ---------------------------------------------------------------------------- not available
+async def test_truedata_and_quiver_refuse_rather_than_invent_data() -> None:
+    td, _ = make(TrueDataSource, "TRUEDATA_API_KEY", {})
+    with pytest.raises(NotImplementedError, match="truedata"):
+        await td.history(RELIANCE, Timeframe.D1, START, END)
+    qv, _ = make(QuiverQuantSource, "QUIVERQUANT_API_KEY", {})
+    with pytest.raises(NotImplementedError, match="QuiverQuant"):
+        await qv.history(AAPL, Timeframe.D1, START, END)
+    assert not TrueDataSource.provides and "history" not in QuiverQuantSource.provides

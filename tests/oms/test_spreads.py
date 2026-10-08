@@ -37,7 +37,14 @@ class Book:
 
     def quote(self, spec: InstrumentSpec, bid: str, ask: str) -> Quote:
         now = self.rig.h.clock.now()
-        q = Quote(instrument_key=spec.key, bid=D(bid), ask=D(ask), last=D(bid), exchange_ts=now, receive_ts=now)
+        q = Quote(
+            instrument_key=spec.key,
+            bid=D(bid),
+            ask=D(ask),
+            last=D(bid),
+            exchange_ts=now,
+            receive_ts=now,
+        )
         self.rig.broker.set_quote(q)
         self.rig.manager.quotes[spec.key] = q
         return q
@@ -74,7 +81,9 @@ class Book:
         return p.quantity if p else D(0)
 
     def sent(self) -> list[tuple[str, Side]]:
-        return [(r.request.instrument.key, r.request.side) for r in self.rig.broker._orders.values()]  # noqa: SLF001
+        return [
+            (r.request.instrument.key, r.request.side) for r in self.rig.broker._orders.values()
+        ]  # noqa: SLF001
 
 
 async def started(make_rig: Callable[..., Rig]) -> tuple[Rig, Book]:

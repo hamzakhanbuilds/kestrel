@@ -4,6 +4,7 @@ import ast
 import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -374,3 +375,77 @@ def test_no_signing_code_ships_in_the_customer_package() -> None:
     assert offenders == []
     wheel = (ROOT / "pyproject.toml").read_text()
     assert 'packages = ["bot"]' in wheel  # tools/seller is not packaged for customers
+
+
+# ------------------------------------------------------------------ tier enforcement in the running bot (G-20)
+from bot.runtime.app import BuildError, _enforce_license_tier  # noqa: E402
+
+
+def _app_config(
+    *,
+    brokers: list[str] | None = None,
+    strategy_ids: list[str] | None = None,
+    learning: bool = False,
+    ai: bool = False,
+) -> Any:
+    from types import SimpleNamespace  # noqa: PLC0415
+
+    return SimpleNamespace(
+        brokers=[SimpleNamespace(name=b) for b in (brokers or [])],
+        strategies=[SimpleNamespace(id=s) for s in (strategy_ids or ["trend_following"])],
+        learning={"enabled": learning},
+        ai={"enabled": ai},
+    )
+
+
+def test_a_standard_license_refuses_a_second_broker(pair: sg.KeyPair, tmp_path: Path) -> None:
+    c = claims(tier=Tier.STANDARD, max_brokers=1)
+    lm = manager(pair, tmp_path, c)
+    with pytest.raises(BuildError, match="broker"):
+        _enforce_license_tier(lm, _app_config(brokers=["alpaca", "paper"]), {"alpaca", "paper"}, {})
+
+
+def test_a_standard_license_refuses_a_non_core_strategy(pair: sg.KeyPair, tmp_path: Path) -> None:
+    c = claims(tier=Tier.STANDARD)
+    lm = manager(pair, tmp_path, c)
+    with pytest.raises(BuildError, match="ai_swing"):
+        _enforce_license_tier(lm, _app_config(strategy_ids=["ai_swing"]), {"alpaca"}, {})
+
+
+def test_learning_loop_requires_pro(pair: sg.KeyPair, tmp_path: Path) -> None:
+    c = claims(tier=Tier.STANDARD)
+    lm = manager(pair, tmp_path, c)
+    with pytest.raises(BuildError, match="learning"):
+        _enforce_license_tier(lm, _app_config(learning=True), {"alpaca"}, {})
+
+
+def test_ai_layer_requires_pro(pair: sg.KeyPair, tmp_path: Path) -> None:
+    c = claims(tier=Tier.STANDARD)
+    lm = manager(pair, tmp_path, c)
+    with pytest.raises(BuildError, match="AI"):
+        _enforce_license_tier(lm, _app_config(ai=True), {"alpaca"}, {})
+
+
+def test_a_pro_license_accepts_learning_and_all_strategies(
+    pair: sg.KeyPair, tmp_path: Path
+) -> None:
+    lm = manager(pair, tmp_path)  # PRO by default
+    _enforce_license_tier(
+        lm, _app_config(strategy_ids=["ai_swing"], learning=True, ai=True), {"alpaca"}, {}
+    )
+
+
+def test_multiple_violations_are_reported_together(pair: sg.KeyPair, tmp_path: Path) -> None:
+    c = claims(tier=Tier.STANDARD, max_brokers=1)
+    lm = manager(pair, tmp_path, c)
+    with pytest.raises(BuildError) as exc_info:
+        _enforce_license_tier(
+            lm,
+            _app_config(
+                strategy_ids=["ai_swing"], learning=True, ai=True, brokers=["alpaca", "paper"]
+            ),
+            {"alpaca", "paper"},
+            {},
+        )
+    msg = str(exc_info.value)
+    assert "broker" in msg and "ai_swing" in msg and "learning" in msg and "AI" in msg

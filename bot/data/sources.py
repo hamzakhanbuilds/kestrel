@@ -1,23 +1,28 @@
 """External data sources behind one interface (FMP, Polygon, QuiverQuant, Alpha Vantage, TrueData).
 
-Each source is an ``ExternalDataSource`` sub-class that implements ``history`` and (where the
-provider offers it) ``latest_quote`` using the provider's current public API.  Keys come from the
-secrets store only — never from config files.
+Keys come from the secrets store only, never from config files.  What each source does, and how
+far it was checked (docs read 2026-10-04; no live account was available, so nothing was called):
 
-Implementation status (docs read 2026-10-03, marked UNVERIFIED where the live endpoint could not be
-tested in this session):
-* **FMP** — implemented, UNVERIFIED (Financial Modeling Prep v3/v4 API)
-* **Polygon** — implemented, UNVERIFIED (Polygon.io Aggregates v2 / Snapshot v2)
-* **Alpha Vantage** — implemented, UNVERIFIED (TIME_SERIES_DAILY_ADJUSTED / INTRADAY)
-* **TrueData** — implemented, UNVERIFIED (TrueData REST API v1; India-only)
-* **QuiverQuant** — stub: alternative data only (no OHLCV history); ``provides`` set updated.
+* **Polygon (now Massive)** - aggregates and single-ticker snapshot, checked against the current
+  docs (host ``api.massive.com``; bar ``t`` is epoch milliseconds, snapshot ``t`` is nanoseconds).
+* **Alpha Vantage** - daily and intraday history, checked against the current docs (intraday
+  timestamps are US Eastern; ``adjusted`` daily and ``outputsize=full`` are premium).
+* **FMP** - daily history only; the docs could not be fetched (HTTP 403), so the path is
+  UNVERIFIED and intraday (whose timestamp zone is unknown) is refused rather than guessed.
+* **TrueData** - NOT implemented: its API documentation is not public and nothing may be guessed
+  about a feed that prices Indian orders.  ``history`` raises ``NotImplementedError``.
+* **QuiverQuant** - alternative data only; it has no price history.
+
+A source that cannot be trusted refuses; it never returns invented data.
 """
 
 from __future__ import annotations
 
-from datetime import UTC, date, datetime, timezone
+from collections.abc import Sequence
+from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import httpx
 
@@ -35,7 +40,8 @@ __all__ = [
     "TrueDataSource",
 ]
 
-_ZERO = Decimal(0)
+NEW_YORK = ZoneInfo("America/New_York")
+_US_MICS = frozenset({"XNAS", "XNYS", "ARCX", "BATS", "XASE"})
 
 
 class ExternalDataSource:
@@ -61,112 +67,72 @@ class ExternalDataSource:
             f"{self.name}: latest_quote() not implemented; see {self.docs_url}"
         )
 
-    def _bar(
-        self,
-        instrument: Instrument,
-        tf: Timeframe,
-        ts: datetime,
-        o: Any,
-        h: Any,
-        lo: Any,
-        c: Any,
-        v: Any,
-    ) -> Bar:
-        receive = datetime.now(UTC)
+    @staticmethod
+    def _bar(instrument: Instrument, tf: Timeframe, ts: datetime, ohlcv: Sequence[Any]) -> Bar:
+        o, h, lo, c, v = (Decimal(str(x)) for x in ohlcv)
         return Bar(
-            instrument_key=f"{instrument.exchange}:{instrument.symbol}",
+            instrument_key=instrument.key,
             timeframe=tf,
-            open=Decimal(str(o)),
-            high=Decimal(str(h)),
-            low=Decimal(str(lo)),
-            close=Decimal(str(c)),
-            volume=Decimal(str(v)),
-            exchange_ts=ts.replace(tzinfo=UTC) if ts.tzinfo is None else ts,
-            receive_ts=receive,
+            open=o,
+            high=h,
+            low=lo,
+            close=c,
+            volume=v,
+            exchange_ts=ts.astimezone(UTC),
+            receive_ts=datetime.now(UTC),
         )
+
+    @staticmethod
+    def _within(ts: datetime, start: datetime, end: datetime) -> bool:
+        return start <= ts <= end
 
 
 # ------------------------------------------------------------------------------- FMP
 class FMPSource(ExternalDataSource):
-    """Financial Modeling Prep — UNVERIFIED.
-
-    Docs: https://site.financialmodelingprep.com/developer/docs
-    """
+    """Financial Modeling Prep, daily history only (path UNVERIFIED: docs returned 403)."""
 
     name = "fmp"
     key_name = "FMP_API_KEY"
     docs_url = "https://site.financialmodelingprep.com/developer/docs"
-    provides = frozenset({"history", "fundamentals", "corporate_actions", "earnings"})
+    provides = frozenset({"history"})
 
     _BASE = "https://financialmodelingprep.com/api"
-
-    _INTERVAL: dict[Timeframe, str] = {
-        Timeframe.M1: "1min",
-        Timeframe.M5: "5min",
-        Timeframe.M15: "15min",
-        Timeframe.M30: "30min",
-        Timeframe.H1: "1hour",
-        Timeframe.H4: "4hour",
-        Timeframe.D1: "daily",
-    }
 
     async def history(
         self, instrument: Instrument, timeframe: Timeframe, start: datetime, end: datetime
     ) -> list[Bar]:
-        key = self.api_key().reveal()
-        tf = timeframe
-        symbol = instrument.symbol
-        params: dict[str, str] = {
-            "apikey": key,
+        if timeframe is not Timeframe.D1:
+            raise NotImplementedError(
+                "fmp: intraday is refused: the timezone of its timestamps is unverified"
+            )
+        params = {
+            "apikey": self.api_key().reveal(),
             "from": start.date().isoformat(),
             "to": end.date().isoformat(),
         }
-        if tf is Timeframe.D1:
-            url = f"{self._BASE}/v3/historical-price-full/{symbol}"
-            resp = await self._client.get(url, params=params)
-            resp.raise_for_status()
-            data = resp.json().get("historical", [])
-            bars: list[Bar] = []
-            for row in data:
-                ts = datetime.fromisoformat(row["date"]).replace(tzinfo=UTC)
-                if not (start <= ts <= end):
-                    continue
-                bars.append(
-                    self._bar(instrument, tf, ts, row["open"], row["high"], row["low"],
-                              row["close"], row.get("volume", 0))
-                )
-            return sorted(bars, key=lambda b: b.exchange_ts)
-        interval = self._INTERVAL.get(tf)
-        if interval is None:
-            raise ValueError(f"FMP: unsupported timeframe {tf}")
-        url = f"{self._BASE}/v3/historical-chart/{interval}/{symbol}"
-        resp = await self._client.get(url, params=params)
+        resp = await self._client.get(
+            f"{self._BASE}/v3/historical-price-full/{instrument.symbol}", params=params
+        )
         resp.raise_for_status()
         bars = []
-        for row in resp.json():
-            ts = datetime.fromisoformat(row["date"].replace(" ", "T")).replace(tzinfo=UTC)
-            if not (start <= ts <= end):
-                continue
-            bars.append(
-                self._bar(instrument, tf, ts, row["open"], row["high"], row["low"],
-                          row["close"], row.get("volume", 0))
-            )
+        for row in resp.json().get("historical", []):
+            ts = datetime.fromisoformat(row["date"]).replace(tzinfo=UTC)
+            if self._within(ts, start, end):
+                ohlcv = (row["open"], row["high"], row["low"], row["close"], row.get("volume", 0))
+                bars.append(self._bar(instrument, timeframe, ts, ohlcv))
         return sorted(bars, key=lambda b: b.exchange_ts)
 
 
 # ------------------------------------------------------------------------------- Polygon
 class PolygonSource(ExternalDataSource):
-    """Polygon.io — UNVERIFIED.
-
-    Docs: https://polygon.io/docs
-    """
+    """Polygon.io / Massive aggregates and snapshot (US stocks)."""
 
     name = "polygon"
     key_name = "POLYGON_API_KEY"
-    docs_url = "https://polygon.io/docs"
-    provides = frozenset({"history", "quotes", "corporate_actions"})
+    docs_url = "https://massive.com/docs/stocks"
+    provides = frozenset({"history", "quotes"})
 
-    _BASE = "https://api.polygon.io"
+    BASE = "https://api.massive.com"
 
     _TIMESPAN: dict[Timeframe, tuple[int, str]] = {
         Timeframe.M1: (1, "minute"),
@@ -181,67 +147,72 @@ class PolygonSource(ExternalDataSource):
     async def history(
         self, instrument: Instrument, timeframe: Timeframe, start: datetime, end: datetime
     ) -> list[Bar]:
+        span = self._TIMESPAN.get(timeframe)
+        if span is None:
+            raise ValueError(f"polygon: unsupported timeframe {timeframe}")
         key = self.api_key().reveal()
-        mult, span = self._TIMESPAN.get(timeframe, (1, "day"))
-        ticker = instrument.symbol
-        url = f"{self._BASE}/v2/aggs/ticker/{ticker}/range/{mult}/{span}/{start.date()}/{end.date()}"
+        url: str | None = (
+            f"{self.BASE}/v2/aggs/ticker/{instrument.symbol}/range/{span[0]}/{span[1]}"
+            f"/{start.date()}/{end.date()}"
+        )
+        params: dict[str, Any] = {"apiKey": key, "limit": 50000, "adjusted": "true", "sort": "asc"}
         bars: list[Bar] = []
         while url:
-            resp = await self._client.get(url, params={"apiKey": key, "limit": 50000, "adjusted": "true"})
+            resp = await self._client.get(url, params=params)
             resp.raise_for_status()
             body = resp.json()
             for row in body.get("results", []):
-                ts = datetime.fromtimestamp(row["t"] / 1000, tz=UTC)
-                if not (start <= ts <= end):
-                    continue
-                bars.append(
-                    self._bar(instrument, timeframe, ts,
-                              row["o"], row["h"], row["l"], row["c"], row.get("v", 0))
-                )
-            url = body.get("next_url")  # pagination
-            if url:
-                url = f"{url}&apiKey={key}"
+                ts = datetime.fromtimestamp(row["t"] / 1000, tz=UTC)  # epoch milliseconds
+                if self._within(ts, start, end):
+                    ohlcv = (row["o"], row["h"], row["l"], row["c"], row.get("v", 0))
+                    bars.append(self._bar(instrument, timeframe, ts, ohlcv))
+            url = body.get("next_url")
+            params = {"apiKey": key}  # next_url already carries the other parameters
         return sorted(bars, key=lambda b: b.exchange_ts)
 
     async def latest_quote(self, instrument: Instrument) -> Quote | None:
-        key = self.api_key().reveal()
-        ticker = instrument.symbol
-        url = f"{self._BASE}/v2/snapshot/locale/us/markets/stocks/tickers/{ticker}"
-        resp = await self._client.get(url, params={"apiKey": key})
+        """The snapshot's real bid, ask and last trade with their own timestamps (nanoseconds),
+        so a stale snapshot looks stale to the freshness guard.  ``None`` without a timestamp."""
+        resp = await self._client.get(
+            f"{self.BASE}/v2/snapshot/locale/us/markets/stocks/tickers/{instrument.symbol}",
+            params={"apiKey": self.api_key().reveal()},
+        )
         resp.raise_for_status()
-        body = resp.json()
-        snap = body.get("ticker", {})
-        day = snap.get("day", {})
-        last = snap.get("lastTrade", {})
-        price = Decimal(str(last.get("p", day.get("c", 0)))) if last or day else None
-        if price is None:
+        snap = resp.json().get("ticker") or {}
+        trade, quote = snap.get("lastTrade") or {}, snap.get("lastQuote") or {}
+        stamps = [x["t"] for x in (trade, quote) if x.get("t")]
+        if not stamps:
             return None
-        now = datetime.now(UTC)
+        ts = datetime.fromtimestamp(max(stamps) / 1_000_000_000, tz=UTC)
+
+        def dec(value: Any) -> Decimal | None:
+            return Decimal(str(value)) if value else None
+
+        bid, ask, last = dec(quote.get("p")), dec(quote.get("P")), dec(trade.get("p"))
+        if bid is None and ask is None and last is None:
+            return None
         return Quote(
-            instrument_key=f"{instrument.exchange}:{instrument.symbol}",
-            bid=price,
-            ask=price,
-            last=price,
-            exchange_ts=now,
-            receive_ts=now,
+            instrument_key=instrument.key,
+            bid=bid,
+            ask=ask,
+            last=last,
+            exchange_ts=ts,
+            receive_ts=datetime.now(UTC),
         )
 
 
 # ------------------------------------------------------------------------------- Alpha Vantage
 class AlphaVantageSource(ExternalDataSource):
-    """Alpha Vantage — UNVERIFIED.
-
-    Docs: https://www.alphavantage.co/documentation/
-    """
+    """Alpha Vantage daily and intraday history for US-listed instruments."""
 
     name = "alphavantage"
     key_name = "ALPHAVANTAGE_API_KEY"
     docs_url = "https://www.alphavantage.co/documentation/"
-    provides = frozenset({"history", "fx", "indicators"})
+    provides = frozenset({"history"})
 
     _BASE = "https://www.alphavantage.co/query"
 
-    _INTRADAY_INTERVAL: dict[Timeframe, str] = {
+    _INTRADAY: dict[Timeframe, str] = {
         Timeframe.M1: "1min",
         Timeframe.M5: "5min",
         Timeframe.M15: "15min",
@@ -249,137 +220,75 @@ class AlphaVantageSource(ExternalDataSource):
         Timeframe.H1: "60min",
     }
 
+    @staticmethod
+    def _field(row: dict[str, str], suffix: str) -> str:
+        """Fields are numbered ("1. open"); find them by name so a renumbering cannot shift them."""
+        for k, v in row.items():
+            if k.split(". ", 1)[-1] == suffix:
+                return v
+        raise KeyError(suffix)
+
     async def history(
         self, instrument: Instrument, timeframe: Timeframe, start: datetime, end: datetime
     ) -> list[Bar]:
-        key = self.api_key().reveal()
-        symbol = instrument.symbol
-        if timeframe is Timeframe.D1:
-            params = {
-                "function": "TIME_SERIES_DAILY_ADJUSTED",
-                "symbol": symbol,
-                "outputsize": "full",
-                "apikey": key,
-                "datatype": "json",
-            }
-            resp = await self._client.get(self._BASE, params=params)
-            resp.raise_for_status()
-            series = resp.json().get("Time Series (Daily)", {})
-            bars: list[Bar] = []
-            for date_str, v in series.items():
-                ts = datetime.fromisoformat(date_str).replace(tzinfo=UTC)
-                if not (start.date() <= ts.date() <= end.date()):
-                    continue
-                bars.append(
-                    self._bar(instrument, timeframe, ts,
-                              v["1. open"], v["2. high"], v["3. low"],
-                              v["5. adjusted close"], v["6. volume"])
-                )
-            return sorted(bars, key=lambda b: b.exchange_ts)
-        interval = self._INTRADAY_INTERVAL.get(timeframe)
-        if interval is None:
-            raise ValueError(f"Alpha Vantage: unsupported timeframe {timeframe}")
+        if instrument.exchange not in _US_MICS:
+            raise ValueError(f"alphavantage: {instrument.exchange} is not a US exchange")
         params = {
-            "function": "TIME_SERIES_INTRADAY",
-            "symbol": symbol,
-            "interval": interval,
-            "outputsize": "full",
-            "apikey": key,
+            "symbol": instrument.symbol,
+            "apikey": self.api_key().reveal(),
             "datatype": "json",
-            "extended_hours": "false",
         }
+        daily = timeframe is Timeframe.D1
+        if daily:
+            params |= {"function": "TIME_SERIES_DAILY_ADJUSTED", "outputsize": "full"}
+            series_key = "Time Series (Daily)"
+        else:
+            interval = self._INTRADAY.get(timeframe)
+            if interval is None:
+                raise ValueError(f"alphavantage: unsupported timeframe {timeframe}")
+            params |= {
+                "function": "TIME_SERIES_INTRADAY",
+                "interval": interval,
+                "outputsize": "full",
+                "adjusted": "true",
+                "extended_hours": "false",
+            }
+            series_key = f"Time Series ({interval})"
         resp = await self._client.get(self._BASE, params=params)
         resp.raise_for_status()
-        key_ts = f"Time Series ({interval})"
-        series = resp.json().get(key_ts, {})
+        body = resp.json()
+        if series_key not in body:  # an error, a rate-limit note or a premium notice
+            note = body.get("Error Message") or body.get("Note") or body.get("Information")
+            raise RuntimeError(f"alphavantage: no data for {instrument.symbol}: {note}")
         bars = []
-        for ts_str, v in series.items():
-            ts = datetime.fromisoformat(ts_str.replace(" ", "T") + "+00:00")
-            if not (start <= ts <= end):
-                continue
-            bars.append(
-                self._bar(instrument, timeframe, ts,
-                          v["1. open"], v["2. high"], v["3. low"], v["4. close"], v["5. volume"])
-            )
+        for stamp, row in body[series_key].items():
+            f = self._field
+            o, h, lo, c = (Decimal(f(row, n)) for n in ("open", "high", "low", "close"))
+            if daily:
+                # Daily OHLC is as-traded; scale it onto the adjusted close so a split is not a gap.
+                factor = Decimal(f(row, "adjusted close")) / c
+                o, h, lo, c = o * factor, h * factor, lo * factor, c * factor
+                ts = datetime.fromisoformat(stamp).replace(tzinfo=NEW_YORK)
+            else:  # intraday stamps are US Eastern, not UTC
+                ts = datetime.fromisoformat(stamp).replace(tzinfo=NEW_YORK)
+            if self._within(ts.astimezone(UTC), start, end):
+                bars.append(self._bar(instrument, timeframe, ts, (o, h, lo, c, f(row, "volume"))))
         return sorted(bars, key=lambda b: b.exchange_ts)
 
 
 # ------------------------------------------------------------------------------- TrueData
 class TrueDataSource(ExternalDataSource):
-    """TrueData India (NSE/BSE/MCX) — UNVERIFIED.
-
-    Docs: https://www.truedata.in/ (India-only, requires a paid subscription)
-    The REST API v1 is at https://api.truedata.in/ with a username/password auth.
-    The key_name here holds the username; password is stored separately.
-    """
+    """TrueData (NSE/BSE/MCX): not implemented, see the module notes."""
 
     name = "truedata"
-    key_name = "TRUEDATA_USER"  # username; password stored as TRUEDATA_PASS
+    key_name = "TRUEDATA_API_KEY"
     docs_url = "https://www.truedata.in/"
-    provides = frozenset({"history", "quotes"})
-
-    _BASE = "https://api.truedata.in"
-
-    _RESOLUTION: dict[Timeframe, str] = {
-        Timeframe.M1: "1",
-        Timeframe.M5: "5",
-        Timeframe.M15: "15",
-        Timeframe.M30: "30",
-        Timeframe.H1: "60",
-        Timeframe.D1: "EOD",
-    }
-
-    async def _token(self) -> str:
-        user = self.api_key().reveal()
-        password = self._secrets.require("TRUEDATA_PASS").reveal()
-        resp = await self._client.post(
-            f"{self._BASE}/auth/login",
-            json={"username": user, "password": password},
-        )
-        resp.raise_for_status()
-        return str(resp.json()["token"])
-
-    async def history(
-        self, instrument: Instrument, timeframe: Timeframe, start: datetime, end: datetime
-    ) -> list[Bar]:
-        resolution = self._RESOLUTION.get(timeframe)
-        if resolution is None:
-            raise ValueError(f"TrueData: unsupported timeframe {timeframe}")
-        token = await self._token()
-        symbol = instrument.symbol
-        params = {
-            "symbol": symbol,
-            "startdate": start.strftime("%Y-%m-%d %H:%M:%S"),
-            "enddate": end.strftime("%Y-%m-%d %H:%M:%S"),
-            "resolution": resolution,
-        }
-        resp = await self._client.get(
-            f"{self._BASE}/history/bars",
-            params=params,
-            headers={"Authorization": f"Bearer {token}"},
-        )
-        resp.raise_for_status()
-        bars: list[Bar] = []
-        for row in resp.json().get("data", []):
-            # TrueData returns: timestamp (IST string), o, h, l, c, v
-            ts_str = row[0]
-            try:
-                # parse IST (UTC+5:30) and convert to UTC
-                ist = timezone(UTC.utcoffset(None) and __import__("datetime").timedelta(hours=5, minutes=30))  # type: ignore[arg-type]
-                ts = datetime.fromisoformat(ts_str).replace(tzinfo=ist).astimezone(UTC)
-            except Exception:
-                ts = datetime.fromisoformat(ts_str).replace(tzinfo=UTC)
-            bars.append(self._bar(instrument, timeframe, ts, row[1], row[2], row[3], row[4], row[5]))
-        return sorted(bars, key=lambda b: b.exchange_ts)
+    provides = frozenset[str]()
 
 
 # ------------------------------------------------------------------------------- QuiverQuant
 class QuiverQuantSource(ExternalDataSource):
-    """QuiverQuant — alternative data only (congressional trades, insider filing, sentiment).
-
-    Docs: https://api.quiverquant.com/docs/
-    Does not provide OHLCV history; ``history`` raises ``NotImplementedError``.
-    """
+    """QuiverQuant: alternative data only (congressional trades, insider filings, sentiment)."""
 
     name = "quiverquant"
     key_name = "QUIVERQUANT_API_KEY"

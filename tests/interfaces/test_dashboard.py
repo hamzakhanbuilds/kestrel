@@ -436,3 +436,14 @@ def test_a_zero_requests_per_minute_disables_the_rate_limit(
             assert site.client.get("/").status_code == 200
     finally:
         site.client.close()
+
+
+# ------------------------------------------------------------------ white-label branding (G-20)
+def test_the_product_name_from_the_license_branding_is_the_app_title(
+    plane: ControlPlane, tmp_path: Path
+) -> None:
+    site = build(plane, tmp_path, product_name="Acme Algo Desk")
+    try:
+        assert site.client.app.title == "Acme Algo Desk"  # type: ignore[attr-defined]
+    finally:
+        site.client.close()
