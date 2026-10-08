@@ -1407,13 +1407,18 @@ def _enforce_license_tier(
 
     violations: list[str] = []
 
-    # broker count (Standard: 1; Pro: 1+; Enterprise: multi-account)
-    reason = lm.check_broker_count(adapter_names)
+    # brokers are counted by adapter type; several accounts of one broker need multi-account
+    entries = [(b.name, b.adapter) for b in config.brokers]
+    adapters = {adapter for _, adapter in entries} or adapter_names
+    reason = lm.check_broker_count(adapters)
+    if reason:
+        violations.append(reason)
+    reason = lm.check_accounts(entries)
     if reason:
         violations.append(reason)
 
-    # adapter names (wildcard "*" needs ALL_ADAPTERS; specific names must be listed)
-    for name in adapter_names:
+    # adapter types (wildcard "*" needs ALL_ADAPTERS; specific names must be listed)
+    for name in sorted(adapters):
         r = lm.check_adapter(name)
         if r:
             violations.append(r)

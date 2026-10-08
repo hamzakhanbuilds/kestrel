@@ -11,7 +11,7 @@ Rules (SPEC section 16, TASK_5 Part B):
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
@@ -162,6 +162,30 @@ class LicenseManager:
             return status.message
         if len(names) > status.claims.max_brokers:
             return f"this license allows {status.claims.max_brokers} broker(s), {len(names)} configured"
+        return None
+
+    def check_accounts(
+        self, entries: Sequence[tuple[str, str]], now: datetime | None = None
+    ) -> str | None:
+        """``entries`` are ``(label, adapter)`` pairs.  A second account of the *same* broker needs the multi-account
+        feature, and no broker may have more accounts than ``max_accounts`` (SPEC §16)."""
+        status = self.evaluate(now)
+        if status.claims is None:
+            return status.message
+        per_adapter: dict[str, list[str]] = {}
+        for label, adapter in entries:
+            per_adapter.setdefault(adapter, []).append(label)
+        for adapter, labels in sorted(per_adapter.items()):
+            if len(labels) > 1 and Feature.MULTI_ACCOUNT not in status.claims.features:
+                return (
+                    f"{len(labels)} accounts of {adapter} are configured ({', '.join(labels)}): "
+                    "several accounts of one broker need the Enterprise (multi-account) license"
+                )
+            if len(labels) > status.claims.max_accounts:
+                return (
+                    f"this license allows {status.claims.max_accounts} account(s) per broker, "
+                    f"{len(labels)} of {adapter} configured"
+                )
         return None
 
     def has_feature(self, feature: Feature, now: datetime | None = None) -> bool:

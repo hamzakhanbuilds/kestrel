@@ -282,3 +282,20 @@ def test_quote_book_keeps_only_newer_quotes_and_the_account_book_flags_unreconci
         ClockState().check is None
         and ClockState(ClockCheck(True, D(1), "s", D(500), "ok"), NOW).check is not None
     )
+
+
+def test_two_accounts_of_one_broker_use_their_own_credentials() -> None:
+    """Multi-account (SPEC §16): the credentials are looked up by each entry's own name."""
+    reg = default_registry()
+    env = EnvSecrets(
+        {
+            "BOT_SECRET_ALPACA_MAIN_KEY_ID": "AK-MAIN",
+            "BOT_SECRET_ALPACA_MAIN_SECRET": "secret-main",
+            "BOT_SECRET_ALPACA_SECOND_KEY_ID": "AK-SECOND",
+            "BOT_SECRET_ALPACA_SECOND_SECRET": "secret-second",
+        }
+    )
+    main = build_adapter_kwargs(BrokerSettings(name="alpaca-main", adapter="alpaca"), reg, env)
+    second = build_adapter_kwargs(BrokerSettings(name="alpaca-second", adapter="alpaca"), reg, env)
+    assert (main["key_id"], main["secret"].reveal()) == ("AK-MAIN", "secret-main")
+    assert (second["key_id"], second["secret"].reveal()) == ("AK-SECOND", "secret-second")

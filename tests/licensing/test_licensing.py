@@ -391,7 +391,7 @@ def _app_config(
     from types import SimpleNamespace  # noqa: PLC0415
 
     return SimpleNamespace(
-        brokers=[SimpleNamespace(name=b) for b in (brokers or [])],
+        brokers=[SimpleNamespace(name=b, adapter=b.split("-")[0]) for b in (brokers or [])],
         strategies=[SimpleNamespace(id=s) for s in (strategy_ids or ["trend_following"])],
         learning={"enabled": learning},
         ai={"enabled": ai},
@@ -449,3 +449,43 @@ def test_multiple_violations_are_reported_together(pair: sg.KeyPair, tmp_path: P
         )
     msg = str(exc_info.value)
     assert "broker" in msg and "ai_swing" in msg and "learning" in msg and "AI" in msg
+
+
+def test_several_accounts_of_one_broker_need_the_enterprise_license(
+    pair: sg.KeyPair, tmp_path: Path
+) -> None:
+    accounts = ["alpaca-main", "alpaca-second"]
+    (tmp_path / "pro").mkdir()
+    (tmp_path / "ent").mkdir()
+    pro = manager(pair, tmp_path / "pro", claims(tier=Tier.PRO))
+    with pytest.raises(BuildError, match="multi-account"):
+        _enforce_license_tier(pro, _app_config(brokers=accounts), set(accounts), {})
+    enterprise = manager(
+        pair, tmp_path / "ent", claims(license_id="acme-ent", tier=Tier.ENTERPRISE)
+    )
+    _enforce_license_tier(enterprise, _app_config(brokers=accounts), set(accounts), {})
+
+
+def test_one_account_each_of_two_brokers_is_a_pro_license_not_multi_account(
+    pair: sg.KeyPair, tmp_path: Path
+) -> None:
+    two = ["alpaca-main", "ibkr-main"]
+    _enforce_license_tier(manager(pair, tmp_path), _app_config(brokers=two), set(two), {})
+
+
+def test_a_label_is_not_an_adapter_type(pair: sg.KeyPair, tmp_path: Path) -> None:
+    """The license lists adapter types; an account labelled "my-alpaca" is still alpaca."""
+    c = claims(tier=Tier.STANDARD, adapters=["alpaca"])
+    lm = manager(pair, tmp_path, c)
+    _enforce_license_tier(lm, _app_config(brokers=["alpaca-my"]), {"alpaca-my"}, {})
+    with pytest.raises(BuildError, match="ibkr"):
+        _enforce_license_tier(lm, _app_config(brokers=["ibkr-x"]), {"ibkr-x"}, {})
+
+
+def test_an_account_cap_per_broker_is_enforced(pair: sg.KeyPair, tmp_path: Path) -> None:
+    c = claims(license_id="acme-cap", tier=Tier.ENTERPRISE)
+    capped = c.model_copy(update={"max_accounts": 2})
+    lm = manager(pair, tmp_path, capped)
+    three = ["alpaca-a", "alpaca-b", "alpaca-c"]
+    with pytest.raises(BuildError, match="2 account"):
+        _enforce_license_tier(lm, _app_config(brokers=three), set(three), {})
