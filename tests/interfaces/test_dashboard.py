@@ -447,3 +447,41 @@ def test_the_product_name_from_the_license_branding_is_the_app_title(
         assert site.client.app.title == "Acme Algo Desk"  # type: ignore[attr-defined]
     finally:
         site.client.close()
+
+
+# ------------------------------------------------------------------ Prometheus metrics (G-01)
+def _metrics_site(plane: ControlPlane, tmp_path: Path, token: str | None) -> Site:
+    return build(plane, tmp_path, metrics_token=token)
+
+
+def test_metrics_are_off_without_a_token_and_need_the_right_one(
+    plane: ControlPlane, tmp_path: Path
+) -> None:
+    off = _metrics_site(plane, tmp_path / "a", None)
+    assert off.client.get("/metrics", headers={"Authorization": "Bearer x"}).status_code == 404
+    on = _metrics_site(plane, tmp_path / "b", "s3cret-token")
+    try:
+        assert on.client.get("/metrics").status_code == 404
+        assert (
+            on.client.get("/metrics", headers={"Authorization": "Bearer nope"}).status_code == 404
+        )
+        ok = on.client.get("/metrics", headers={"Authorization": "Bearer s3cret-token"})
+        assert ok.status_code == 200 and ok.headers["content-type"].startswith("text/plain")
+    finally:
+        off.client.close()
+        on.client.close()
+
+
+def test_metrics_text_is_well_formed_and_carries_no_secrets(
+    plane: ControlPlane, tmp_path: Path
+) -> None:
+    site = _metrics_site(plane, tmp_path, "s3cret-token")
+    try:
+        body = site.client.get("/metrics", headers={"Authorization": "Bearer s3cret-token"}).text
+    finally:
+        site.client.close()
+    assert "bot_trading_active " in body and 'bot_kill_switch{state="' in body
+    assert 'bot_halt{kind="daily"} 0' in body and "bot_open_positions 0" in body
+    assert "s3cret-token" not in body
+    for line in body.splitlines():
+        assert line.startswith("#") or len(line.rsplit(" ", 1)) == 2  # name{labels} value

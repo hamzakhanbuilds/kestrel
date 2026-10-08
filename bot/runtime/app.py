@@ -1246,6 +1246,7 @@ def build_app(
             config=DashboardConfig(
                 require_https=not config.dashboard.allow_insecure_loopback,
                 product_name=_branding.product_name if _branding else "Trading Bot",
+                metrics_token=(m.reveal() if (m := secrets.get("metrics_token")) else None),
             ),
         )
 

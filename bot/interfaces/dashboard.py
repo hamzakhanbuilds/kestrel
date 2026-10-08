@@ -43,6 +43,8 @@ from bot.interfaces.auth import (
     Session,
     resolve_client_ip,
 )
+from bot.interfaces.metrics import CONTENT_TYPE as METRICS_TYPE
+from bot.interfaces.metrics import render_metrics
 from bot.interfaces.pdf_reports import write_report_pdf
 from bot.interfaces.reports import PERIODS, build_report
 from bot.interfaces.service import ControlError, ControlPlane, FeatureUnavailableError, jsonable
@@ -67,6 +69,7 @@ class DashboardConfig:
     cookie_name: str = "bot_session"
     max_body_bytes: int = 64 * 1024
     requests_per_minute: int = 60  # G-19: per-IP request rate limit; 0 disables
+    metrics_token: str | None = None  # G-01: bearer token for /metrics; None disables the endpoint
     product_name: str = "Trading Bot"  # G-20: white-label: shown in the page title
 
 
@@ -339,6 +342,14 @@ def create_dashboard(
             raise HTTPException(400, str(exc)) from None
 
     # ------------------------------------------------------------------ reads
+    @app.get("/metrics", include_in_schema=False)
+    async def metrics(request: Request) -> Response:
+        token = cfg.metrics_token
+        sent = request.headers.get("authorization", "").removeprefix("Bearer ").strip()
+        if token is None or not sent or not secrets.compare_digest(sent.encode(), token.encode()):
+            raise HTTPException(404, "not found")  # disabled, or not for you: the same answer
+        return Response(await render_metrics(plane), media_type=METRICS_TYPE.split(";")[0])
+
     @app.get("/api/status")
     async def status(_: Session = Depends(current)) -> Any:
         return jsonable(run(plane.status))
