@@ -15,7 +15,7 @@ rows are 🟡 even though the library code and its tests are complete.
 | SPEC § | Requirement | Status | Evidence | Action |
 |---|---|---|---|---|
 | 0 | Priorities: no loss through a software bug, risk limits without exception, risk-adjusted return, polish | ✅ | ordering used in every task; Task 6 `BUGS.md` (33 fixed) | — |
-| 0 | Read each broker's current official docs before writing an adapter | 🟡 | `docs/brokers/*.md` list the docs read and what is UNVERIFIED; Fyers, Saxo, Schwab drafts from partly unreadable docs | G-16 re-read for the adapters touched in Task 7; ⛔ for live behaviour |
+| 0 | Read each broker's current official docs before writing an adapter | ✅ / ⛔ | `docs/brokers/*.md` list the docs read and what is UNVERIFIED; the adapters touched in Task 7 (Tradovate, Breeze, Alpaca incl. options) were checked against current docs; Fyers, Saxo and Schwab drafts rest on partly unreadable docs and stay UNVERIFIED until each broker's sandbox is available | ⛔ broker sandboxes |
 | 0 | Reversible decisions recorded in `DECISIONS.md` | ✅ | `DECISIONS.md` (90 entries) | new decisions 91+ |
 | 0 | Every milestone ends with passing tests and a summary | ✅ | `HANDOFF.md`, `TASK6_REPORT.md` | — |
 
@@ -61,15 +61,15 @@ rows are 🟡 even though the library code and its tests are complete.
 
 | SPEC § | Requirement | Status | Evidence | Action |
 |---|---|---|---|---|
-| 3 | Command Gateway: auth, 2FA, rate limit, audit, injection filter | 🟡 | auth/2FA/audit (`bot/interfaces/service.py::_audit`, `auth.py`), Telegram rate limit, AI injection guard; **no request rate limit on the dashboard API or control socket** | G-19 |
+| 3 | Command Gateway: auth, 2FA, rate limit, audit, injection filter | ✅ | auth/2FA/audit (`bot/interfaces/service.py::_audit`, `auth.py`), Telegram rate limit, AI injection guard, and a per-IP (dashboard) and per-user (control socket) request rate limit (`RequestRateLimiter`; `tests/interfaces/test_dashboard.py`, `test_ops_cli_hotkey.py`) | G-19 closed |
 | 3 | AI layer, strategy engine, learning loop all feed the Risk Engine; learning never touches limits | ✅ | `tests/risk/test_isolation.py` | — |
 | 3 | Risk Engine → OMS → market rules → adapters | ✅ | `tests/test_order_path.py` | — |
-| 3 | Data layer, instrument master, FX, calendars, journal DB, metrics/alerts | 🟡 | all present except **metrics** (no Prometheus) | G-01 |
+| 3 | Data layer, instrument master, FX, calendars, journal DB, metrics/alerts | ✅ | all present; metrics are the Prometheus endpoint `/metrics` (`bot/interfaces/metrics.py`) | G-01 closed |
 | 3 | Python 3.12, asyncio, pydantic v2, Decimal everywhere | ✅ | `pyproject.toml`; `tests/test_no_float_lint.py` | — |
 | 3 | PostgreSQL (SQLite for single-user) | ✅ (schema) / ⛔ (live server) | `tests/test_postgres_schema.py`; a server is needed to run the migrations live | — |
 | 3 | FastAPI; React or HTMX dashboard | ✅ with a recorded deviation | FastAPI dashboard; the front end is dependency-free JavaScript (no React/HTMX build): DECISIONS 91 | — |
 | 3 | Docker Compose, pytest + hypothesis, structlog JSON logs | ✅ | `deploy/`, `tests/`, `bot/core/logging.py` | — |
-| 3 | Prometheus metrics | ❌ | none | G-01 |
+| 3 | Prometheus metrics | ✅ | `bot/interfaces/metrics.py`, `/metrics` behind a bearer token; `tests/interfaces/test_dashboard.py` (2) | G-01 closed |
 | 3 | Repo layout | ✅ | `tests/test_architecture.py::test_layering` | — |
 
 ## §4 Global market coverage
@@ -81,7 +81,7 @@ rows are 🟡 even though the library code and its tests are complete.
 | 4.1 | One `BrokerAdapter` protocol with the listed methods and capabilities | ✅ | `bot/brokers/base.py`, `bot/core/enums.py::Capability` (all 15) | — |
 | 4.1 | Every adapter passes the same contract suite against its paper/sandbox | ✅ (fakes) / ⛔ (sandboxes) | `tests/contract/` all pass against each adapter's stateful fake; 62 provider cases skip without credentials | ⛔ credentials |
 | 4.1 | Interactive Brokers via `ib_async` | ✅ (fake) | `bot/brokers/ibkr/`, `tests/brokers/test_ibkr.py` | — |
-| 4.1 | Saxo OpenAPI | 🟡 | `bot/brokers/saxo/` written from partly unreadable docs (UNVERIFIED list in `docs/brokers/saxo.md`) | ⛔ sandbox to verify |
+| 4.1 | Saxo OpenAPI | ✅ code / ⛔ sandbox | `bot/brokers/saxo/` written from partly unreadable docs (UNVERIFIED list in `docs/brokers/saxo.md`); fake-transport tests pass | ⛔ Saxo sandbox account |
 | 4.1 | MetaTrader 5 and cTrader Open API | ✅ (fake) | `bot/brokers/mt5/` (+ `tools/mt5_bridge.py`), `bot/brokers/ctrader/` | — |
 | 4.1 | OANDA v20 | ✅ (fake) | `tests/brokers/test_oanda.py` | ⛔ practice account |
 | 4.1 | CCXT (spot and perpetuals) | ✅ (fake) | `tests/brokers/test_ccxt.py` | ⛔ testnet |
@@ -134,7 +134,7 @@ rows are 🟡 even though the library code and its tests are complete.
 | 5 | Stale-data guard (exchange and receive timestamps; default 5 s) | ✅ | `bot/data/freshness.py`; `TestFreshnessGuardBug12` | — |
 | 5 | Corporate actions applied to history | ✅ | `bot/data/corporate_actions.py`; `TestCorporateActionsBug20` | — |
 | 5 | Survivorship-bias-free universes where the source allows | ✅ | `bot/backtest/universe.py`; `tests/backtest/test_universe.py` | — |
-| 5 | Optional external sources (FMP, Polygon, QuiverQuant, Alpha Vantage, TrueData) behind one interface | 🟡 | Polygon and Alpha Vantage implemented from current docs, FMP daily (UNVERIFIED path); TrueData ⛔ (no public API docs); Quiver is alternative data only | ⛔ TrueData docs/account |
+| 5 | Optional external sources (FMP, Polygon, QuiverQuant, Alpha Vantage, TrueData) behind one interface | ✅ / ⛔ TrueData | Polygon (Massive) and Alpha Vantage implemented from current docs, FMP daily (path UNVERIFIED), QuiverQuant is alternative data only; TrueData refuses (its API docs are not public) | ⛔ TrueData documentation and an account |
 | 5 | Exchange calendars overridden by rule-pack data | ✅ | `TestCalendarsBug22` | — |
 | 5 | Economic/event calendar used by the event blackout | ✅ | bundled calendar from the publishers' schedules (`tools/gen_event_calendar.py`, `bot/data/event_calendar.yaml`: Fed, BLS CPI and payrolls, ECB, BoE, BoJ, RBI, India budget) layered with `data/events.yaml` (`LayeredEventCalendar`), used by the running bot; ended calendar fails closed; preflight check; `tests/test_event_calendar.py`, `tests/interfaces/test_preflight.py` | G-11 closed |
 
@@ -292,7 +292,7 @@ rows are 🟡 even though the library code and its tests are complete.
 |---|---|---|---|---|
 | 13 | Dashboard (responsive): banner, equity/P&L, positions, limit gauges, breakers, allocation, journal, backtest runner, promotion approve/reject, compliance exports, kill switch | ✅ | `bot/interfaces/static/index.html` (all cards), `tests/interfaces/test_dashboard.py` | — |
 | 13 | Telegram: whitelist, `/status /pnl /positions /risk /pause /resume /freeze /kill /login /ask`, 60 s inline confirms | ✅ | `tests/interfaces/test_telegram_notify.py` | — |
-| 13 | Telegram push alerts: fills, breaker trips, reconciliation, token expiry, preflight failures | 🟡 | everything except **fills**: no fill notification exists | G-18 |
+| 13 | Telegram push alerts: fills, breaker trips, reconciliation, token expiry, preflight failures | ✅ | fills now push (`OrderManager.fill_notify`, `_make_fill_notify`); `tests/oms/test_core.py` (2); the rest existed | G-18 closed |
 | 13 | Daily and weekly reports | ✅ | `_report_loop`; `tests/interfaces/test_reports_pdf.py` | — |
 | 13 | CLI parity | ✅ | `tests/interfaces/test_ops_cli_hotkey.py::test_every_operation_exists_on_the_dashboard_the_cli_and_nowhere_else_unlisted` | — |
 | 13 | Webhooks HMAC, timestamped, replay-protected | ✅ | `tests/webhooks/test_tradingview.py` | — |
@@ -329,7 +329,7 @@ All 30 rows have prevention code and a named passing test (`docs/bug-matrix.md`,
 | 16 | One-command Docker Compose for Linux/macOS/Windows; VPS and small-PC guides | ✅ / ⛔ (never built here) | `deploy/`, `tests/test_packaging.py`, `docs/guides/` | ⛔ Docker host |
 | 16 | First-run wizard: connect → preflight → profile → strategies → live or paper | ✅ | `tests/interfaces/test_wizard.py` | — |
 | 16 | Signed license keys, machine binding with transfer allowance, offline grace, seller ceilings | ✅ | `tests/licensing/test_licensing.py`, `test_machine.py` | — |
-| 16 | Tiers: Standard (1 broker, core strategies, dashboard, Telegram), Pro (all adapters, full library, learning, AI) | 🟡 | claims and checks exist, but they are enforced **only in the wizard**: the running bot does not refuse a second broker, an unlicensed adapter, a non-core strategy, or the AI/learning features without Pro | G-20 |
+| 16 | Tiers: Standard (1 broker, core strategies, dashboard, Telegram), Pro (all adapters, full library, learning, AI) | ✅ | enforced at LIVE start-up (`_enforce_license_tier`: brokers by adapter type, accounts, adapters, strategies, learning, AI; every violation listed); `tests/licensing/test_licensing.py` (9) | G-20 closed |
 | 16 | Enterprise / white-label: branding, multi-account, priority support | ✅ (branding: product name in the dashboard) | `Feature.WHITE_LABEL` -> `branding.product_name` titles the dashboard app; multi-account: credentials are per entry name (`tests/runtime/test_supervisor_credentials_state.py::test_two_accounts_of_one_broker_use_their_own_credentials`), the license enforces it (`LicenseManager.check_accounts`: a second account of one broker needs the multi-account feature, at most `max_accounts` per broker; `tests/licensing`) | G-20 closed |
 | 16 | Daily/weekly PDF and Telegram reports, monthly statement, tax-lot export | ✅ | `tests/interfaces/test_reports_pdf.py`, `tests/compliance/test_exports_oms.py` | — |
 | 16 | Docs site: per-broker quick-starts (every Indian broker), risk guide, strategies, troubleshooting, FAQ, video outlines | ✅ | `mkdocs.yml`, `docs/`, `tests/test_docs.py` | — |
@@ -342,9 +342,9 @@ All 30 rows have prevention code and a named passing test (`docs/bug-matrix.md`,
 
 | SPEC § | Requirement | Status | Evidence | Action |
 |---|---|---|---|---|
-| 17 | Milestones 1-13 | 🟡 | everything above; milestone 14 hardening repeats in Phase C | gaps above |
+| 17 | Milestones 1-13 | ✅ / ⛔ | every gap above is closed or blocked with a reason; milestone 14 (hardening) is `RELEASE_READINESS.md` | ⛔ items listed there |
 | 17.14 | 14-day soak across ≥ 4 adapters in paper + small live validation on the seller's account | ⛔ | `tools/soak.py`, `tools/live_validation.py`; seller | ⛔ |
-| 19 | Source, tests, Docker, dashboard, Telegram, CLI, Adapter SDK, rule packs, strategy library with reports, docs site, DECISIONS, bug matrix, DISCLAIMER, LICENSE, SELLING_CHECKLIST, release scripts | ✅ (rule packs 🟡, strategy reports on synthetic data) | repository root; `tools/seller/releasectl.py` | G-15 |
+| 19 | Source, tests, Docker, dashboard, Telegram, CLI, Adapter SDK, rule packs, strategy library with reports, docs site, DECISIONS, bug matrix, DISCLAIMER, LICENSE, SELLING_CHECKLIST, release scripts | ✅ (strategy reports on synthetic data; some rule-pack numbers need the seller's review) | repository root; `tools/seller/releasectl.py` | ⛔ real-data strategy reports, lawyer review |
 
 ## §18 Acceptance criteria
 
