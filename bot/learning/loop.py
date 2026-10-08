@@ -136,6 +136,7 @@ class LearningLoop:
         distiller: Distiller | None = None,
         ramp_active: Callable[[str, str], bool] | None = None,
         shadow_start_equity: Callable[[], Decimal] | None = None,
+        contract_of: Callable[[str], tuple[Decimal, Decimal] | None] | None = None,
     ) -> None:
         self.journal, self.store, self.pipeline, self.clock = journal, store, pipeline, clock
         self._strategies, self._equity = strategies, start_equity
@@ -145,6 +146,7 @@ class LearningLoop:
         self._evaluator_for, self._base = evaluator_for, base_backtest or BacktestConfig()
         self._opt_cfg, self.distiller = optimizer or OptimizerConfig(), distiller
         self._ramp_active = ramp_active
+        self._contract_of = contract_of  # key -> (multiplier, price divisor) for measured fee rates
         self._shadow_equity = shadow_start_equity or start_equity
 
     # ------------------------------------------------------------------ nightly
@@ -153,7 +155,7 @@ class LearningLoop:
         report = NightlyReport(now.date())
         trades = self.journal.trades()
         report.stats = analyze(trades, start_equity=self._equity())
-        report.costs = measured_costs(trades)
+        report.costs = measured_costs(trades, contract_of=self._contract_of)
         report.calibrated_costs = calibrate_costs(self._base, report.costs)
         self.store.put(
             "analytics",
@@ -247,7 +249,9 @@ class LearningLoop:
     def run_weekly(self, now: datetime | None = None) -> WeeklyReport:
         now = now or self.clock.now()
         report = WeeklyReport()
-        calibrated = calibrate_costs(self._base, measured_costs(self.journal.trades()))
+        calibrated = calibrate_costs(
+            self._base, measured_costs(self.journal.trades(), contract_of=self._contract_of)
+        )
         for strategy_id in dict.fromkeys(self._strategies()):
             self._optimise_one(strategy_id, calibrated, now, report)
         for cand in self.pipeline.candidates(stage=Stage.SHADOW):

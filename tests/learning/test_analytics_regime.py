@@ -213,3 +213,16 @@ def test_hmm_rejects_non_positive_prices() -> None:
     bad = [*bars[:10], broken]
     with pytest.raises(ValueError, match="positive prices"):
         hmm_features(bad)
+
+
+def test_bug_041_fee_rates_use_the_contract_multiplier_and_the_price_divisor() -> None:
+    """A futures fee is a rate on price x multiplier; a pence-quoted price is 1/100 of the currency."""
+    trades = [
+        trade(pnl="5", day=i, expected="100", entry="100", costs="5", qty="1") for i in range(3)
+    ]
+    plain = measured_costs(trades)["XNAS"].avg_fee_bps
+    future = measured_costs(trades, contract_of=lambda key: (D(50), D(1)))["XNAS"].avg_fee_bps
+    pence = measured_costs(trades, contract_of=lambda key: (D(1), D(100)))["XNAS"].avg_fee_bps
+    assert plain == D(500) and future == D(10) and pence == D(50_000)  # 5 on 100, 5000 and 1
+    unknown = measured_costs(trades, contract_of=lambda key: None)["XNAS"]
+    assert unknown.avg_fee_bps is None and unknown.trades == 3  # never a guessed rate

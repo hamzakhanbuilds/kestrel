@@ -1269,7 +1269,7 @@ def build_app(
             journal=journal, store=store, pipeline=pipeline, clock=clock,
             strategies=lambda: [b.strategy.id for b in runner.bindings], start_equity=lambda: _equity(accounts, config.base_currency),
             regimes=regimes, reference_bars=lambda market: _reference_bars(bars, oms, market),
-            evaluator_for=evaluator_for, distiller=distiller,
+            evaluator_for=evaluator_for, distiller=distiller, contract_of=lambda key: _contract(oms, key),
             ramp_active=lambda sid, tag: system.ramp_status(Mode.LIVE, sid, tag, clock.now().date()).multiplier < 1,
         )  # fmt: skip
         runner.shadow = ShadowRunner(
@@ -1386,6 +1386,11 @@ def _bindings(
         )
         timeframes[broker].add(tf)
     return out, timeframes, {name: [] for name in adapters}
+
+
+def _contract(oms: OrderManager, key: str) -> tuple[Decimal, Decimal] | None:
+    spec = oms.spec_for(key)
+    return (spec.multiplier, spec.price_divisor) if spec is not None else None
 
 
 def _enforce_license_tier(

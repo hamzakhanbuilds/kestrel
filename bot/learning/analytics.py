@@ -165,12 +165,15 @@ def measured_costs(
     *,
     multipliers: Mapping[str, Decimal] | None = None,
     fee_in_base: Callable[[TradeRecord], Decimal | None] | None = None,
+    contract_of: Callable[[str], tuple[Decimal, Decimal] | None] | None = None,
 ) -> dict[str, MeasuredCost]:
     """What each market really cost: average adverse slippage and fees per round trip, in basis points.
 
     Fee bps are ``costs / (quantity x entry price x multiplier)``.  That is only meaningful when the notional is in the same
     currency as the costs, so trades whose instrument currency differs from the base currency are skipped for fees unless
     ``fee_in_base`` supplies the notional in base currency.  ``multipliers`` maps an instrument key to its contract multiplier.
+    ``contract_of(key)`` returns ``(multiplier, price divisor)`` (BUG-041: a futures contract's notional is price x multiplier, a
+    pence-quoted stock's price is 1/100 of the currency); an instrument it does not know is left out of the fee average.
     """
     mult = multipliers or {}
     by_market: dict[str, list[TradeRecord]] = defaultdict(list)
@@ -184,12 +187,19 @@ def measured_costs(
             notional: Decimal | None
             if fee_in_base is not None:
                 notional = fee_in_base(t)
-            elif t.pnl_instrument.currency == t.costs.currency:
+            elif t.pnl_instrument.currency != t.costs.currency:
+                notional = None
+            elif contract_of is not None:
+                contract = contract_of(t.instrument_key)
+                notional = (
+                    t.quantity * t.actual_entry_price * contract[0] / contract[1]
+                    if contract is not None
+                    else None
+                )
+            else:
                 notional = (
                     t.quantity * t.actual_entry_price * mult.get(t.instrument_key, Decimal(1))
                 )
-            else:
-                notional = None
             if notional is not None and notional > 0:
                 fees.append(t.costs.amount / notional * _BPS)
         out[market] = MeasuredCost(

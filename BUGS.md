@@ -382,9 +382,9 @@ Numbering continues from Task 6. "Found by: Task 7 Phase A" means found while co
 - Reproduction: `measured_costs(trades)` as the learning loop calls it, for a futures contract (multiplier 50) or a pence-quoted stock.
 - Expected vs actual: fees as basis points of the traded notional; actual: the notional is quantity x price (the loop passes no multipliers), so futures fee rates are 50 times too high and pence-quoted ones 100 times too low.
 - Root cause: `TradeRecord` carries no notional and the loop passes no multipliers.
-- Fix: (Phase D)
-- Regression test: (Phase D)
-- Status: open
+- Fix: `measured_costs(contract_of=)` gives the notional as quantity x price x multiplier / price divisor; the loop takes `contract_of` and the app supplies it from the order system's specs. An instrument with no known contract is left out of the fee average (never guessed).
+- Regression test: `tests/learning/test_analytics_regime.py::test_bug_041_fee_rates_use_the_contract_multiplier_and_the_price_divisor`
+- Status: fixed
 
 ### BUG-042 — A demoted strategy with no earlier version was never paused
 - Severity: MEDIUM
