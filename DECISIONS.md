@@ -279,3 +279,19 @@ how to reverse it.
     `data/events.yaml`. After `valid_until` the Risk Engine refuses new entries (exits unaffected) rather than trade without a blackout
     (SPEC §8.1 "missing data → reject"); the preflight fails a LIVE start on it, and the running bot warns daily from 14 days before.
     Announcement minutes that are not fixed (Bank of Japan, RBI) are covered with a duration on the event.
+95. **A strategy that is executable but live-only has the registry status `opt_in`.** Option spreads (SPEC §6.7) cannot be backtested (there is no historical
+    option data), so they must never look like the `ready` strategies. `opt_in` strategies run only when the customer sets `enabled` in the configuration,
+    are never offered or default-enabled by the setup wizard, and still need the Aggressive risk profile (the Risk Engine's own gate). The earlier hard refusal
+    ("cannot be enabled") is replaced by this gate; the tests that asserted the refusal were rewritten to assert the new gate, not removed.
+96. **A spread is two orders opened as a pair, and no single option leg is ever sent.** The long leg goes first and the short leg only after the long has filled
+    completely; closing buys the short back first and keeps the long until it has. No per-leg stop exists (a stop on one leg can leave the other naked); the spread
+    guard closes at half the maximum loss, half the credit, or five days before expiry. Every automatic closer (kill switch, margin monitor, session expiry,
+    protection watchdog, restart recovery) treats a spread leg as part of its spread (BUG-046, 048). Limits are put on each contract's tick grid the safe way
+    (buy up, sell down); a spread with no credit left after rounding is not taken.
+97. **A rule that cannot be checked refuses an entry but never a reduce-only order** (BUG-047). "No instrument data / no pack / the check raised" is not the same
+    as "the rule is broken": a position must stay closable, and the gap raises a CRITICAL alert. A rule that is actually broken still refuses every kind of order.
+98. **A data source that cannot be verified refuses instead of guessing.** TrueData is not implemented (its API documentation is not public); FMP intraday is
+    refused (the timestamp zone is unknown) and its daily path is marked unverified; provider quotes keep the vendor's own time, so a stale price looks stale.
+99. **A dependency advisory with no upgrade path is mitigated in the product and listed explicitly in the audit** (BUG-049): the multidict C extension is
+    replaced by its pure-Python implementation (`MULTIDICT_NO_EXTENSIONS=1`, set on import and in the Dockerfile) and `tools/security_check.py` accepts only that
+    advisory, with its reason, so any other still fails the audit.
