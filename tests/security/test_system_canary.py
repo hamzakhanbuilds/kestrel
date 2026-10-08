@@ -22,7 +22,8 @@ ANTHROPIC_CANARY = "sk-ant-" + "api03-CANARYa1b2c3d4e5f6g7h8i9j0"  # secret-scan
 TELEGRAM_CANARY = (
     "987654321:" + "AAcanaryXYZ0123456789abcdefghijklmn"
 )  # secret-scan: allow (canary)
-CANARIES = (ANTHROPIC_CANARY, TELEGRAM_CANARY)
+BACKUP_CANARY = "canary-backup-" + "passphrase-0123456789"  # secret-scan: allow (canary)
+CANARIES = (ANTHROPIC_CANARY, TELEGRAM_CANARY, BACKUP_CANARY)
 
 
 def everything_on_disk(root: Path) -> bytes:
@@ -52,6 +53,7 @@ async def test_canary_secrets_never_leave_the_running_bot(
             {
                 "BOT_SECRET_ANTHROPIC_API_KEY": ANTHROPIC_CANARY,
                 "BOT_SECRET_TELEGRAM_BOT_TOKEN": TELEGRAM_CANARY,
+                "BOT_SECRET_BACKUP_PASSPHRASE": BACKUP_CANARY,
             }
         ),
         telegram_api=api,
@@ -59,6 +61,7 @@ async def test_canary_secrets_never_leave_the_running_bot(
         config={
             "ai": {"enabled": True},
             "telegram": {"enabled": True, "allowed_user_ids": [OWNER]},
+            "backup": {"enabled": True},
         },
     )
     result = await app.start()
@@ -76,6 +79,7 @@ async def test_canary_secrets_never_leave_the_running_bot(
         logging.getLogger("bot.plain").warning(
             "credentials were %s and %s", ANTHROPIC_CANARY, TELEGRAM_CANARY
         )
+        assert await app.backup_once() is not None  # G-02: the passphrase must not leak from this path either
         caller = Caller("alice", "dashboard")
         try:
             await run_op(

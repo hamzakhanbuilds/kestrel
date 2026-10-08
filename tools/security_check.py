@@ -208,6 +208,16 @@ def _run(cmd: list[str], *, timeout: int = 900) -> ToolResult:
     return ToolResult(True, done.returncode == 0, (done.stdout + done.stderr).strip())
 
 
+# Advisories that cannot be fixed by upgrading, each with the reason it is safe to ship and the test that holds the
+# mitigation in place.  Anything not listed here fails the audit.
+ACCEPTED_ADVISORIES = {
+    "CVE-2026-104874": (
+        "multidict C-extension reference leak; ccxt 4.5.85 pins multidict 6.7.1 and no newer ccxt exists; "
+        "the product selects the pure-Python implementation (tests/security/test_dependency_mitigation.py)"
+    ),
+}
+
+
 def dependency_audit() -> ToolResult:
     """pip-audit over the exact locked, non-dev set.  Not run (no network, tool missing) is reported as not run."""
     uv, audit = shutil.which("uv"), shutil.which("pip-audit")
@@ -239,6 +249,7 @@ def dependency_audit() -> ToolResult:
                 "--disable-pip",
                 "--progress-spinner",
                 "off",
+                *(arg for vuln in ACCEPTED_ADVISORIES for arg in ("--ignore-vuln", vuln)),
             ]
         )
     finally:

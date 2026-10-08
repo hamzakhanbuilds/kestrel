@@ -17,7 +17,7 @@ LABEL org.opencontainers.image.title="trading-bot" \
       org.opencontainers.image.description="Multi-market trading bot (customer edition)" \
       org.opencontainers.image.licenses="Proprietary"
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PATH="/opt/venv/bin:${PATH}" \
-    BOT__DATA_DIR=/data TZ=UTC
+    BOT__DATA_DIR=/data TZ=UTC MULTIDICT_NO_EXTENSIONS=1
 RUN groupadd --system --gid 10001 bot \
  && useradd --system --uid 10001 --gid bot --home-dir /data --shell /usr/sbin/nologin bot \
  && mkdir -p /data && chown bot:bot /data && chmod 700 /data

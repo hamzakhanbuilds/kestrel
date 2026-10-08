@@ -469,3 +469,14 @@ Numbering continues from Task 6. "Found by: Task 7 Phase A" means found while co
 - Fix: a ranked position that is a spread leg is closed through `SpreadManager.close` (short first, long kept until the short is flat); a spread being opened or closed is skipped.
 - Regression test: the test above.
 - Status: fixed
+
+### BUG-049 — A dependency advisory with no upgrade path (multidict, CVE-2026-104874)
+- Severity: LOW (not reachable by this product; mitigated)
+- Area: dependencies / packaging
+- Found by: Task 7 Phase C (hunt 15, `pip-audit` on the installed environment)
+- Reproduction: `pip-audit --local` reports multidict 6.7.1 (C extension): a reference leak in items-view union/subtraction. Proof that it exists here: `operand | d.items()` leaks 50,000 references with the C extension and 0 with the pure-Python implementation.
+- Expected vs actual: no known vulnerability in the locked set; actual: one, and it cannot be fixed by upgrading, because `ccxt` 4.5.85 (the newest published) pins multidict 6.7.1.
+- Root cause: transitive pin by an upstream library.
+- Fix: the product selects the pure-Python multidict (`MULTIDICT_NO_EXTENSIONS=1`, set in `bot/__init__.py` before any import and in the Dockerfile); the dependency audit lists the advisory in `ACCEPTED_ADVISORIES` with its reason, so anything else still fails the audit. The bot never evaluates items-view set operations on remote input, so it was not reachable in any case.
+- Regression test: `tests/security/test_dependency_mitigation.py` (3): the import selects the pure-Python build, that build does not leak, the container sets it, every accepted advisory is explained.
+- Status: mitigated. Re-check when a ccxt release allows multidict 6.9.1 or later, then remove the exception.
