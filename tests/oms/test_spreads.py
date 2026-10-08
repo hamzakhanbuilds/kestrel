@@ -278,3 +278,23 @@ async def test_bug_046_a_cycle_during_a_close_does_not_close_twice(
     assert await spreads.close(record.group_id, "test")
     assert nested == [[]]  # the cycle left the closing spread alone
     assert len(book.sent()) == 4  # open: 2 orders, close: 2 orders, none doubled
+
+
+async def test_bug_048_critical_margin_closes_a_spread_short_leg_first_not_a_lone_long(
+    make_rig: Callable[..., Rig],
+) -> None:
+    from tests.oms.test_margin_monitor import summary  # noqa: PLC0415
+
+    rig, book = await started(make_rig)
+    record = await book.open()
+    assert record is not None
+    opened = len(book.sent())
+    key = await rig.manager.margin.check(ADAPTER, summary(rig, "95000", "5000"))
+    assert key in (book.short.key, book.long.key)
+    closing = book.sent()[opened:]
+    assert closing == [
+        (book.short.key, Side.BUY),
+        (book.long.key, Side.SELL),
+    ]  # never the long alone
+    assert book.position(book.short) == 0 and book.position(book.long) == 0
+    assert rig.manager.spreads.active() == []

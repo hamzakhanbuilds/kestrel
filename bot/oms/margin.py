@@ -85,6 +85,9 @@ class MarginMonitor:
         for action in self._ranked(adapter):
             if action.instrument_key in busy:
                 continue
+            spread = oms.spreads.leg_of(adapter, action.instrument_key)
+            if spread is not None and spread.group_id in oms.spreads._inflight:
+                continue  # being opened or closed right now
             self._last_reduction[adapter] = now
             oms.alert(
                 AlertLevel.CRITICAL,
@@ -92,6 +95,9 @@ class MarginMonitor:
                 f"{adapter}: closing {action.instrument_key} (risk {action.risk.amount:.2f} "
                 f"{action.risk.currency}) because margin usage is {usage:.1f}%",
             )
+            if spread is not None:  # a spread is closed as a pair, short leg first (BUG-048)
+                await oms.spreads.close(spread.group_id, f"critical margin usage {usage:.1f}%")
+                return action.instrument_key
             order = await oms.exit_position(
                 adapter, action.instrument_key, reason=f"critical margin usage {usage:.1f}%"
             )

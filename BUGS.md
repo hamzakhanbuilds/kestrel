@@ -458,3 +458,14 @@ Numbering continues from Task 6. "Found by: Task 7 Phase A" means found while co
 - Fix: a rule that cannot be checked still refuses entries, but a reduce-only order is sent with a CRITICAL `oms.presend_unchecked` alert; a rule that is actually broken refuses every kind as before.
 - Regression test: the test above.
 - Status: fixed
+
+### BUG-048 — Critical margin could close one leg of a spread
+- Severity: HIGH
+- Area: OMS (margin monitor x options spreads)
+- Found by: Task 7 Phase C (checking every automatic closer against the spread-leg rule)
+- Reproduction: `tests/oms/test_spreads.py::test_bug_048_*` - an open spread and critical margin.
+- Expected vs actual: the pair is closed short leg first; actual: the monitor ranked the legs as ordinary positions and sent a single-leg exit, so the long leg could be sold while the short was still open.
+- Root cause: the margin monitor predates `SpreadManager` and only knew `exit_position`.
+- Fix: a ranked position that is a spread leg is closed through `SpreadManager.close` (short first, long kept until the short is flat); a spread being opened or closed is skipped.
+- Regression test: the test above.
+- Status: fixed
