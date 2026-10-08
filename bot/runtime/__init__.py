@@ -123,6 +123,58 @@ def cli_update(ns: argparse.Namespace, out: TextIO, err: TextIO) -> int:
     return handler(ns, out, err)
 
 
+def cli_backup(ns: argparse.Namespace, out: TextIO, err: TextIO) -> int:
+    """``bot backup create|list|verify|restore``: encrypted database backups (G-02)."""
+    from bot.core.backup import (  # noqa: PLC0415
+        BackupError,
+        create_backup,
+        list_backups,
+        restore_backup,
+        verify_backup,
+    )
+    from bot.core.config import load_config  # noqa: PLC0415
+    from bot.runtime.app import _secrets  # noqa: PLC0415
+
+    config = load_config()
+    data_dir = Path(config.data_dir)
+    folder = Path(config.backup.directory or data_dir / "backups")
+    if ns.action == "list":
+        for b in list_backups(folder):
+            out.write(f"{b.path}  {b.created:%Y-%m-%d %H:%M} UTC  {b.size} bytes\n")
+        return 0
+    secret = _secrets(config).get("backup_passphrase")
+    if secret is None:
+        err.write(
+            "error: set the secret backup_passphrase first (BOT_SECRET_BACKUP_PASSPHRASE or the keychain)\n"
+        )
+        return 1
+    try:
+        if ns.action == "create":
+            out.write(
+                f"{create_backup(data_dir, folder, secret.reveal(), keep=config.backup.keep)}\n"
+            )
+            return 0
+        if not ns.file:
+            err.write("error: name the backup file\n")
+            return 1
+        if ns.action == "verify":
+            names = verify_backup(Path(ns.file), secret.reveal())
+            out.write(f"OK: {', '.join(names)} decrypt and match their checksums\n")
+            return 0
+        target = Path(ns.into) if ns.into else data_dir
+        if target.resolve() == data_dir.resolve() and (data_dir / "control.sock").exists():
+            err.write(
+                "error: the bot looks like it is running; stop it before restoring over its data\n"
+            )
+            return 1
+        for path in restore_backup(Path(ns.file), secret.reveal(), target, replace=ns.replace):
+            out.write(f"restored {path}\n")
+        return 0
+    except BackupError as exc:
+        err.write(f"error: {exc}\n")
+        return 1
+
+
 def cli_telemetry(ns: argparse.Namespace, out: TextIO, err: TextIO) -> int:
     """``bot telemetry preview|status``: show exactly what opt-in telemetry would send (nothing is sent by this command)."""
     from bot.core.config import load_config  # noqa: PLC0415

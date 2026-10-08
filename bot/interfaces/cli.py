@@ -166,7 +166,7 @@ COMMANDS: dict[str, Command] = {
     ),
     "confirm": Command("command_confirm", "confirm a pending command", (_a("token"),)),
 }
-IN_PROCESS = ("run", "setup", "auth", "update", "telemetry", "fingerprint", "version")
+IN_PROCESS = ("run", "setup", "auth", "update", "telemetry", "fingerprint", "backup", "version")
 
 
 # ---------------------------------------------------------------------------------- rendering
@@ -341,6 +341,19 @@ class Cli:
             "telemetry", help="show what opt-in telemetry would send (in-process)"
         )
         telemetry.add_argument("action", choices=["preview", "status"])
+        backup = sub.add_parser(
+            "backup", help="encrypted database backups: create, list, verify, restore (in-process)"
+        )
+        backup.add_argument("action", choices=["create", "list", "verify", "restore"])
+        backup.add_argument("file", nargs="?", help="the backup file (verify, restore)")
+        backup.add_argument(
+            "--into", default=None, help="restore into this folder (default: the data dir)"
+        )
+        backup.add_argument(
+            "--replace",
+            action="store_true",
+            help="restore over existing databases (old ones are kept)",
+        )
         sub.add_parser(
             "fingerprint", help="the machine fingerprint to send the seller for your license"
         )
@@ -475,6 +488,7 @@ class Cli:
                 "update": "cli_update",
                 "telemetry": "cli_telemetry",
                 "fingerprint": "cli_fingerprint",
+                "backup": "cli_backup",
             }[ns.command],
         )
         return int(handler(ns, self.out, self.err))

@@ -46,7 +46,7 @@ _STATE = "oms.spreads"
 @dataclass(frozen=True)
 class SpreadSettings:
     fill_timeout: timedelta = timedelta(seconds=20)  # inside the 30 s approval lifetime
-    poll: float = 0.5
+    poll: timedelta = timedelta(milliseconds=500)
     stop_loss_fraction: Decimal = Decimal("0.5")  # close at half the maximum loss
     take_profit_fraction: Decimal = Decimal("0.5")  # ... or at half the credit kept
     close_days: int = 5  # ... or this many days before expiry
@@ -201,7 +201,7 @@ class SpreadManager:
 
     async def _settle(self, adapter: str, cid: str) -> Any:
         """Wait (up to ``fill_timeout``) for an order to finish; cancel what is still working."""
-        polls = max(1, int(self.settings.fill_timeout.total_seconds() / self.settings.poll))
+        polls = max(1, int(self.settings.fill_timeout / self.settings.poll))
         for _ in range(polls):
             order = self.m.get_order(cid)
             if order is None or order.status.is_terminal:
@@ -212,7 +212,7 @@ class SpreadManager:
             order = self.m.get_order(cid)
             if order is not None and order.status.is_terminal:
                 return order
-            await self.m._sleep(self.settings.poll)
+            await self.m._sleep(self.settings.poll.total_seconds())
         order = self.m.get_order(cid)
         if order is not None and not order.status.is_terminal:
             try:

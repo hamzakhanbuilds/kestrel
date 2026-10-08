@@ -44,6 +44,7 @@ from bot.compliance.exporter import ComplianceExporterImpl
 from bot.compliance.gate import ComplianceGate, ComplianceState
 from bot.compliance.jurisdiction import apply_jurisdiction_defaults
 from bot.compliance.retention import check_retention
+from bot.core.backup import BackupError, create_backup
 from bot.core.clock import Clock, SystemClock, check_clock
 from bot.core.config import AppConfig, BrokerSettings, HeartbeatSettings
 from bot.core.enums import Mode, Timeframe
@@ -51,7 +52,7 @@ from bot.core.instruments import Instrument, InstrumentSpec
 from bot.core.journal import Journal
 from bot.core.logging import configure_logging
 from bot.core.market import Bar
-from bot.core.secrets import ChainSecrets, EnvSecrets, KeyringSecrets, SecretsProvider
+from bot.core.secrets import ChainSecrets, EnvSecrets, KeyringSecrets, Secret, SecretsProvider
 from bot.data.events import EventCalendar, LayeredEventCalendar
 from bot.data.freshness import FreshnessGuard, seconds_to_timedelta
 from bot.data.fx import FXService
@@ -203,6 +204,8 @@ class TradingApp:
     bar_poll_seconds: float = 30.0
     warmup_seconds: float = 20.0
     history_bars: int = 300
+    backup_passphrase: Secret | None = None
+    _backup_day: date | None = None
 
     @property
     def mode(self) -> Mode:
@@ -342,6 +345,15 @@ class TradingApp:
                 self.supervisor.spawn("reports", self._report_loop)
         self.supervisor.spawn("alert-rules", self._alert_rule_loop)
         self.supervisor.spawn("outages", self._outage_loop)
+        if cfg.backup.enabled:
+            if self.backup_passphrase is None:
+                self.oms.alert(
+                    AlertLevel.WARNING,
+                    "runtime.backup_unconfigured",
+                    "backups are enabled but the secret backup_passphrase is not set: no backup will be made",
+                )
+            else:
+                self.supervisor.spawn("backups", self._backup_loop)
         if self.ai is not None:
             self.supervisor.spawn("reflection", self._reflection_loop)
         if cfg.telemetry.enabled:  # opt-in only: nothing is spawned, stored or sent otherwise
@@ -722,6 +734,40 @@ class TradingApp:
         while not self.stop_event.is_set():
             await asyncio.to_thread(reporter.send_if_due)
             await self.sleep(3600)
+
+    def backup_directory(self) -> Path:
+        return Path(self.config.backup.directory or Path(self.config.data_dir) / "backups")
+
+    async def backup_once(self) -> Path | None:
+        """One encrypted backup of every database (G-02).  Failures alert; they never touch trading."""
+        if self.backup_passphrase is None:
+            return None
+        try:
+            made = await asyncio.to_thread(
+                create_backup,
+                Path(self.config.data_dir),
+                self.backup_directory(),
+                self.backup_passphrase.reveal(),
+                now=self.clock.now(),
+                keep=self.config.backup.keep,
+            )
+        except (BackupError, OSError) as exc:
+            self.oms.alert(AlertLevel.CRITICAL, "runtime.backup_failed", str(exc))
+            return None
+        self.oms.alert(
+            AlertLevel.INFO, "runtime.backup_made", f"{made.name} ({made.stat().st_size} bytes)"
+        )
+        return made
+
+    async def _backup_loop(self) -> None:
+        while not self.stop_event.is_set():
+            now = self.clock.now()
+            if now.hour >= self.config.backup.hour_utc and self._backup_day != now.date():
+                self._backup_day = (
+                    now.date()
+                )  # one attempt a day; a failure alerts and waits for tomorrow
+                await self.backup_once()
+            await self.sleep(300)
 
     async def _report_loop(self) -> None:
         sent: date | None = None
@@ -1259,6 +1305,7 @@ def build_app(
         control=ControlServer(plane, socket_path(data_dir)), dashboard=dashboard, dashboard_auth=dashboard_auth,
         telegram=telegram, learning=learning, ai=ai, sleep=sleep, ntp=ntp, events=events,
         learning_history=learning_history,
+        backup_passphrase=secrets.get("backup_passphrase"),
     )  # fmt: skip
     app.gate = StartupGate(mode_store, app.preflight_inputs, clock)
     app_holder["app"] = app

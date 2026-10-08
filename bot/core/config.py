@@ -94,6 +94,15 @@ class LoggingConfig(_Section):
     retention_days: int = Field(default=30, ge=1)
 
 
+class BackupSettings(_Section):
+    """Encrypted database backups (G-02); the passphrase is the secret ``backup_passphrase``."""
+
+    enabled: bool = False
+    hour_utc: int = Field(default=3, ge=0, le=23)
+    keep: int = Field(default=14, ge=1)
+    directory: Path | None = None  # default: <data_dir>/backups
+
+
 class RetentionConfig(_Section):
     # India's retail algo framework requires audit logs for 5 years; this is the default floor.
     audit_retention_days: int = Field(default=1825, ge=30)
@@ -260,6 +269,7 @@ class AppConfig(_Section):
     database: DatabaseConfig = Field(default_factory=DatabaseConfig)
     logging: LoggingConfig = Field(default_factory=LoggingConfig)
     retention: RetentionConfig = Field(default_factory=RetentionConfig)
+    backup: BackupSettings = Field(default_factory=BackupSettings)
     market_data: MarketDataConfig = Field(default_factory=MarketDataConfig)
     clock: ClockConfig = Field(default_factory=ClockConfig)
     heartbeats: HeartbeatSettings = Field(default_factory=HeartbeatSettings)

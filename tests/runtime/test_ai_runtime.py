@@ -95,7 +95,7 @@ def ai_app(tmp_path: Path, registry: Any, llm: FakeLlm) -> Any:
     from bot.core.secrets import EnvSecrets  # noqa: PLC0415
     from tests.runtime.test_feeds_app import make_app  # noqa: PLC0415
 
-    secrets = EnvSecrets({"BOT_SECRET_ANTHROPIC_API_KEY": "sk-ant-test-key-for-the-fake"})
+    secrets = EnvSecrets({"BOT_SECRET_ANTHROPIC_API_KEY": "fake-llm-key-for-tests-only"})
     app, broker = make_app(
         tmp_path,
         registry,
