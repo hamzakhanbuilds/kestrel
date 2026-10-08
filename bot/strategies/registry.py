@@ -1,7 +1,9 @@
 """The strategy catalogue: what exists, how to build it, and whether it may run.
 
 ``status`` is honest: ``ready`` strategies can be backtested and (after walk-forward and the paper
-gate) promoted; ``planned`` ones are documented but cannot yet execute.
+gate) promoted; ``opt_in`` ones execute only live, when the customer enables them in the
+configuration (they cannot be backtested and the wizard never offers them); ``planned`` ones
+cannot yet execute.
 """
 
 from __future__ import annotations
@@ -27,7 +29,7 @@ __all__ = ["CATALOGUE", "StrategyInfo", "all_ids", "create", "factory", "info"]
 @dataclass(frozen=True)
 class StrategyInfo:
     cls: type[Strategy]
-    status: str  # "ready" | "planned"
+    status: str  # "ready" | "opt_in" (live only, explicit opt-in) | "planned"
     summary: str
     default_enabled: bool
     doc: str
@@ -80,8 +82,8 @@ CATALOGUE: dict[str, StrategyInfo] = {
         ),
         StrategyInfo(
             OptionsSpreads,
-            "planned",
-            "Defined-risk credit spreads (needs multi-leg orders)",
+            "opt_in",
+            "Defined-risk credit spreads (live only, explicit opt-in, Aggressive profile)",
             False,
             "docs/strategies/options_spreads.md",
         ),
@@ -110,9 +112,10 @@ def info(strategy_id: str) -> StrategyInfo:
 def create(
     strategy_id: str, params: Mapping[str, Decimal] | None = None, **kwargs: Any
 ) -> Strategy:
-    """Build a strategy.  A ``planned`` strategy is refused so it cannot be run by accident."""
+    """Build a strategy.  A ``planned`` strategy is refused so it cannot be run by accident; an
+    ``opt_in`` one (live only) runs only when the customer sets ``enabled`` in its parameters."""
     entry = info(strategy_id)
-    if entry.status != "ready" and (params or {}).get("enabled", Decimal(0)):
+    if entry.status not in ("ready", "opt_in") and (params or {}).get("enabled", Decimal(0)):
         raise ValueError(f"{strategy_id} is '{entry.status}' and cannot be enabled")
     return entry.cls(dict(params) if params else None, **kwargs)  # type: ignore[call-arg]
 

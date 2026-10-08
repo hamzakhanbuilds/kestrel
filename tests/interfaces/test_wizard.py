@@ -281,13 +281,13 @@ def test_profile_and_strategy_validation(rig: Rig) -> None:
         wizard.choose_profile(ProfileName.CUSTOM)
     with pytest.raises(WizardError, match="unknown strategy"):
         wizard.choose_strategies(["does_not_exist"])
-    with pytest.raises(WizardError, match="planned"):
+    with pytest.raises(WizardError, match="opt-in only"):
         wizard.choose_strategies(["options_spreads"])
     with pytest.raises(WizardError, match="at least one"):
         wizard.choose_strategies([])
     assert "options_spreads" not in {
         s[0] for s in wizard.available_strategies()
-    }  # planned: not offered
+    }  # opt-in only: never offered by the wizard
     assert wizard.choose_strategies() == tuple(
         sid for sid, _, default, ok in wizard.available_strategies() if default and ok
     )

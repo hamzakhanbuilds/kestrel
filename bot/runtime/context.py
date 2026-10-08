@@ -26,6 +26,7 @@ from bot.core.enums import Mode, ProductType
 from bot.core.instruments import InstrumentSpec
 from bot.core.market import Bar
 from bot.core.money import Money
+from bot.core.options import OptionChain
 from bot.core.orders import OrderRequest, Position
 from bot.data.events import EventCalendar, StaticEventCalendar
 from bot.data.freshness import FreshnessGuard
@@ -37,7 +38,7 @@ from bot.markets.types import CircuitLock, MarketState
 from bot.oms.manager import OrderManager
 from bot.risk.context import BookPosition, CorrelationProvider, PendingOrder, RiskContext
 from bot.risk.system import RiskSystem
-from bot.runtime.state import AccountBook, BarStore, ClockState, QuoteBook
+from bot.runtime.state import AccountBook, BarStore, ChainBook, ClockState, QuoteBook
 from bot.strategies.base import OPEN_MARKET, MarketView
 from bot.strategies.indicators import atr, percentile_rank, returns, stdev
 
@@ -64,6 +65,7 @@ class ContextBuilder:
     products: Mapping[str, ProductType] = field(default_factory=dict)
     sectors: Mapping[str, str] = field(default_factory=dict)  # instrument key -> sector/cluster
     correlations: CorrelationProvider | None = None
+    chains: ChainBook = field(default_factory=ChainBook)
     atr_period: int = 14
     adv_lookback: int = 20
     vol_lookback: int = 120
@@ -266,6 +268,7 @@ class ContextBuilder:
         strategy_id: str | None = None,
         replacing: frozenset[str] = frozenset(),
         size_weight: Decimal = Decimal(1),
+        options_opt_in: bool = False,
     ) -> RiskContext:
         """``size_weight`` (in (0, 1]) further reduces size, e.g. an AI review's "reduce"."""
         key, now = spec.key, self.clock.now()
@@ -301,6 +304,7 @@ class ContextBuilder:
             sector=self.sectors.get(key),
             correlations=self.correlations,
             brokerage_profile=self.brokerage_profile,
+            options_opt_in=options_opt_in,
         )
 
     def _allocation(self, spec: InstrumentSpec, strategy_id: str | None) -> Decimal:
@@ -347,6 +351,22 @@ class LiveStrategyContext:
             money = snap.summary.equity
             total += (money if money.currency == base else self._b.fx.convert(money, base)).amount
         return Money(amount=total, currency=base)
+
+    def option_chain(self, instrument_key: str) -> OptionChain | None:
+        spec = self._specs.get(instrument_key)
+        if spec is None:
+            return None
+        return self._b.chains.get(spec.instrument.symbol, self._b.clock.now())
+
+    def has_spread(self, instrument_key: str) -> bool:
+        spec = self._specs.get(instrument_key)
+        if spec is None:
+            return False
+        for record in self._b.oms.spreads.active():
+            leg = self._b.oms.spec_for(record.long_key)
+            if leg is not None and leg.instrument.underlying == spec.instrument.symbol:
+                return True
+        return False
 
     def market(self, instrument_key: str) -> MarketView:
         spec = self._specs.get(instrument_key)

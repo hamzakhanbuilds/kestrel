@@ -22,7 +22,7 @@ import asyncio
 import itertools
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 
 from bot.brokers.base import (
@@ -39,6 +39,7 @@ from bot.core.enums import Capability, OrderStatus, OrderType, Side, Timeframe
 from bot.core.instruments import Instrument, InstrumentSpec
 from bot.core.market import Bar, Quote
 from bot.core.money import Money
+from bot.core.options import OptionChain
 from bot.core.orders import AccountSummary, Fill, OrderAck, OrderRequest, Position
 
 __all__ = ["PaperBroker"]
@@ -94,6 +95,7 @@ class PaperBroker:
         self.fail_before_accept = 0  # next N place_order calls raise TransientError (nothing sent)
         self.reject_next: str | None = None
         self.history_bars: dict[str, list[Bar]] = {}
+        self.option_chains: dict[str, OptionChain] = {}  # underlying symbol -> chain (tests, demos)
         self._orders: dict[str, _Rec] = {}
         self._by_client: dict[str, str] = {}
         self._quotes: dict[str, Quote] = {}
@@ -128,6 +130,21 @@ class PaperBroker:
         )
 
     # ------------------------------------------------------------------ market input (simulation)
+    async def option_chain(
+        self, underlying: str, *, expiry_from: date, expiry_to: date
+    ) -> OptionChain:
+        """The chain a test or demo loaded, within the window; an unknown underlying has none."""
+        chain = self.option_chains.get(underlying)
+        if chain is None:
+            return OptionChain(underlying, self.clock.now(), ())
+        keep = tuple(
+            q
+            for q in chain.quotes
+            if q.spec.instrument.expiry is not None
+            and expiry_from <= q.spec.instrument.expiry <= expiry_to
+        )
+        return OptionChain(underlying, chain.as_of, keep)
+
     def set_quote(self, quote: Quote) -> None:
         self._quotes[quote.instrument_key] = quote
         self._quote_q.put_nowait(quote)

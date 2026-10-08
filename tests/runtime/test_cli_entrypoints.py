@@ -129,7 +129,7 @@ def test_a_chosen_profile_replaces_the_placeholder_limits(tmp_path: Path) -> Non
         (["paper", "nosuchbroker"], "Unknown broker"),
         (["paper", "paper", "", "wrong-account", "XNAS:AAPL"], "you typed wrong-account"),
         (["paper", "paper", "", "", "XNAS:AAPL", "reckless"], "unknown risk profile"),
-        (["paper", "paper", "", "", "XNAS:AAPL", "", "options_spreads"], "planned"),
+        (["paper", "paper", "", "", "XNAS:AAPL", "", "options_spreads"], "opt-in only"),
     ],
 )
 def test_bad_answers_stop_with_a_plain_message_and_leave_no_config(

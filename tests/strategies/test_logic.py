@@ -231,15 +231,16 @@ def test_pairs_does_nothing_without_pairs_or_aligned_bars() -> None:
 
 
 # ------------------------------------------------------------------ options spreads
-def test_options_spreads_cannot_be_enabled() -> None:
+def test_options_spreads_is_opt_in_and_does_nothing_without_a_chain() -> None:
     ctx = FakeContext({KEY: make_bars(KEY, [100] * 70)})
-    assert not OptionsSpreads().on_bar(ctx, KEY)  # off: silent
-    with pytest.raises(NotImplementedError, match="multi-leg"):
-        OptionsSpreads({"enabled": D(1)}).on_bar(ctx, KEY)
-    with pytest.raises(ValueError, match="cannot be enabled"):
-        create("options_spreads", {"enabled": D(1)})
-    assert info("options_spreads").status == "planned"
-    assert not info("options_spreads").default_enabled
+    assert not OptionsSpreads().on_bar(ctx, KEY)  # off (default): silent
+    # enabled, but a context without option chains (a backtest): still nothing, never a guess
+    assert not OptionsSpreads({"enabled": D(1)}).on_bar(ctx, KEY)
+    assert (
+        create("options_spreads", {"enabled": D(1)}).pi("enabled") == 1
+    )  # the customer may opt in
+    assert info("options_spreads").status == "opt_in"
+    assert not info("options_spreads").default_enabled  # and it is never on by default
 
 
 def test_credit_spread_planning_economics() -> None:
@@ -323,7 +324,7 @@ def test_catalogue_is_complete_and_consistent() -> None:
     )  # fmt: skip
     for sid, entry in CATALOGUE.items():
         assert entry.cls.id == sid
-        assert entry.status in ("ready", "planned")
+        assert entry.status in ("ready", "opt_in", "planned")
         space = entry.cls.parameters()
         assert space, sid
         for name, p in space.items():

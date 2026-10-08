@@ -34,6 +34,7 @@ def jerr(status: int, code: int, message: str) -> httpx.Response:
 class FakeAlpaca:
     def __init__(self) -> None:
         self.crypto_queries: list[dict[str, str]] = []
+        self.option_queries: list[dict[str, str]] = []
         self.prices = {
             "AAPL": Decimal("189.35"),
             "IBM": Decimal("150.00"),
@@ -141,6 +142,39 @@ class FakeAlpaca:
             return httpx.Response(
                 200, json={"bars": {query["symbols"]: bars}, "next_page_token": None}
             )
+        if path == "/v2/options/contracts":  # documented shape, 2026-10-09
+            token = request.url.params.get("page_token")
+            rows = [
+                {"symbol": "AAPL261120C00200000", "underlying_symbol": "AAPL", "root_symbol": "AAPL",
+                 "strike_price": "200", "expiration_date": "2026-11-20", "type": "call",
+                 "size": "100", "multiplier": "100", "tradable": True, "style": "american"},
+                {"symbol": "AAPL261120C00190000", "underlying_symbol": "AAPL", "root_symbol": "AAPL",
+                 "strike_price": "190", "expiration_date": "2026-11-20", "type": "call",
+                 "size": "100", "multiplier": "100", "tradable": True, "style": "american"},
+            ]  # fmt: skip
+            if token is None:
+                return httpx.Response(
+                    200, json={"option_contracts": rows[:1], "next_page_token": "p2"}
+                )
+            rows += [
+                {"symbol": "AAPL261120C00210000", "underlying_symbol": "AAPL", "strike_price": "210",
+                 "expiration_date": "2026-11-20", "type": "call", "multiplier": "100", "tradable": False},
+                {"symbol": "AAPL261120C00220000", "underlying_symbol": "AAPL", "strike_price": "220",
+                 "expiration_date": "2026-11-20", "type": "call", "multiplier": "100", "tradable": True},
+            ]  # fmt: skip
+            return httpx.Response(200, json={"option_contracts": rows[1:], "next_page_token": None})
+        if path == "/v1beta1/options/snapshots/AAPL":
+            self.option_queries.append(dict(request.url.params))
+            snaps = {
+                "AAPL261120C00200000": {"latestQuote": {"bp": 1.95, "ap": 2.0, "t": "2026-10-01T14:59:58Z"},
+                                        "impliedVolatility": 0.27},
+                "AAPL261120C00190000": {"latestQuote": {"bp": 5.0, "ap": 5.05, "t": "2026-10-01T14:59:57Z"},
+                                        "impliedVolatility": 0.26},
+                "AAPL261120C00210000": {"latestQuote": {"bp": 0.9, "ap": 1.0, "t": "2026-10-01T14:59:57Z"}},
+            }  # fmt: skip
+            return httpx.Response(
+                200, json={"snapshots": snaps, "next_page_token": None}
+            )  # 220 has none
         if path == "/v2/stocks/bars":
             page = int(query.get("page_token", "1"))
             bars = [

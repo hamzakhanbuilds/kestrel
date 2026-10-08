@@ -57,7 +57,14 @@ from bot.risk.state import MemoryStateStore
 from bot.risk.stops import ProtectiveStopRegistry, StopAction, StopKind, StopRecord
 from bot.risk.system import RiskSystem
 from bot.risk.tokens import ApprovedOrder, MemoryNonceStore
-from bot.strategies.base import OPEN_MARKET, ExitSignal, MarketView, Strategy, StrategyAction
+from bot.strategies.base import (
+    OPEN_MARKET,
+    ExitSignal,
+    MarketView,
+    SpreadSignal,
+    Strategy,
+    StrategyAction,
+)
 from bot.strategies.indicators import atr, percentile_rank, returns, stdev
 
 __all__ = ["BacktestConfig", "BacktestEngine", "BacktestResult", "SimFill", "default_product"]
@@ -767,6 +774,13 @@ class _Run:
                 for action in strategy.on_bar(self.ctx, key):
                     if not trading:
                         continue
+                    if isinstance(
+                        action, SpreadSignal
+                    ):  # no option data here: a spread is never simulated
+                        self.warnings.append(
+                            f"{strategy.id}: option spreads cannot be backtested; ignored"
+                        )
+                        continue
                     k = (
                         action.instrument.key
                         if isinstance(action, Signal)
@@ -797,6 +811,8 @@ class _Run:
     def drain_pending(self, key: str, bar: Bar) -> None:
         keep: list[StrategyAction] = []
         for action in self.pending:
+            if isinstance(action, SpreadSignal):
+                continue  # never queued (see above); dropped rather than simulated
             k = action.instrument.key if isinstance(action, Signal) else action.instrument_key
             if k != key:
                 keep.append(action)

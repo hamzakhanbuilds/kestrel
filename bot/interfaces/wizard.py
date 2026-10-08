@@ -497,7 +497,12 @@ class FirstRunWizard:
             if entry is None:
                 raise WizardError(f"unknown strategy {sid!r}")
             if entry.status != "ready":
-                raise WizardError(f"{sid} is '{entry.status}' and cannot be run yet")
+                why = (
+                    "is opt-in only: enable it in the configuration file, not here"
+                    if entry.status == "opt_in"
+                    else f"is '{entry.status}' and cannot be run yet"
+                )
+                raise WizardError(f"{sid} {why}")
         self._record(WizardStep.STRATEGIES, strategies=list(chosen))
         self._store.save(replace(self._store.load(), strategies=chosen))
         return chosen

@@ -389,6 +389,29 @@ class TestAccountAndData:
             and fake.crypto_queries[-1]["symbols"] == "BTC/USD"
         )
 
+    async def test_option_chain_joins_contracts_and_snapshots(
+        self, alpaca: tuple[AlpacaAdapter, FakeAlpaca]
+    ) -> None:
+        adapter, fake = alpaca
+        chain = await adapter.option_chain(
+            "AAPL",
+            expiry_from=datetime(2026, 11, 1, tzinfo=UTC).date(),
+            expiry_to=datetime(2026, 12, 1, tzinfo=UTC).date(),
+        )
+        by_strike = {q.spec.instrument.strike: q for q in chain.quotes}
+        assert sorted(by_strike) == [
+            D(190),
+            D(200),
+        ]  # 210 is not tradable, 220 has no quote: both left out
+        short = by_strike[D(190)]
+        assert (short.bid, short.ask, short.implied_vol) == (D("5.0"), D("5.05"), D("0.26"))
+        assert short.spec.multiplier == D(100) and short.spec.instrument.exchange == "XCBO"
+        assert short.as_of == datetime(
+            2026, 10, 1, 14, 59, 57, tzinfo=UTC
+        )  # the vendor's time, not ours
+        assert chain.expiries() == [datetime(2026, 11, 20, tzinfo=UTC).date()]
+        assert fake.option_queries[-1]["feed"] == "indicative"
+
     async def test_quote_polling_for_stocks_and_crypto(
         self, alpaca: tuple[AlpacaAdapter, FakeAlpaca]
     ) -> None:

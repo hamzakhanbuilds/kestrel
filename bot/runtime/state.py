@@ -4,11 +4,12 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from bot.core.clock import ClockCheck
 from bot.core.market import Bar, Quote
 from bot.core.money import Money
+from bot.core.options import OptionChain
 from bot.core.orders import AccountSummary
 from bot.data.corporate_actions import CorporateAction, adjust_bars
 from bot.risk.context import AccountSnapshot
@@ -65,6 +66,28 @@ class QuoteBook:
 
     def get(self, key: str) -> Quote | None:
         return self._quotes.get(key)
+
+
+class ChainBook:
+    """The latest option chain per underlying symbol, with the time it was fetched (G-03).  A chain older than
+    ``max_age`` is not served: stale prices must look absent, not current."""
+
+    def __init__(self, max_age: timedelta = timedelta(minutes=15)) -> None:
+        self.max_age = max_age
+        self._chains: dict[str, tuple[OptionChain, datetime]] = {}
+
+    def put(self, chain: OptionChain, fetched_at: datetime) -> None:
+        self._chains[chain.underlying] = (chain, fetched_at)
+
+    def fetched_at(self, underlying: str) -> datetime | None:
+        held = self._chains.get(underlying)
+        return held[1] if held else None
+
+    def get(self, underlying: str, now: datetime) -> OptionChain | None:
+        held = self._chains.get(underlying)
+        if held is None or now - held[1] > self.max_age:
+            return None
+        return held[0]
 
 
 @dataclass

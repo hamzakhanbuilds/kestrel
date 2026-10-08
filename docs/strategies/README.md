@@ -10,7 +10,7 @@
 | [cross_sectional_momentum](cross_sectional_momentum.md) | ready | on | Hold the top-momentum names of a universe |
 | [mean_reversion](mean_reversion.md) | ready | on | RSI(2) / Bollinger dips inside an uptrend |
 | [opening_range_breakout](opening_range_breakout.md) | ready | off | Intraday opening-range breakout |
-| [options_spreads](options_spreads.md) | planned | off | Defined-risk credit spreads (needs multi-leg orders) |
+| [options_spreads](options_spreads.md) | opt-in (live only) | off | Defined-risk credit spreads (Aggressive profile, Alpaca options) |
 | [pairs_stat_arb](pairs_stat_arb.md) | ready | off | Mean-reverting spread between related instruments |
 | [trend_following](trend_following.md) | ready | on | Donchian breakout with ATR trailing stop |
 | [vol_targeted_core](vol_targeted_core.md) | ready | on | Index core with trend and volatility regime filter |

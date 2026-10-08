@@ -29,6 +29,7 @@ from bot.core.decimals import RoundDirection
 from bot.core.enums import OrderType, Side
 from bot.core.instruments import InstrumentSpec
 from bot.core.market import Bar
+from bot.core.options import OptionChain
 from bot.core.orders import Order, OrderRequest, Signal
 from bot.interfaces.service import StrategySwitchboard
 from bot.learning.versions import params_hash
@@ -42,15 +43,17 @@ from bot.oms.errors import (
 )
 from bot.oms.manager import OrderManager
 from bot.risk.alerts import AlertLevel
+from bot.risk.options import SpreadLeg, VerticalSpread
 from bot.risk.system import RiskSystem
 from bot.risk.tokens import ApprovedOrder
 from bot.runtime.context import ContextBuilder, LiveStrategyContext
 from bot.runtime.state import BarStore
-from bot.strategies.base import ExitSignal, Strategy, StrategyAction
+from bot.strategies.base import ExitSignal, SpreadSignal, Strategy, StrategyAction
 from bot.strategies.registry import create
 
 __all__ = ["BarReport", "StrategyBinding", "StrategyRunner"]
 
+CHAIN_REFRESH = timedelta(minutes=5)  # how often an option chain is re-read per underlying
 _OMS_REFUSALS = (
     AdapterBlockedError,
     ApprovalRejectedError,
@@ -199,6 +202,8 @@ class StrategyRunner:
         self, binding: StrategyBinding, spec: InstrumentSpec, report: BarReport
     ) -> None:
         strategy = binding.strategy
+        if getattr(strategy, "uses_option_chain", False) and strategy.pi("enabled"):
+            await self._refresh_chain(binding, spec)
         try:
             actions: Sequence[StrategyAction] = list(strategy.on_bar(self.ctx, spec.key))
         except Exception as exc:  # a broken strategy must not stop the others
@@ -212,6 +217,8 @@ class StrategyRunner:
         for action in actions:
             if isinstance(action, ExitSignal):
                 await self._handle_exit(binding, action, report)
+            elif isinstance(action, SpreadSignal):
+                await self._handle_spread(binding, action, report)
             else:
                 await self._handle_signal(binding, spec, action, report)
         await self._trail(binding, spec, report)
@@ -278,6 +285,113 @@ class StrategyRunner:
         await self._submit(
             decision.approved_order, binding.adapter, signal, report, attribution=attribution
         )
+
+    # ------------------------------------------------------------------ option spreads (G-03)
+    async def _refresh_chain(self, binding: StrategyBinding, spec: InstrumentSpec) -> None:
+        """Load the option chain for this underlying when the cached one is old.  A broker that cannot list
+        contracts, or a failed fetch, leaves no chain, and the strategy then does nothing."""
+        chains, now = self.builder.chains, self.builder.clock.now()
+        symbol = spec.instrument.symbol
+        fetched = chains.fetched_at(symbol)
+        if fetched is not None and now - fetched < CHAIN_REFRESH:
+            return
+        adapter = self.oms.handles[binding.adapter].adapter
+        lister = getattr(adapter, "option_chain", None)
+        if lister is None:
+            self.oms.alert(
+                AlertLevel.WARNING,
+                "runtime.no_option_chain",
+                f"{binding.adapter} cannot list option contracts: options_spreads has nothing to trade",
+            )
+            chains.put(
+                OptionChain(symbol, now, ()), now
+            )  # asked once per refresh interval, not every bar
+            return
+        days = binding.strategy.pi("days_to_expiry")
+        try:
+            chain = await lister(
+                symbol,
+                expiry_from=now.date() + timedelta(days=max(1, days - 14)),
+                expiry_to=now.date() + timedelta(days=days + 14),
+            )
+        except Exception as exc:  # no chain -> no trade; never a guess
+            self.oms.alert(AlertLevel.WARNING, "runtime.option_chain_failed", f"{symbol}: {exc!r}")
+            return
+        chains.put(chain, now)
+
+    async def _handle_spread(
+        self, binding: StrategyBinding, sig: SpreadSignal, report: BarReport
+    ) -> None:
+        """Both legs go to the Risk Engine as one decision; the order system opens an approved pair long
+        leg first.  Nothing here ever sends a single option."""
+        report.signals += 1
+        if self._paused(sig.strategy_id):
+            report.skipped_paused += 1
+            return
+        blocked = self._entry_blocked()
+        if blocked:
+            report.rejected[f"entries frozen: {blocked[:80]}"] += 1
+            return
+        long_q, short_q = sig.long_leg, sig.short_leg
+        if long_q.ask is None or short_q.bid is None:
+            report.rejected["spread: a leg has no two-sided market"] += 1
+            return
+        now = self.builder.clock.now()
+        for leg in (
+            long_q,
+            short_q,
+        ):  # the order system and the Risk Engine must know both contracts
+            self.oms.specs[leg.spec.key] = leg.spec
+            quote = leg.to_quote(now)
+            self.builder.quotes.update(quote)
+            self.oms.quotes[leg.spec.key] = quote
+        try:
+            # Limits sit on each contract's tick grid, the safe way: the buy rounds up and the sell
+            # down, so both stay marketable; a spread with no credit left after rounding is not taken.
+            long_px = self._on_grid(long_q.spec, long_q.ask, RoundDirection.UP)
+            short_px = self._on_grid(short_q.spec, short_q.bid, RoundDirection.DOWN)
+            if short_px <= long_px:
+                report.rejected["spread: no credit after rounding to the tick grid"] += 1
+                return
+            spread = VerticalSpread(
+                SpreadLeg(long_q.spec, Side.BUY, long_px),
+                SpreadLeg(short_q.spec, Side.SELL, short_px),
+                sig.strategy_id,
+                sig.strategy_version,
+                sig.reason,
+            )
+            opt_in = bool(binding.strategy.pi("enabled"))  # the customer's explicit opt-in
+            contexts = [
+                self.builder.risk_context(
+                    leg.spec, binding.adapter, strategy_id=sig.strategy_id, options_opt_in=opt_in
+                )
+                for leg in (long_q, short_q)
+            ]
+            decision = self.system.engine.evaluate_spread(spread, contexts[0], contexts[1])
+        except Exception as exc:  # building a context failed: reject, never guess
+            report.rejected[f"context: {type(exc).__name__}"] += 1
+            self.oms.alert(
+                AlertLevel.WARNING, "runtime.context_error", f"{sig.underlying_key}: {exc!r}"
+            )
+            return
+        if not decision.approved:
+            report.rejected[f"{decision.rejected_by}: {decision.reason[:80]}"] += 1
+            return
+        record = await self.oms.spreads.open(
+            decision.approved_orders,
+            binding.adapter,
+            width=sig.width,
+            expiry=long_q.spec.instrument.expiry,
+            reason=sig.reason,
+        )
+        if record is not None and record.status == "open":
+            report.approved += 1
+        else:
+            report.rejected["spread: not opened"] += 1
+
+    def _on_grid(self, spec: InstrumentSpec, price: Decimal, direction: RoundDirection) -> Decimal:
+        table = self.builder.pack(spec).tick_table(spec)
+        return table.round(price, direction) if table is not None else price
 
     async def _review(self, binding: StrategyBinding, spec: InstrumentSpec, signal: Signal) -> Any:
         """The AI review of a rule-approved candidate (SPEC §12.1): ``None`` when there is no

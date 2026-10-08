@@ -1,32 +1,37 @@
-"""Defined-risk options spreads (bull put / bear call credit spreads).  **Off by default.**
+"""Defined-risk options spreads (bull put / bear call credit spreads).  **Off by default; opt-in; live only.**
 
-Status: *planned, not executable.*  A credit spread is two option legs that must be sent and
-managed together, and the platform does not yet have (a) an option-chain data model or (b) a
-multi-leg order type in the OMS.  Until both exist this strategy refuses to run enabled: it raises
-rather than emit a single leg, because a lone short option is **not** defined-risk and the whole
-point of the strategy is that the maximum loss is known when the trade is opened.
+Status: *executable, opt-in.*  A credit spread is two option legs; the order system opens them as a pair
+(``bot.oms.spreads.SpreadManager``: long leg first, the short leg only after the long has filled, closed short leg first) and
+the Risk Engine approves both legs in one decision, sizing by the spread's maximum loss.  This strategy only *chooses* the
+spread, from a live option chain, and emits a ``SpreadSignal``; it never emits a single option leg.
 
-What is implemented now is the selection logic as a pure function (``plan_credit_spread``), tested
-on its own, so the strategy can be completed once the chain and multi-leg pieces land:
+* **Direction:** bullish (bull put spread) when the last close is above its 50-bar average, otherwise bearish (bear call).
+* **Strikes:** the short strike sits ``short_distance_sd`` expected moves from spot (``spot x implied vol x sqrt(days/365)``),
+  the long strike ``width`` beyond it, both from strikes that have a two-sided market.
+* **Price:** the credit is the *worst case* - the short leg's bid minus the long leg's ask - so a spread that only works at
+  the mid is not taken.  The trade is refused below ``min_credit_ratio`` of the width.
+* **Needs:** a broker that lists option contracts (Alpaca today), `enabled: 1` in the strategy parameters, the Aggressive risk
+  profile (the Risk Engine refuses options below it), and live data.  **It cannot be backtested** (the backtester has no option
+  data), so it is never offered by the setup wizard and is not a candidate for the learning loop's optimiser.
 
-* choose the short strike at a target distance from spot (a proxy for delta using implied
-  volatility and days to expiry);
-* choose the long strike ``width`` points beyond it;
-* maximum loss = width - credit, maximum gain = credit; refuse the trade when the credit is below
-  ``min_credit_ratio`` of the width, or the maximum loss exceeds the per-trade risk budget.
+``plan_credit_spread`` is the pure strike-selection function, tested on its own.
 """
 
 from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import date
 from decimal import Decimal
 
-from bot.core.enums import Timeframe
+from bot.core.enums import OptionType, Timeframe
+from bot.core.options import OptionChain
 from bot.strategies.base import (
+    OptionContext,
     ParamDef,
     ParamSpace,
     Requirements,
+    SpreadSignal,
     Strategy,
     StrategyAction,
     StrategyContext,
@@ -89,14 +94,31 @@ def plan_credit_spread(
     return plan
 
 
+@dataclass(frozen=True)
+class _View:
+    spot: Decimal
+    iv: Decimal
+    days: int
+    bullish: bool
+
+
 class OptionsSpreads(Strategy):
     id = "options_spreads"
-    version = "0.1"
+    version = "1.0"
+    uses_option_chain = (
+        True  # the runner loads a chain for this strategy's underlyings before each bar
+    )
 
     @classmethod
     def parameters(cls) -> ParamSpace:
         return {
-            "enabled": ParamDef(D(0), D(0), D(1), D(1), "must stay 0 until multi-leg orders exist"),
+            "enabled": ParamDef(
+                D(0),
+                D(0),
+                D(1),
+                D(1),
+                "0 = off (default); 1 = the customer opts in to option spreads",
+            ),
             "short_distance_sd": ParamDef(
                 D("1.0"), D("0.5"), D(2), D("0.25"), "short strike distance, in expected-move SDs"
             ),
@@ -112,9 +134,91 @@ class OptionsSpreads(Strategy):
         return Requirements(frozenset(), frozenset({Timeframe.D1}), min_history_bars=60)
 
     def on_bar(self, ctx: StrategyContext, instrument_key: str) -> Sequence[StrategyAction]:
-        if self.pi("enabled"):
-            raise NotImplementedError(
-                "options_spreads cannot run enabled: the platform has no option-chain model or "
-                "multi-leg order type yet, and a single short option is not defined-risk"
+        if not self.pi("enabled") or not isinstance(ctx, OptionContext):
+            return ()  # off, or a context without option chains (a backtest): never a guess
+        if ctx.has_spread(instrument_key):
+            return ()  # one spread per underlying
+        bars = ctx.bars(instrument_key, 50)
+        if len(bars) < 50:
+            return ()
+        chain = ctx.option_chain(instrument_key)
+        if chain is None:
+            return ()
+        spot = bars[-1].close
+        bullish = spot > sum((b.close for b in bars), D(0)) / len(bars)
+        kind = OptionType.PUT if bullish else OptionType.CALL
+        expiry = self._expiry(chain, ctx.now.date())
+        if expiry is None:
+            return ()
+        strikes = chain.strikes(expiry, kind)
+        iv = chain.at_the_money_vol(expiry, kind, spot)
+        days = (expiry - ctx.now.date()).days
+        if iv is None or len(strikes) < 2 or days <= 0:
+            return ()
+        plan = self._best_plan(chain, expiry, kind, strikes, _View(spot, iv, days, bullish))
+        if plan is None:
+            return ()
+        short_q = chain.get(expiry, kind, plan.short_strike)
+        long_q = chain.get(expiry, kind, plan.long_strike)
+        if short_q is None or long_q is None:
+            return ()
+        return (
+            SpreadSignal(
+                underlying_key=instrument_key,
+                long_leg=long_q,
+                short_leg=short_q,
+                bullish=bullish,
+                width=plan.width,
+                strategy_id=self.id,
+                strategy_version=self.version,
+                reason=(
+                    f"{'bull put' if bullish else 'bear call'} spread {plan.short_strike}/"
+                    f"{plan.long_strike} exp {expiry}: credit {plan.credit}, max loss {plan.max_loss}"
+                ),
+                created_at=ctx.now,
+            ),
+        )
+
+    def _expiry(self, chain: OptionChain, today: date) -> date | None:
+        target = self.pi("days_to_expiry")
+        listed = [e for e in chain.expiries() if (e - today).days > 0]
+        return min(listed, key=lambda e: abs((e - today).days - target)) if listed else None
+
+    def _best_plan(
+        self,
+        chain: OptionChain,
+        expiry: date,
+        kind: OptionType,
+        strikes: list[Decimal],
+        view: _View,
+    ) -> CreditSpreadPlan | None:
+        """The width nearest ``width_pct`` of spot that the chain actually lists, priced worst-case."""
+        spot, bullish = view.spot, view.bullish
+        target = spot * self.p("width_pct") / 100
+        widths = sorted(
+            {abs(a - b) for a in strikes for b in strikes if a != b}, key=lambda w: abs(w - target)
+        )
+        for width in widths[:3]:
+            credit_for: dict[tuple[Decimal, Decimal], Decimal] = {}
+            for short in strikes:
+                long = short - width if bullish else short + width
+                s_q, l_q = chain.get(expiry, kind, short), chain.get(expiry, kind, long)
+                if s_q and l_q and s_q.bid is not None and l_q.ask is not None:
+                    credit_for[(short, long)] = (
+                        s_q.bid - l_q.ask
+                    )  # worst case: sell at bid, buy at ask
+            plan = plan_credit_spread(
+                spot=spot,
+                implied_vol=view.iv,
+                days_to_expiry=view.days,
+                strikes=strikes,
+                bullish=bullish,
+                short_distance_sd=self.p("short_distance_sd"),
+                width=width,
+                credit_for=credit_for,
+                min_credit_ratio=self.p("min_credit_ratio"),
+                max_loss_per_share=width,
             )
-        return ()
+            if plan is not None and plan.credit > 0:
+                return plan
+        return None

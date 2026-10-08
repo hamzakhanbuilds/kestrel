@@ -18,7 +18,7 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import AsyncIterator, Awaitable, Callable
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any, Protocol
 
@@ -40,10 +40,19 @@ from bot.brokers.http import RestClient
 from bot.brokers.ratelimit import RateLimiter, RateSpec
 from bot.core.clock import Clock, SystemClock
 from bot.core.decimals import to_decimal
-from bot.core.enums import Capability, OrderStatus, OrderType, Side, Timeframe
+from bot.core.enums import (
+    AssetClass,
+    Capability,
+    OptionType,
+    OrderStatus,
+    OrderType,
+    Side,
+    Timeframe,
+)
 from bot.core.instruments import Instrument, InstrumentSpec
 from bot.core.market import Bar, Quote
 from bot.core.money import Money
+from bot.core.options import OptionChain, OptionQuote
 from bot.core.orders import AccountSummary, Fill, OrderAck, OrderRequest, Position
 from bot.core.secrets import Secret
 
@@ -108,11 +117,13 @@ class AlpacaAdapter:
         limiter: RateLimiter | None = None,
         guard_duplicates: bool = True,
         extended_hours: bool = False,
+        option_feed: str = "indicative",
     ) -> None:
         self.paper = paper
         self._key_id, self._secret = key_id, secret
         self._clock: Clock = clock or SystemClock()
         self._feed = feed
+        self._option_feed = option_feed  # "indicative" (free, delayed) or "opra"
         self._guard_duplicates = guard_duplicates
         self._extended_hours = extended_hours
         self._ws_url = PAPER_WS if paper else LIVE_WS
@@ -503,6 +514,72 @@ class AlpacaAdapter:
             if not token:
                 return bars
             params["page_token"] = str(token)
+
+    async def option_chain(
+        self, underlying: str, *, expiry_from: date, expiry_to: date
+    ) -> OptionChain:
+        """Tradable option contracts with their latest quotes (docs read 2026-10-09): contracts from
+        ``GET /v2/options/contracts`` (strike, expiry, multiplier, tradable), quotes and implied
+        volatility from ``GET /v1beta1/options/snapshots/{underlying}``, joined by contract symbol.
+        A contract without a snapshot, or without a quote time, is left out - never priced by guess."""
+        self._require()
+        window = {
+            "expiration_date_gte": expiry_from.isoformat(),
+            "expiration_date_lte": expiry_to.isoformat(),
+        }
+        contracts: dict[str, dict[str, Any]] = {}
+        params: dict[str, str] = {"underlying_symbols": underlying, "limit": "10000", **window}
+        while True:
+            page = await self._rest.request("GET", "/v2/options/contracts", params=params)
+            for row in page.get("option_contracts") or []:
+                if row.get("tradable"):
+                    contracts[str(row["symbol"])] = row
+            token = page.get("next_page_token")
+            if not token:
+                break
+            params["page_token"] = str(token)
+        snapshots: dict[str, dict[str, Any]] = {}
+        params = {"feed": self._option_feed, "limit": "1000", **window}
+        while True:
+            page = await self._data.request(
+                "GET", f"/v1beta1/options/snapshots/{underlying}", params=params
+            )
+            snapshots.update(page.get("snapshots") or {})
+            token = page.get("next_page_token")
+            if not token:
+                break
+            params["page_token"] = str(token)
+        quotes: list[OptionQuote] = []
+        for symbol, row in contracts.items():
+            quote = (snapshots.get(symbol) or {}).get("latestQuote") or {}
+            if not quote.get("t"):
+                continue
+            bid, ask = to_decimal(quote.get("bp") or 0), to_decimal(quote.get("ap") or 0)
+            iv = (snapshots.get(symbol) or {}).get("impliedVolatility")
+            spec = InstrumentSpec(
+                instrument=Instrument(
+                    symbol=symbol,
+                    exchange="XCBO",
+                    asset_class=AssetClass.OPTION,
+                    currency="USD",
+                    underlying=str(row["underlying_symbol"]),
+                    expiry=date.fromisoformat(str(row["expiration_date"])),
+                    strike=to_decimal(row["strike_price"]),
+                    option_type=OptionType(str(row["type"]).upper()),
+                ),
+                multiplier=to_decimal(row.get("multiplier") or row.get("size") or 100),
+                allows_short=True,
+            )
+            quotes.append(
+                OptionQuote(
+                    spec,
+                    bid if bid > 0 else None,
+                    ask if ask > 0 else None,
+                    to_decimal(iv) if iv is not None else None,
+                    mapping.parse_time(str(quote["t"])),
+                )
+            )
+        return OptionChain(underlying, self._clock.now(), tuple(quotes))
 
     async def _ensure_master(self) -> None:
         if not self._specs:

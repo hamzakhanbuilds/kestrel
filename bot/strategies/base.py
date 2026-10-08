@@ -16,22 +16,25 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
-from typing import Protocol
+from typing import Protocol, runtime_checkable
 
 from bot.core.decimals import RoundDirection
 from bot.core.enums import Capability, OrderType, Side, Timeframe
 from bot.core.instruments import InstrumentSpec
 from bot.core.market import Bar, Quote
 from bot.core.money import Money
+from bot.core.options import OptionChain, OptionQuote
 from bot.core.orders import Fill, Signal
 
 __all__ = [
     "OPEN_MARKET",
     "ExitSignal",
     "MarketView",
+    "OptionContext",
     "ParamDef",
     "ParamSpace",
     "Requirements",
+    "SpreadSignal",
     "Strategy",
     "StrategyAction",
     "StrategyContext",
@@ -79,7 +82,25 @@ class ExitSignal:
     quantity: Decimal | None = None  # None: the whole position
 
 
-StrategyAction = Signal | ExitSignal
+@dataclass(frozen=True)
+class SpreadSignal:
+    """Open a defined-risk vertical credit spread (SPEC §6.7).
+
+    Never a single option: the runner gives both legs to the Risk Engine as one decision and
+    the order system opens them long leg first."""
+
+    underlying_key: str
+    long_leg: OptionQuote  # bought at its ask
+    short_leg: OptionQuote  # sold at its bid
+    bullish: bool  # True: bull put spread; False: bear call spread
+    width: Decimal  # strike distance
+    strategy_id: str
+    strategy_version: str
+    reason: str
+    created_at: datetime
+
+
+StrategyAction = Signal | ExitSignal | SpreadSignal
 
 
 @dataclass(frozen=True)
@@ -133,6 +154,21 @@ class StrategyContext(Protocol):
 
     def market(self, instrument_key: str) -> MarketView:
         """Circuit lock and halt state now (a backtest knows neither: an open market)."""
+        ...
+
+
+@runtime_checkable
+class OptionContext(Protocol):
+    """Implemented only by the live runner.
+
+    A backtest has no option chains, so an option strategy handed any other context does nothing."""
+
+    def option_chain(self, instrument_key: str) -> OptionChain | None:
+        """A fresh chain for the underlying; ``None`` if none is loaded or it is old."""
+        ...
+
+    def has_spread(self, instrument_key: str) -> bool:
+        """True while a spread on this underlying is opening, open or closing."""
         ...
 
 
