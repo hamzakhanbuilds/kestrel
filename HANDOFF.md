@@ -1,4 +1,39 @@
-**Task 7 in progress: Phase B. Closed so far: G-09, G-10, G-24, G-13, G-11, G-12, G-23, G-14, G-04, G-15, G-16, G-06, G-05, G-07. Next: G-08, then G-03, G-18, G-19, G-17, G-20, G-01, G-02 (see `SPEC_GAPS.md` work list and Phase B log). Work and commits are in the local repo `~/dev/work` (the iCloud Desktop repo could not write its git index: disk 98 % full); bring them back with `git format-patch` / `git am` once Desktop git works (its working tree still holds the uncommitted Phase A docs).**
+**Task 7 complete. Read `RELEASE_READINESS.md` first (verdict, totals, what is blocked), then `SPEC_GAPS.md` (every SPEC requirement with its evidence and the Phase B log), `BUGS.md` (50 entries, BUG-034 to 050 are Task 7) and `DECISIONS.md` (decisions 91 and later).**
+
+# HANDOFF (after Task 7: SPEC gap analysis, gaps closed, second bug hunt)
+
+## Where things are
+* All seven task briefs are in `tasks/` (start with `tasks/00_START_HERE.md`); `SPEC.md` stays in the root.
+* The repository is `~/Desktop/trading-bot` (a fresh clone of `~/dev/work`, whose history starts at the baseline commit `4e50317`). The old folder was renamed `trading-bot.damaged-20261008` after iCloud eviction and a full disk corrupted its git database; keep the repository outside synced folders.
+
+## What Task 7 added (by module)
+* **Option spreads (G-03):** `bot/oms/spreads.py` (`SpreadManager`: legged open long first, short-first close, per-spread guard, restart repair, in-flight set), `bot/core/options.py` (chain model), `AlpacaAdapter.option_chain`, `bot/strategies/options_spreads.py` (`SpreadSignal`), runner `_refresh_chain` / `_handle_spread`, registry status `opt_in`. Off by default, live only, Aggressive profile, cannot be backtested.
+* **Safety:** margin monitor (`bot/oms/margin.py`), outage monitor (`bot/runtime/outage.py`), exits pass an open circuit or an "unreachable" reconciliation flag, pre-send market-rule check that never blocks a reduce-only order (BUG-047), kill switch closes short option legs first.
+* **Trade records:** full round-trip attribution (entry fees, entry order, MAE/MFE, partial exits, divisors); the consecutive-loss breaker is fed per round trip.
+* **Market data and rules:** event calendar with validity and a customer layer, correlations and sectors, corporate-action runner, daily instrument-master reload, circuit locks visible to strategies, international rule packs (JP, HK, AU, CA, SG, EU, UK fees), Tradovate/Breeze/Alpaca data paths.
+* **Learning and AI wired into the running bot:** shadow runner, evaluators, distiller, lessons on disk, reviewer per opted-in strategy.
+* **Interfaces and packaging:** fill notifications, request rate limits (dashboard and control socket), Prometheus `/metrics` (bearer token), encrypted backups (`bot backup create|list|verify|restore`, daily loop), tier and multi-account enforcement at LIVE start-up, white-label product name, external data sources (Polygon/Massive, Alpha Vantage, FMP daily).
+
+## How to run and test
+```
+uv sync                                   # or use an existing venv
+PYTHONPATH=. pytest -q                    # ~2,480 tests, ~10 minutes with coverage; 60 skip without broker credentials
+ruff check . && ruff format --check . && mypy bot
+python tools/copy_check.py && python tools/check_no_float.py
+python tools/security_check.py all        # needs uv, pip-audit and bandit on PATH
+python tools/soak.py run --hours 2 --sample-every 5 --chaos-every 300 --out soak-2h     # real time; 14 days: --hours 336
+```
+Before every commit run the guard tests too: `tests/test_architecture.py tests/test_no_float_lint.py tests/security tests/test_docs.py tests/test_bug_matrix.py`; each of them caught Task 7 code at least once. The project skill `close-gap` (`.claude/skills/close-gap/SKILL.md`) has the workflow.
+
+## Things a future session should know
+* A soak at one real minute per bar needs no lead; a faster one must keep its virtual history within the bot's 5-day poll window (the harness now refuses otherwise: BUG-050).
+* `MULTIDICT_NO_EXTENSIONS=1` is set on import (BUG-049, an advisory with no upgrade path while `ccxt` pins multidict). Remove the exception in `tools/security_check.py` and the setting when a newer `ccxt` allows multidict 6.9.1 or later.
+* Provider data keeps its own timestamps; exchange-local times are converted only in `bot/markets/localtime.py`.
+* Registry status `opt_in` means executable but never offered by the wizard; enabling is a deliberate edit of the configuration.
+* Tests that asserted old limitations (options spreads "cannot be enabled", the wizard's "planned" wording) were replaced by equivalent tests of the new gate; none were deleted or skipped.
+
+## Blocked (⛔)
+See `RELEASE_READINESS.md`: the 14-day soak, the live validation on the seller's account, broker sandboxes, TrueData documentation, a PostgreSQL server, SMTP/SMS accounts, the offline signing key, a lawyer, India empanelment.
 
 _Task 6 complete (summary below)._
 
