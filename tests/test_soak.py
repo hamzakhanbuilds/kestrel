@@ -219,3 +219,11 @@ def test_bug_051_the_soak_never_runs_a_slower_oms_cycle_than_production(tmp_path
         tmp_path, seed=1, bar_seconds=60.0, expected_bars=200, adapters=1, per_adapter=1
     )
     assert world.app.oms.config.reconcile_interval.total_seconds() <= 45
+
+
+def test_the_soak_strategy_cannot_be_paused_by_the_consecutive_loss_breaker(tmp_path: Path) -> None:
+    """The first Task 7 soak went idle nine minutes in: four losses on a random walk paused its only strategy."""
+    world = soak._build(  # noqa: SLF001
+        tmp_path, seed=1, bar_seconds=60.0, expected_bars=200, adapters=1, per_adapter=1
+    )
+    assert world.app.system.effective_limits().consecutive_loss_limit >= 1_000_000

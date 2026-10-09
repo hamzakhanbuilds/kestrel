@@ -503,3 +503,14 @@ Numbering continues from Task 6. "Found by: Task 7 Phase A" means found while co
 - Sweep for the same pattern: `feed` (60 s limit, 30 s poll), `broker:*` (120 s, 30 s), `oms` (3 x 45 s) all beat well inside their limits; verified on the real clock with a genuine 45 s cycle (160 s, zero lapses).
 - Regression tests: the two tests above and `tests/test_soak.py::test_bug_051_*`.
 - Status: fixed
+
+### BUG-052 — The soak's only strategy was paused by the consecutive-loss breaker, so most of the soak ran idle
+- Severity: LOW (tooling; the breaker itself behaved correctly)
+- Area: tooling (`tools/soak.py`)
+- Found by: Task 7 Phase E (soak 1 "passed" with 7 closed trades: Task 6's run had 120)
+- Reproduction: `soak_cycle` lost 4 trades in a row on the random walk nine minutes in; the log shows `breaker.consecutive_losses ... paused for 2026-10-09`; no position was opened for the remaining 110 minutes.
+- Expected vs actual: the soak keeps the whole system busy for its whole length; actual: it traded for about 9 minutes. The breaker has only been live in the running bot since BUG-040 was fixed in this task, which is why the earlier soak never met it.
+- Root cause: the harness used the default limits (`consecutive_loss_limit` 4) for a strategy that cannot win reliably.
+- Fix: the harness signs its own limits with the consecutive-loss limit out of reach (the loss-percentage halts stay).
+- Regression test: `tests/test_soak.py::test_the_soak_strategy_cannot_be_paused_by_the_consecutive_loss_breaker`.
+- Status: fixed

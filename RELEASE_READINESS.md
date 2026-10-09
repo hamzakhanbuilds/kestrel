@@ -22,7 +22,7 @@ a real broker account, a lawyer or two weeks of hardware is built and tested; wh
 | Copy check (no promised returns anywhere) | passed |
 | No-float lint on money packages | passed |
 | Secrets scan | 0 findings |
-| 2-hour accelerated soak of the whole bot (4 paper adapters, an adapter connection dropped every 5 minutes) | **IN PROGRESS when this was written: 59 of 120 minutes, 704 samples** - up to 5 positions open at once, 0 unprotected, 0 unreconciled, 0 crashes, memory 41-140 MB, 12 file handles, 2 threads, 24 tasks (all flat so far). The final verdict (`python tools/soak.py evaluate`) is recorded in the commit that follows; until then this row is **not a pass**. Two earlier attempts were invalid and are explained under BUG-050 and BUG-051 |
+| 2-hour soak of the whole bot in real time (4 paper adapters, 23 injected connection drops) | **Soak 1: PASSED its own evaluation** (7,202 s, 1,428 samples): memory flat (+2.9 MB projected over the run, allowed 26 MB), 12 file handles, 2 threads and 24 tasks constant, 0 unprotected positions, longest unreconciled stretch 40 s against a 120 s grace, 0 position mismatches at the end, 0 crashes. **But it traded for only about 9 minutes (7 closed trades):** the consecutive-loss breaker, correctly, paused its only strategy after 4 straight losses and the rest of the run was idle (BUG-052, fixed). So soak 1 proves the feeds, reconciliation, watchdog and recovery from drops hold for two hours, not trading under load. **Soak 2** (same run with the harness fixed) was started at 07:55 IST and is expected to end about 09:55; its verdict is recorded in the commit after it ends. Until then the trading-under-load part of this row is **not a pass**. |
 
 ## SPEC gap totals
 
@@ -42,8 +42,8 @@ At the start of Task 7 the same table read 155 ✅, 10 ✅ with a live check, 36
 | | Found | Fixed | Mitigated | Open | Won't fix |
 |---|---|---|---|---|---|
 | Task 6 | 33 (5 critical, 12 high, 13 medium, 3 low) | 33 | 0 | 0 | 0 |
-| Task 7 | 18 (1 critical, 7 high, 7 medium, 3 low) | 17 | 1 (BUG-049, a dependency advisory) | 0 | 0 |
-| **Total** | **51** (6 critical, 19 high, 20 medium, 6 low) | **50** | **1** | **0** | **0** |
+| Task 7 | 19 (1 critical, 7 high, 7 medium, 4 low) | 18 | 1 (BUG-049, a dependency advisory) | 0 | 0 |
+| **Total** | **52** (6 critical, 19 high, 20 medium, 7 low) | **51** | **1** | **0** | **0** |
 
 Every critical and high bug has a regression test (`BUGS.md` names it).
 

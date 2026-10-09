@@ -317,6 +317,23 @@ class World:
     chaos: list[str] = field(default_factory=list)
 
 
+def _write_soak_limits(path: Path) -> None:
+    """The synthetic strategy trades a random walk and loses often.  The consecutive-loss breaker (working as designed
+    since BUG-040) paused it for the day after 4 losses nine minutes into the first Task 7 run, leaving 110 minutes idle.
+    A soak measures resources under load, so that one breaker is set out of reach; the loss-percentage halts stay."""
+    from bot.risk.ceilings import SellerCeilings
+    from bot.risk.keys import StaticKeyProvider
+    from bot.risk.limits import profile_limits
+    from bot.risk.signing import write_signed_limits
+
+    write_signed_limits(
+        profile_limits("balanced").model_copy(update={"consecutive_loss_limit": 1_000_000}),
+        path,
+        StaticKeyProvider(b"L" * 32),
+        SellerCeilings.product_maximums(),
+    )
+
+
 def _build(
     tmp: Path, *, seed: int, bar_seconds: float, expected_bars: int, adapters: int, per_adapter: int
 ) -> World:
@@ -386,6 +403,7 @@ def _build(
             "strategies": [],
         },
     )
+    _write_soak_limits(tmp / "data" / "risk_limits.yaml")
     app = build_app(
         config,
         clock=clock,
