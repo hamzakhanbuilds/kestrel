@@ -281,7 +281,7 @@ how to reverse it.
     Announcement minutes that are not fixed (Bank of Japan, RBI) are covered with a duration on the event.
 95. **A strategy that is executable but live-only has the registry status `opt_in`.** Option spreads (SPEC §6.7) cannot be backtested (there is no historical
     option data), so they must never look like the `ready` strategies. `opt_in` strategies run only when the customer sets `enabled` in the configuration,
-    are never offered or default-enabled by the setup wizard, and still need the Aggressive risk profile (the Risk Engine's own gate). The earlier hard refusal
+    are never offered or default-enabled by the setup wizard, and need the Aggressive risk profile (enforced by the runner: DECISIONS 100). The earlier hard refusal
     ("cannot be enabled") is replaced by this gate; the tests that asserted the refusal were rewritten to assert the new gate, not removed.
 96. **A spread is two orders opened as a pair, and no single option leg is ever sent.** The long leg goes first and the short leg only after the long has filled
     completely; closing buys the short back first and keeps the long until it has. No per-leg stop exists (a stop on one leg can leave the other naked); the spread
@@ -295,3 +295,7 @@ how to reverse it.
 99. **A dependency advisory with no upgrade path is mitigated in the product and listed explicitly in the audit** (BUG-049): the multidict C extension is
     replaced by its pure-Python implementation (`MULTIDICT_NO_EXTENSIONS=1`, set on import and in the Dockerfile) and `tools/security_check.py` accepts only that
     advisory, with its reason, so any other still fails the audit.
+100. **Option spreads need the Aggressive profile, although the §8.2 table lets Balanced run "spreads only".** SPEC §6.7 says the strategy "requires the
+    Aggressive profile and explicit opt-in"; §8.2 lists "spreads only" for Balanced and Aggressive. The stricter reading is applied, fail closed, in the runner
+    before the Risk Engine is asked (`StrategyRunner._handle_spread`): any other profile, including a custom one, refuses the spread with a stated reason. The
+    Risk Engine's own options policy (off for Conservative) is unchanged. If the seller wants spreads on Balanced, relax the runner check and say so here.

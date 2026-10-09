@@ -43,6 +43,7 @@ from bot.oms.errors import (
 )
 from bot.oms.manager import OrderManager
 from bot.risk.alerts import AlertLevel
+from bot.risk.limits import ProfileName
 from bot.risk.options import SpreadLeg, VerticalSpread
 from bot.risk.system import RiskSystem
 from bot.risk.tokens import ApprovedOrder
@@ -331,6 +332,16 @@ class StrategyRunner:
         blocked = self._entry_blocked()
         if blocked:
             report.rejected[f"entries frozen: {blocked[:80]}"] += 1
+            return
+        try:  # SPEC 6.7 requires the Aggressive profile (8.2 alone would let Balanced run spreads): the stricter wins
+            profile = self.system.effective_limits().profile
+        except Exception:  # unreadable limits: fail closed
+            report.rejected["spread: risk limits unreadable"] += 1
+            return
+        if profile is not ProfileName.AGGRESSIVE:
+            report.rejected[
+                "spread: option spreads need the Aggressive risk profile (SPEC 6.7)"
+            ] += 1
             return
         long_q, short_q = sig.long_leg, sig.short_leg
         if long_q.ask is None or short_q.bid is None:

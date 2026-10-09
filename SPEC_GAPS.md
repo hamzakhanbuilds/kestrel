@@ -350,7 +350,7 @@ All 30 rows have prevention code and a named passing test (`docs/bug-matrix.md`,
 
 Evaluated one by one in Phase E (`RELEASE_READINESS.md`). Current state: as in `RELEASE_REPORT.md` (criteria 1, 2, 6, 12 partly ⛔).
 
-## Contradictions between SPEC.md and what Tasks 1-6 built
+## Contradictions between SPEC.md and what Tasks 1-6 built (and inside SPEC.md)
 
 | # | Where | SPEC says | Built | Resolution |
 |---|---|---|---|---|
@@ -359,6 +359,7 @@ Evaluated one by one in Phase E (`RELEASE_READINESS.md`). Current state: as in `
 | C-3 | §8.3 / §8.4 | every position keeps a live protective stop; a reconciliation mismatch halts the adapter | the Risk Engine also refuses a *synthetic stop's exit* during the circuit breaker's 30 s cool-off after a dropped connection (Task 2 decision 30) | Follow SPEC priority 1: a protective exit that only reduces a position is allowed through the circuit cool-off; it is still refused during a reconciliation mismatch (the quantity is unknown). Decided in DECISIONS 93, implemented with G-24 (✅). |
 | C-4 | §1 | SHADOW mode is used by the learning loop alongside LIVE | the pipeline has a SHADOW stage, but nothing runs it | Follow SPEC: G-07. |
 | C-5 | §16 tiers | Standard is limited to 1 broker and core strategies; Pro unlocks AI and learning | enforced only when the wizard writes the configuration | Follow SPEC: G-20 enforces at start-up of the running bot (LIVE). |
+| C-6 | §6.7 vs §8.2 | §6.7: options spreads require the Aggressive profile; §8.2 table: "spreads only" for Balanced too | the Risk Engine's options policy allowed Balanced | Follow the stricter: the runner refuses a spread unless the profile is Aggressive (DECISIONS 100; `tests/runtime/test_options_spreads_runtime.py::test_spreads_need_the_aggressive_profile_even_though_balanced_allows_spreads`). ✅ |
 
 ## Phase B work list (safety-first order)
 

@@ -11,6 +11,7 @@ import pytest
 from bot.core.enums import OptionType, Side
 from bot.core.money import Money
 from bot.core.options import OptionChain, OptionQuote
+from bot.risk.limits import profile_limits
 from bot.runtime.runner import StrategyBinding
 from bot.strategies.options_spreads import OptionsSpreads
 from tests.risk.harness import ADAPTER
@@ -60,7 +61,10 @@ async def bigger_account(live: Live) -> None:
     )
 
 
-def use_spreads(live: Live, enabled: int = 1) -> OptionsSpreads:
+def use_spreads(live: Live, enabled: int = 1, profile: str = "aggressive") -> OptionsSpreads:
+    live.rig.h.rewrite_limits(
+        profile_limits(profile)
+    )  # SPEC 6.7: spreads need the Aggressive profile
     strategy = OptionsSpreads({"enabled": D(enabled), "days_to_expiry": D(49)})
     live.runner.bindings[0] = StrategyBinding(strategy, (KEY,), ADAPTER)
     return strategy
@@ -196,3 +200,17 @@ async def test_leg_limits_are_put_on_the_tick_grid_the_safe_way(live: Live) -> N
     }
     assert limits[Side.SELL] == D("2.40")  # 2.43 bid rounded DOWN, still marketable
     assert limits[Side.BUY] == D("1.00")
+
+
+async def test_spreads_need_the_aggressive_profile_even_though_balanced_allows_spreads(
+    live: Live,
+) -> None:
+    """SPEC 8.2 lets Balanced run spreads, 6.7 says the strategy requires Aggressive: the stricter one wins."""
+    bullish_history(live)
+    use_spreads(live, profile="balanced")
+    puts(live, GOOD)
+    live.quote("199.90", "200.00")
+    await bigger_account(live)
+    report: Any = await next_bar(live)
+    assert report.approved == 0 and live.rig.broker_orders() == []
+    assert any("Aggressive" in reason for reason in report.rejected)

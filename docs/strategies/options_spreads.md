@@ -15,7 +15,7 @@ The strategy only *chooses* a spread, from a live option chain; the order system
 1. **Direction.** Bullish (a bull put spread) when the last close is above its 50-bar average, otherwise bearish (a bear call spread).
 2. **Strikes.** The short strike sits `short_distance_sd` expected moves from spot (`spot x implied volatility x sqrt(days/365)`); the long strike is one listed width beyond it, the width nearest `width_pct` of spot. Only strikes with a two-sided market are used.
 3. **Price.** The credit is the worst case, the short leg's bid minus the long leg's ask. Below `min_credit_ratio` of the width the trade is not taken. Limits are put on each contract's tick grid the safe way (buy rounds up, sell rounds down).
-4. **Approval.** Both legs go to the Risk Engine as one decision, sized by the spread's maximum loss. The Risk Engine refuses options unless the risk profile allows them (Aggressive) and the strategy has opted in, and applies its fat-finger and freshness checks to each leg.
+4. **Approval.** Both legs go to the Risk Engine as one decision, sized by the spread's maximum loss. The runner refuses a spread unless the risk profile is Aggressive (SPEC 6.7); the Risk Engine then refuses options when the profile has them off or the strategy has not opted in, and applies its fat-finger, freshness and tick checks to each leg.
 5. **Opening and guarding.** The long leg is bought first; the short leg is sold only after the long has filled. There is no stop order on a single leg. The spread is closed (short leg first) at half its maximum loss, at half its credit, five days before expiry, by the kill switch, or when margin is critical. One spread per underlying.
 
 ## What you need

@@ -2,6 +2,9 @@
 
 > **How to use:** Create an empty project folder, open Claude Code in it, and paste everything below the line. Build one milestone per session, and clear context between milestones. Keep this file in the repo as `SPEC.md` so every session can re-read it.
 
+> **Revision note (after Task 7).** The requirements below are unchanged. Where the implementation differs from, extends, or is blocked on a requirement, a short block marked **As built** follows the section, citing the decision (`DECISIONS.md`), the gap-log entry (`SPEC_GAPS.md`) or the bug (`BUGS.md`). Appendix A collects them. Status of the acceptance criteria and everything still blocked: `RELEASE_READINESS.md`.
+
+
 ---
 
 ## 0. Role and mission
@@ -90,6 +93,9 @@ Data layer · Instrument master · FX service · Exchange calendars · Journal D
 
 **Stack defaults:** Python 3.12, `asyncio`, `pydantic` v2, `Decimal` for all prices/quantities/money (never float), PostgreSQL (SQLite for single-user installs), FastAPI, React or HTMX dashboard, Docker Compose, `pytest` + `hypothesis`, `structlog` JSON logs, Prometheus metrics.
 
+> **As built.** The dashboard is FastAPI with a dependency-free JavaScript front end (no React/HTMX build step; DECISIONS 91). PostgreSQL support is schema-tested only (`tests/test_postgres_schema.py`); a server is needed to run it live. Prometheus metrics are served at `/metrics` on the dashboard, behind a bearer token (`bot/interfaces/metrics.py`; off unless the secret `metrics_token` is set).
+
+
 **Repo layout:**
 ```
 bot/core/          domain models (Instrument, Order, Fill, Position, Signal, Money)
@@ -148,12 +154,18 @@ class BrokerAdapter(Protocol):
 
 Build an **Adapter SDK** (template + contract tests + docs) so new regional brokers can be added in a day. This is how "every market" stays true as customers ask for new brokers.
 
+> **As built.** Every adapter in the table exists and passes its contract tests against a fake transport; the live contract suite is skipped, with the missing variables named, wherever no sandbox credentials exist. The Fyers, Saxo and Schwab adapters were written from partly unreadable documentation and are marked UNVERIFIED in `docs/brokers/`. Task 7 re-read the current documentation for Tradovate (market-data WebSocket), ICICI Breeze (history) and Alpaca (crypto data, option chains).
+
+
 ### 4.2 Market rules layer (per-exchange rule packs)
 Every order is validated and normalized by the rule pack for its exchange **before** the Risk Engine and again before sending. Rule packs load from data files refreshed daily, not hardcoded constants.
 
 Each pack defines: trading sessions and auctions (pre-open, continuous, closing), holidays and half-days, tick size tables (including price-dependent ticks), lot/board-lot sizes, price bands/circuit limits, short-selling rules, settlement cycle, order types supported, max order size / freeze quantities, currency, and fee/tax model.
 
 Required packs at launch: **India (NSE, BSE, MCX)**, US (NYSE, Nasdaq, CME, CBOE), UK (LSE), EU (Xetra, Euronext), Japan (TSE), Hong Kong (HKEX), Australia (ASX), Canada (TSX), Singapore (SGX), Crypto (24/7 venues), Forex (24/5).
+
+> **As built.** All listed packs exist as data files with sources and validity dates; fee files exist for every equity pack and the bot warns before fee data ends (US: 2026-12-31). Tokyo includes the yen daily-limit table and the short-sale price rule; Hong Kong the spread table after the 2026 reduction. The short-sale price test is rule data (`short_sale_trigger_pct`, `short_sale_price_test`). The numbers need the seller's review before sale (`SELLING_CHECKLIST.md`). Every order is also checked structurally against its pack immediately before it is sent (G-13), except that a rule which *cannot be checked* never blocks a reduce-only order (DECISIONS 97).
+
 
 ### 4.3 India — first-class support
 - **Segments:** NSE/BSE cash (CNC delivery, MIS intraday), NSE/BSE F&O (index and stock), MCX commodities, currency derivatives.
@@ -182,6 +194,9 @@ Required packs at launch: **India (NSE, BSE, MCX)**, US (NYSE, Nasdaq, CME, CBOE
 - Exchange calendars via `exchange_calendars` / `pandas_market_calendars`, overridden by rule-pack data.
 - Economic/event calendar (central bank decisions, CPI, budget day in India, earnings) used by the Risk Engine's event blackout (§8.3).
 
+> **As built.** A bundled calendar (Fed, BLS, ECB, BoE, BoJ, RBI, India budget; to 2026-12-31) is layered with the customer's `data/events.yaml`; an ended calendar fails closed for new entries (DECISIONS 94). Earnings are not bundled. External sources: Polygon (now Massive) and Alpha Vantage are implemented from current documentation, FMP is daily-history only (documentation could not be fetched; intraday refused), QuiverQuant is alternative data only, and **TrueData is not implemented** (its API documentation is not public; DECISIONS 98). Splits and bonuses are applied by a corporate-action runner from a customer file or adapter feed.
+
+
 ---
 
 ## 6. Strategy engine
@@ -198,6 +213,9 @@ Required packs at launch: **India (NSE, BSE, MCX)**, US (NYSE, Nasdaq, CME, CBOE
   7. Options premium selling with defined risk (spreads only, no naked short options) — US and India index options; disabled by default, requires the Aggressive profile and explicit opt-in
   8. AI-assisted swing: rule-based candidates, Claude review, Risk Engine sizing
 - Combining uncorrelated strategies is the main tool for lowering drawdown; the allocator (§7.3) and correlation limits (§8.3) enforce it.
+
+> **As built.** Strategy 7 (option spreads) is executable but **opt-in, live-only and Aggressive-profile-only** (the stricter of §6.7 and §8.2; DECISIONS 100): registry status `opt_in`, never offered by the wizard, cannot be backtested (no historical option data), Alpaca is the only adapter that lists option contracts so far, and a spread is opened as a pair, long leg first (DECISIONS 95, 96). Strategy 8's Claude review is opt-in per strategy and on by default for `ai_swing` when the AI layer is enabled (DECISIONS 92). Circuit locks are visible to strategies, which are told not to chase (`MarketView`).
+
 
 ---
 
@@ -235,6 +253,9 @@ candidate → walk-forward backtest → SHADOW alongside LIVE (≥ N signals or 
 - Every version is immutable and tagged; one-click rollback.
 - **Auto-demotion:** live drawdown > 1.5× backtested max, or expectancy turning negative over the last N trades → revert to last good version, alert customer.
 
+> **As built.** The running bot wires the loop end to end: configured strategies become the first live versions, the runner follows version changes without a restart, a shadow runner scores SHADOW candidates on live bars, the weekly job gets an evaluator over broker history, and the nightly allocation halves and flags any strategy with negative after-cost expectancy (G-05, G-06, G-07). Trades are recorded as whole round trips with every §7.1 field. Shadow results ignore costs beyond the stop-before-target rule (`docs/learning.md`).
+
+
 ---
 
 ## 8. RISK ENGINE (the core of the product)
@@ -260,6 +281,8 @@ candidate → walk-forward backtest → SHADOW alongside LIVE (≥ N signals or 
 | Max per instrument (% equity notional) | 10% | 15% | 25% |
 | Max per sector / correlated cluster | 25% | 35% | 50% |
 | Options strategies | off | spreads only | spreads only |
+
+> **As built.** §6.7 says the options strategy requires the Aggressive profile, while this table also lists "spreads only" for Balanced. The stricter reading is applied: the runner refuses an option spread under any profile but Aggressive, and the Risk Engine keeps options off for Conservative (DECISIONS 100).
 
 Customers may customize within seller ceilings. Values are defaults; document the reasoning in `docs/risk.md`.
 
@@ -295,6 +318,9 @@ Customers may customize within seller ceilings. Values are defaults; document th
 - Clock drift check.
 - Reconciliation mismatch → halt that adapter.
 
+> **As built.** A reduce-only protective exit passes the circuit breaker's cool-off, an "unreachable" reconciliation flag and a silent market-data feed; a real position mismatch or an authentication block still stops it (DECISIONS 93). Heartbeats for the stop watchdog tick every 2.5 s, independent of the 45 s OMS cycle (BUG-051: before this fix the heartbeat lapsed about three quarters of the time and exits were refused). An outage monitor raises prolonged-outage alerts on its own timer and can auto-flatten (off by default). The margin monitor closes the largest-risk position first at critical margin and closes a spread as a pair, short leg first (BUG-048). The consecutive-loss breaker is fed per round trip.
+
+
 ### 8.4 Kill switch
 Available from dashboard, CLI, Telegram `/kill`, and a local hotkey. Two actions: **Freeze** (cancel all open orders, block new orders) and **Flatten** (Freeze + close all positions at market, respecting market rules and slicing). Must complete across all adapters within 5 seconds in tests. Re-arming requires dashboard login + 2FA.
 
@@ -319,6 +345,9 @@ Available from dashboard, CLI, Telegram `/kill`, and a local hotkey. Two actions
 - Auto-slice orders above exchange freeze quantities or a % of average volume; slices tracked as children of one parent.
 - Limit-first execution with configurable chase logic; market orders only for exits and kill switch, with protection where the venue supports it.
 - Bracket/OCO emulation when the broker lacks native support.
+
+> **As built.** Option spreads are the one multi-leg order: the long leg first, the short leg only after the long has filled, closed short leg first, guarded as a pair (no per-leg stop), and repaired on restart (`bot/oms/spreads.py`; DECISIONS 96; BUG-046).
+
 
 ### 9.4 Reconciliation and crash recovery
 - Every 30–60 s: compare internal positions and open orders with the broker. Mismatch → halt that adapter, alert, show a resolution screen.
@@ -362,6 +391,9 @@ Claude is advisory and never in the order path.
 
 **Prompt-injection defense:** news, webhook payloads, Telegram text, and any external content are untrusted data — delimited, labelled as data, and unable to change settings or cause orders. Tested with injection fixtures.
 
+> **As built.** The reviewer and the reflection loop run inside the bot (a lesson per closed trade, a daily summary; lessons persist on disk). An AI review that fails, times out or runs out of budget skips the *trade*, never the Risk Engine. Bot-initiated actions are audited with the source `system`.
+
+
 ---
 
 ## 13. Control surfaces
@@ -371,6 +403,9 @@ Claude is advisory and never in the order path.
 - **Webhooks:** HMAC-signed, timestamped, replay-protected.
 - **Notifications:** email and Telegram; optional SMS via customer-provided provider.
 
+> **As built.** Fills are pushed to every configured channel. The dashboard API and the local control socket have a per-address / per-user request rate limit (default 60 per minute, configurable; 0 disables).
+
+
 ---
 
 ## 14. Security
@@ -378,6 +413,9 @@ Claude is advisory and never in the order path.
 - Dashboard: password + TOTP 2FA, HTTPS, session timeout, IP allowlist option.
 - Broker sockets bound to localhost; crypto API keys with withdrawals disabled (preflight checks key permissions where the exchange exposes them).
 - Encrypted DB backups; `pip-audit` and dependency pinning in CI; signed release artifacts.
+
+> **As built.** `bot backup create|list|verify|restore` and a daily loop make encrypted SQLite backups (AES-256-GCM in authenticated chunks, scrypt key from the secret `backup_passphrase`); PostgreSQL installs use `pg_dump`. One dependency advisory with no upgrade path (multidict, via `ccxt`) is mitigated and listed explicitly in the audit (BUG-049, DECISIONS 99).
+
 
 ---
 
@@ -426,6 +464,9 @@ Every item below needs code that prevents it and a test that proves it. Track st
   - *Standard:* 1 broker, core strategies, dashboard, Telegram
   - *Pro:* all adapters, full strategy library, learning loop, AI layer
   - *Enterprise / white-label:* branding, multi-account, priority support
+
+> **As built.** Tiers are enforced when a LIVE bot starts: brokers are counted by adapter type, a second account of the same broker needs the multi-account feature (`max_accounts` per broker), and the strategy, learning and AI features are checked against the license; every violation is listed together. PAPER is unrestricted. White-label currently means the licensed product name on the dashboard.
+
 - **Reports customers love:** daily and weekly PDF/Telegram reports, monthly performance statement, tax-lot export.
 - **Docs site:** per-broker quick-starts (including every Indian broker), risk guide, strategy explanations, troubleshooting, FAQ, video-script outlines.
 - **Transparency pack:** reproducible walk-forward reports with out-of-sample periods labelled; a dated live or paper track record from the seller's own account.
@@ -468,9 +509,34 @@ Every item below needs code that prevents it and a test that proves it. Track st
 - [ ] 14-day soak: no memory growth trend, no unreconciled state.
 - [ ] Zero return guarantees in any text.
 
+> **Status.** The boxes are left unticked on purpose: evidence for each criterion, what passed, and what is blocked (the 14-day soak, the live validation, broker sandboxes) is in `RELEASE_READINESS.md`, not in this file.
+
+
 ---
 
 ## 19. Deliverables
 Source code, full test suite, Docker deployment, dashboard, Telegram bot, CLI, Adapter SDK, market rule packs, strategy library with reports, docs site, `DECISIONS.md`, `docs/bug-matrix.md`, `DISCLAIMER.md`, `LICENSE` (EULA), `SELLING_CHECKLIST.md` (per-jurisdiction steps the seller must complete, including India empanelment and registration), and release scripts.
 
 **Start with Milestone 1.** After each milestone, report what was built, test results, open risks, and the next step.
+
+---
+
+## Appendix A — As-built index (added after Task 7)
+
+| Where | Requirement | As built | Reference |
+|---|---|---|---|
+| §3 | React or HTMX dashboard | FastAPI + plain JavaScript | DECISIONS 91 |
+| §3 | Prometheus metrics | `/metrics`, bearer token | SPEC_GAPS G-01 |
+| §5 | Event calendar | bundled to 2026-12-31, ended calendar fails closed | DECISIONS 94 |
+| §5 | TrueData | not implemented (documentation not public) | DECISIONS 98 |
+| §6.7 | Option spreads | opt-in, live only, Alpaca only, not backtestable | DECISIONS 95, 96 |
+| §6.7 / §8.2 | Spreads: Aggressive profile (§6.7) vs "spreads only" for Balanced (§8.2) | the stricter applies: Aggressive only | DECISIONS 100 |
+| §6.8 | Claude review | opt-in per strategy; on for `ai_swing` | DECISIONS 92 |
+| §8.3 | Protective exits during an outage | pass the circuit cool-off and "unreachable" flags | DECISIONS 93 |
+| §8.3 | Pre-send rule check | cannot-check never blocks a reduce-only order | DECISIONS 97 |
+| §8.3 | Heartbeats | stop watchdog ticks every 2.5 s | BUG-051 |
+| §14 | Encrypted backups | SQLite built in; PostgreSQL via `pg_dump` | SPEC_GAPS G-02 |
+| §14 | Dependency audit | one explicit, mitigated exception | BUG-049, DECISIONS 99 |
+| §16 | Tiers | enforced at LIVE start-up; accounts per broker | SPEC_GAPS G-20 |
+| §17.14, §18 | 14-day soak, live validation | blocked on the seller's hardware and account | RELEASE_READINESS.md |
+
