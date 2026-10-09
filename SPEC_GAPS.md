@@ -52,7 +52,7 @@ rows are 🟡 even though the library code and its tests are complete.
 
 | SPEC § | Requirement | Status | Evidence | Action |
 |---|---|---|---|---|
-| 2 | Optimise out-of-sample MAR (Calmar), secondary Sortino, subject to max-drawdown limit, minimum trades, positive after-cost expectancy | ✅ | `bot/learning/optimizer.py`, `promotion.py::compare`; `tests/learning/test_optimizer.py`; the running bot's weekly job now has an evaluator over broker history (`tests/runtime/test_learning_runtime.py::test_the_weekly_job_has_an_evaluator_and_loads_history`) | G-07 closed |
+| 2 | Optimise out-of-sample MAR (Calmar), secondary Sortino, subject to max-drawdown limit, minimum trades, positive after-cost expectancy | ✅ | `bot/learning/optimizer.py`, `promotion.py::beats`; `tests/learning/test_optimizer.py`; the running bot's weekly job now has an evaluator over broker history (`tests/runtime/test_learning_runtime.py::test_the_weekly_job_has_an_evaluator_and_loads_history`) | G-07 closed |
 | 2 | Win rate reported, never optimised alone; profit factor and expectancy reported | ✅ | `bot/learning/analytics.py`, `bot/backtest/metrics.py`; `tests/learning/test_analytics_regime.py` | — |
 | 2 | Optimisation uses costs measured from the journal | ✅ | `bot/learning/loop.py::run_weekly` (`calibrate_costs(measured_costs(...))`); `tests/learning/test_loop.py`; fee-rate units: BUG-041 | — |
 | 2 | Negative after-cost expectancy over the last N trades → allocator downweights and flags | ✅ | `downweight_negative_expectancy` in the nightly allocation (size x0.5 over the last 30 trades, at least 10), flags raised as alerts by the running bot; `tests/learning/test_allocation.py::test_negative_after_cost_expectancy_is_downweighted_and_flagged`, `tests/runtime/test_feeds_app.py::test_the_nightly_report_is_acted_on` | G-05 closed |
@@ -161,14 +161,14 @@ rows are 🟡 even though the library code and its tests are complete.
 | SPEC § | Requirement | Status | Evidence | Action |
 |---|---|---|---|---|
 | 7 | Tunes parameters and allocation only; never limits, profiles or ceilings | ✅ | `tests/risk/test_isolation.py`, `tests/learning/test_loop.py::test_the_loop_never_calls_approve_and_the_package_never_writes_limits_or_touches_keys` | — |
-| 7.1 | Per-trade: strategy+version, parameters hash, market, regime, signal vs order vs fill time, expected vs actual fill, all costs, MAE/MFE, holding time, AI verdict and thesis, exit reason, P&L in instrument and base currency | ✅ (AI verdict once G-08 passes it) | whole round trips with every field (migration 0005: entry fees, entry order, extremes, round-trip accumulators; `submit(attribution=)`); `tests/oms/test_trade_journal.py` (5); BUG-034, 035, 036, 039 fixed | G-06 closed |
+| 7.1 | Per-trade: strategy+version, parameters hash, market, regime, signal vs order vs fill time, expected vs actual fill, all costs, MAE/MFE, holding time, AI verdict and thesis, exit reason, P&L in instrument and base currency | ✅ | whole round trips with every field (migration 0005: entry fees, entry order, extremes, round-trip accumulators; `submit(attribution=)`); `tests/oms/test_trade_journal.py` (5); the AI verdict and thesis reach the journal (`tests/runtime/test_ai_runtime.py::test_a_reduce_halves_the_size_and_the_verdict_is_kept_for_the_journal`); BUG-034, 035, 036, 039 fixed | G-06 closed |
 | 7.1 | Nightly analytics per strategy × market × regime (expectancy, win rate, payoff, PF, Sharpe, Sortino, MAR, max DD, slippage drift, cost drag) | ✅ | `bot/learning/analytics.py`; `tests/learning/test_analytics_regime.py` | (slippage depends on G-06) |
 | 7.2 | Explainable daily regime label (trend × volatility, optional HMM), stored on bars and trades | ✅ | `bot/learning/regime.py`; `tests/oms/test_core.py::test_the_regime_label_known_at_entry_is_stored_on_the_trade` | — |
 | 7.3 | Thompson-sampling allocation by regime, after-cost risk-adjusted rewards, cap, floor, weekly change, correlation penalty | ✅ | `tests/learning/test_allocation.py` | — |
 | 7.4 | Weekly walk-forward re-optimisation with min trades, plateaus, DSR, PBO, OOS ≥ 30 %, measured costs | ✅ | `tests/learning/test_optimizer.py`, `test_stats.py`; the running bot fetches history (`TradingApp.load_learning_history`) and builds a `BacktestEvaluator` per strategy | G-07 closed |
 | 7.5 | Monthly AI lesson distillation → candidates only | ✅ | `tests/learning/test_distill.py`; `build_app` gives the loop a `Distiller` when the AI layer is enabled (⛔ live model calls need the customer's key) | G-07 closed |
 | 7.6 | Promotion: candidate → walk-forward → SHADOW → customer approval → LIVE ramp → full | ✅ | `tests/learning/test_versions_promotion.py`; SHADOW scored by the running bot (`tests/runtime/test_learning_runtime.py`, 3 shadow tests); ramp completion from the Risk Engine's ramp status; approvals, rollbacks and demotions take effect without a restart (BUG-044) | G-07 closed |
-| 7.6 | Advance only if it beats the incumbent on OOS MAR without worse max DD | ✅ | `promotion.py::compare`; tests above | — |
+| 7.6 | Advance only if it beats the incumbent on OOS MAR without worse max DD | ✅ | `promotion.py::beats`; tests above | — |
 | 7.6 | Immutable tagged versions; one-click rollback | ✅ | `bot/learning/versions.py`; `rollback` op | — |
 | 7.6 | Auto-demotion on live DD > 1.5× backtested max or negative expectancy over N trades | ✅ | `tests/learning/test_loop.py`, `test_versions_promotion.py` | — |
 
@@ -318,7 +318,7 @@ All 30 rows have prevention code and a named passing test (`docs/bug-matrix.md`,
 |---|---|---|---|---|
 | 15.1-5, 7-12, 14-19, 21-25, 27-30 | as tabled | ✅ | `docs/bug-matrix.md` | Phase C re-check |
 | 15.6 | Daily instrument-master refresh | ✅ | daily reload, changed specs applied with an alert, new entries stop while the files are out of date; `tests/runtime/test_feeds_app.py::test_the_instrument_master_is_reloaded_when_the_day_changes` | G-14 closed |
-| 15.13 | Token buckets per adapter per endpoint, from docs | ✅ / ⛔ | several brokers' limits are UNVERIFIED until live | ⛔ |
+| 15.13 | Token buckets per adapter per endpoint, from docs | ✅ / ⛔ | several brokers' limits are UNVERIFIED until live | ⛔ each broker's real limits (Fyers, Saxo, Schwab and others) until a live account |
 | 15.20 | Corporate actions: detect, adjust stops and history, alert | ✅ | `bot/runtime/corporate.py::CorporateActionRunner` applies due splits/bonuses (positions, stops, the bars the bot keeps) from `data/corporate_actions.yaml` and any source offering `corporate_actions()`, once, 15 min before they take effect, with alerts; `tests/runtime/test_corporate_runtime.py` (4), `tests/oms/test_corporate_actions.py`. An automatic provider feed is G-17 | G-23 closed |
 | 15.26 | 14-day soak | ⛔ | harness ready, 2-hour soak passed (`TASK6_REPORT.md`); the 14-day run is the seller's | ⛔ hardware/time |
 
@@ -392,14 +392,22 @@ Evaluated one by one in Phase E (`RELEASE_READINESS.md`). Current state: as in `
 Counted over the requirement rows above (a row with two statuses counts as its worse code status; "✅, live check ⛔" means the code and its
 tests are complete and only a check against a real service remains).
 
-| Status | After Phase A |
-|---|---|
-| ✅ | 155 |
-| ✅, live check ⛔ | 10 |
-| 🟡 partial | 36 |
-| ❌ missing | 6 |
-| ⛔ blocked | 2 |
-| **Rows** | **209** |
+| Status | After Phase A | Final (after Task 7) |
+|---|---|---|
+| ✅ | 155 | 188 |
+| ✅, live check or another outside dependency ⛔ | 10 | 19 |
+| 🟡 partial | 36 | 0 |
+| ❌ missing | 6 | 0 |
+| ⛔ blocked (nothing buildable left) | 2 | 2 |
+| **Rows** | **209** | **209** |
+
+The exit gate (every requirement ✅ or ⛔ with a reason) holds: no row is 🟡 or ❌. The 21 rows that carry a ⛔ are code-complete and tested
+wherever code can be; each names what is needed (broker sandboxes and live accounts, TrueData documentation, a PostgreSQL server, SMTP/SMS accounts,
+the offline signing key, a lawyer, real data for strategy reports, a Docker host, and the two 14-day soak rows). `RELEASE_READINESS.md` repeats them.
+
+**How the final state was checked.** Besides the row-by-row work, the evidence column was audited mechanically: every file and every `file::test` cited in
+a row (about 300 file references, 47 of them to a specific test) was looked up in the repository, and every stale one corrected (`promotion.py::compare` is `beats`). The two `data/*.yaml` entries are
+customer files created at run time, not repository files. Work-list numbers G-21 and G-22 were never assigned; the list runs G-01 to G-20, G-23 and G-24.
 
 ## Phase B log
 
