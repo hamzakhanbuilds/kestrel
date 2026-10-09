@@ -32,6 +32,9 @@ Before every commit run the guard tests too: `tests/test_architecture.py tests/t
 * Registry status `opt_in` means executable but never offered by the wizard; enabling is a deliberate edit of the configuration.
 * Tests that asserted old limitations (options spreads "cannot be enabled", the wizard's "planned" wording) were replaced by equivalent tests of the new gate; none were deleted or skipped.
 
+## Soak
+Two 2-hour real-time soaks passed (7,201 s each, 23 injected connection drops, 0 crashes, flat memory and handles). The second traded throughout (137 closed trades); the first went idle after 9 minutes because the consecutive-loss breaker paused the synthetic strategy (BUG-052, harness fixed). The seller's 14-day run: `python tools/soak.py run --hours 336 --out soak-14d`.
+
 ## Blocked (⛔)
 See `RELEASE_READINESS.md`: the 14-day soak, the live validation on the seller's account, broker sandboxes, TrueData documentation, a PostgreSQL server, SMTP/SMS accounts, the offline signing key, a lawyer, India empanelment.
 
