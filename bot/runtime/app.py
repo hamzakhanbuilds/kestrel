@@ -437,6 +437,7 @@ class TradingApp:
                 ),
             )
         s.spawn("oms-cycle", self._oms_loop)
+        s.spawn("stop-watchdog", self._stop_watchdog_loop)
         s.spawn("corporate-actions", self._corporate_action_loop)
         s.spawn("instrument-master", self._master_loop)
         s.spawn("sessions", self._session_loop)
@@ -507,6 +508,21 @@ class TradingApp:
         while not self.stop_event.is_set():
             await run_cycle(self.oms)
             await self.sleep(self.oms.config.reconcile_interval.total_seconds())
+
+    async def _stop_watchdog_loop(self) -> None:
+        """The stop watchdog runs well inside its own heartbeat limit, not once per OMS cycle (BUG-051).
+
+        ``oms.stops`` goes silent after ``stop_heartbeat_max_silence`` (10 s) while the OMS cycle runs every
+        ``reconcile_interval`` (45 s); the Risk Engine refuses entries *and exits* while a heartbeat is missing,
+        so a watchdog that ticked once per cycle left the bot unable to act most of the time.  The tick is the
+        real audit (stops against positions), not a bare beat, so a stuck watchdog still shows as silence."""
+        interval = self.oms.config.stop_heartbeat_max_silence.total_seconds() / 4
+        while not self.stop_event.is_set():
+            try:
+                await self.oms.protection.tick()
+            except Exception as exc:  # one failed pass is reported; the next one is soon
+                self.oms.alert(AlertLevel.WARNING, "runtime.stop_watchdog_failed", repr(exc))
+            await self.sleep(interval)
 
     async def _session_loop(self) -> None:
         watcher = SessionWatcher(self.oms, self.registry)
