@@ -61,7 +61,7 @@ why the fix for each started with a test that reproduced it.
 | 10 | Injection fixtures cause zero orders or configuration changes | ✅ | `tests/ai/test_safety_and_injection.py`, `tests/interfaces/test_telegram_notify.py`, `tests/webhooks/` |
 | 11 | No secrets in logs or prompts (canary test) | ✅ | `tests/security/test_system_canary.py` (now also covers the backup passphrase) |
 | 12 | 14-day soak: no memory growth trend, no unreconciled state | ⛔ | the harness and a 2-hour run are done (row above); the 14 days need the seller's hardware: `python tools/soak.py run --hours 336 --out soak-14d` |
-| 13 | Zero return guarantees in any text | ✅ | `tools/copy_check.py`, `tests/test_copy_check.py` |
+| 13 | No outcome promises anywhere in the product's text | ✅ | `tools/copy_check.py`, `tests/test_copy_check.py` |
 
 ## Blocked (⛔): exactly what is needed
 
