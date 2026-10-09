@@ -13,20 +13,29 @@ a real broker account, a lawyer or two weeks of hardware is built and tested; wh
 | `ruff check .` | passed (0 findings) |
 | `ruff format --check .` | passed (551 files) |
 | `mypy` on `bot` (265 source files; strict on `bot/core`, `bot/risk`, `bot/oms`, `bot/markets`) | passed |
-| Full test suite with branch coverage | @@SUITE@@ |
-| Property tests (hypothesis): risk sizing 100,000 examples, a further 20,000 on rounding, stateful order-life model | passed, part of the suite (`tests/risk/test_sizing.py`, `tests/oms/test_properties.py`) |
+| Full test suite with branch coverage | **2,487 passed, 60 skipped** (live broker contract tests without credentials), no failures; 92 % line and branch coverage (27,970 statements). Run on the final commit. |
+| Property tests (hypothesis): risk sizing 100,000 examples (marked slow, but run by default), a further 20,000 at 20-digit precision, a stateful order-life model | passed, part of the suite (`tests/risk/test_sizing.py`, `tests/oms/test_properties.py`) |
 | Adversarial, chaos and crash-recovery suites | passed, part of the suite (`tests/risk/test_adversarial.py`, `test_chaos.py`; `tests/oms/test_crash.py`, `test_crash_chaos.py`) |
 | Contract suite (`tests/contract`) | the fake-transport adapter tests pass for every adapter; the live contract tests are skipped for adapters with no sandbox credentials in this environment (60 skips, each naming the missing variables) |
-| `bandit -r bot` | 0 medium or high findings; 68 low (asserts used for type narrowing, seeded simulation RNG, three fail-safe `except: pass`, constant names that look like passwords), each triaged as a false positive |
+| `bandit -r bot` | 0 medium or high findings; 70 low (asserts used for type narrowing, seeded simulation RNG, three fail-safe `except: pass`, constant names that look like passwords), each triaged as a false positive |
 | `pip-audit` on the locked, non-development set | clean except one advisory with no upgrade path (BUG-049), mitigated and listed explicitly |
 | Copy check (no promised returns anywhere) | passed |
 | No-float lint on money packages | passed |
 | Secrets scan | 0 findings |
-| 2-hour accelerated soak of the whole bot (4 paper adapters, an adapter connection dropped every 5 minutes) | @@SOAK@@ |
+| 2-hour accelerated soak of the whole bot (4 paper adapters, an adapter connection dropped every 5 minutes) | **IN PROGRESS when this was written: 59 of 120 minutes, 704 samples** - up to 5 positions open at once, 0 unprotected, 0 unreconciled, 0 crashes, memory 41-140 MB, 12 file handles, 2 threads, 24 tasks (all flat so far). The final verdict (`python tools/soak.py evaluate`) is recorded in the commit that follows; until then this row is **not a pass**. Two earlier attempts were invalid and are explained under BUG-050 and BUG-051 |
 
 ## SPEC gap totals
 
-@@GAPS@@
+209 requirement rows in `SPEC_GAPS.md`, every one checked against code and tests (the evidence cited in each row was also looked up mechanically):
+
+| Status | Rows |
+|---|---|
+| ✅ done | 188 |
+| ✅ code complete, one outside dependency still ⛔ (sandbox, account, server, lawyer, data) | 19 |
+| ⛔ blocked, nothing buildable left (the two 14-day soak rows) | 2 |
+| 🟡 partial or ❌ missing | 0 |
+
+At the start of Task 7 the same table read 155 ✅, 10 ✅ with a live check, 36 🟡, 6 ❌ and 2 ⛔.
 
 ## Bugs, Tasks 6 and 7
 
