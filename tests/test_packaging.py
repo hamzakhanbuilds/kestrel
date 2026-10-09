@@ -135,3 +135,16 @@ def test_the_host_identity_reaches_the_container_through_the_installer_not_a_fil
         and "BOT_MACHINE_ID" in (DEPLOY / "install.ps1").read_text()
     )
     assert "BOT_MACHINE_ID" in (DEPLOY / ".env.example").read_text()
+
+
+def test_every_github_workflow_is_valid_yaml() -> None:
+    """BUG-053: ci.yml had an unquoted colon in a step name, so GitHub refused to run it (found on the first push)."""
+    import yaml  # noqa: PLC0415
+
+    workflows = sorted((ROOT / ".github" / "workflows").glob("*.y*ml"))
+    assert workflows
+    for path in workflows:
+        document = yaml.safe_load(path.read_text(encoding="utf-8"))
+        assert isinstance(document, dict) and "jobs" in document, path.name
+        for name, job in document["jobs"].items():
+            assert job.get("steps"), f"{path.name}: job {name} has no steps"

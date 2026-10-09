@@ -33,7 +33,7 @@ jobs:
         run: uv run python tools/copy_check.py
       - name: Types (mypy; strict in core, risk, oms, markets)
         run: uv run mypy bot
-      - name: Tests with coverage (the 100,000-case property test runs in its own step: under coverage it takes far too long)
+      - name: Tests with coverage (the 100,000-case property test runs in its own step because it takes far too long under coverage)
         run: uv run pytest -m "not slow" --cov=bot --cov-branch --cov-report=term-missing --cov-fail-under=80
       - name: Coverage targets (risk 95 %, OMS 90 %; lines and branches)
         run: |

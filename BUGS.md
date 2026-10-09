@@ -514,3 +514,14 @@ Numbering continues from Task 6. "Found by: Task 7 Phase A" means found while co
 - Fix: the harness signs its own limits with the consecutive-loss limit out of reach (the loss-percentage halts stay).
 - Regression test: `tests/test_soak.py::test_the_soak_strategy_cannot_be_paused_by_the_consecutive_loss_breaker`.
 - Status: fixed
+
+### BUG-053 — The CI workflow file was invalid YAML, so CI could never run
+- Severity: MEDIUM (release process; no effect on the bot)
+- Area: packaging / CI (`.github/workflows/ci.yml`)
+- Found by: the first push to GitHub (the run failed in 0 s: "workflow file issue")
+- Reproduction: `yaml.safe_load` of the file fails at line 36: a step name contained "step: under coverage", and an unquoted colon followed by a space is a YAML mapping separator.
+- Expected vs actual: CI lints, type-checks, tests and audits every push; actual: GitHub refused to start it. The file had been written and described as "CI" without ever being run or parsed.
+- Root cause: nothing in the test suite parsed the workflow files.
+- Fix: the step name no longer contains a colon.
+- Regression test: `tests/test_packaging.py::test_every_github_workflow_is_valid_yaml` (confirmed to fail on the old file).
+- Status: fixed
