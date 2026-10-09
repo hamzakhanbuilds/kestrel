@@ -394,7 +394,10 @@ def _build(
         token_keys=StaticKeyProvider(b"T" * 32),
         totp_secrets=MemoryTotpSecrets(),
         ntp=lambda servers, drift: ClockCheck(True, D(2), "soak", D(500), "ok"),
-        oms_config=OmsConfig(reconcile_interval=timedelta(seconds=max(2.0, bar_seconds * 4))),
+        oms_config=OmsConfig(
+            # never slower than production (45 s): a slower cycle hides timing bugs such as BUG-051
+            reconcile_interval=timedelta(seconds=min(45.0, max(2.0, bar_seconds * 4)))
+        ),
     )
     app.warmup_seconds, app.bar_poll_seconds = 2.0, max(0.05, bar_seconds / 4)
 

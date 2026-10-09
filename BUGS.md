@@ -491,3 +491,15 @@ Numbering continues from Task 6. "Found by: Task 7 Phase A" means found while co
 - Fix: the lead is computed from the speed-up (none at one real minute per bar), and a run whose lead would leave the poll window is refused up front with the advice to raise `--bar-seconds`.
 - Regression tests: the two tests above (a 14-day real-time run starts within a day of now; a 10-day lead is refused).
 - Status: fixed
+
+### BUG-051 — The stop watchdog's heartbeat lapsed most of the time, so the Risk Engine refused entries and exits
+- Severity: CRITICAL
+- Area: OMS / Risk Engine heartbeats (pre-existing since the OMS was written; not introduced by Task 7)
+- Found by: Task 7 Phase E (the first real-time soak placed no orders; a probe on the real clock, then on the pre-Task-7 baseline, showed the same)
+- Reproduction: `tests/runtime/test_stop_watchdog_cadence.py::test_bug_051_*`; with production defaults the probe reported `oms.stops` missing at 8 s, 12 s, 16 s ... 40 s of every 45 s cycle, identically on commit 4e50317.
+- Expected vs actual: a healthy bot is never "missing a heartbeat"; actual: `oms.stops` has a 10 s limit but was beaten only inside `run_cycle`, which runs every 45 s. While a heartbeat is missing the Risk Engine rejects new entries (`_c_mode_and_state`) **and exits** (`_c_exit_state`, `for_exit=True`), so about three quarters of the time a synthetic stop firing or a strategy exit was refused (native broker-side stops were unaffected). Fail-closed, but a bot that cannot close a position is not safe.
+- Root cause: the watchdog's cadence was tied to the reconcile interval; every test and the earlier soak ran with a 1-2 s cycle, which hid it.
+- Fix: a separate `stop-watchdog` loop runs `protection.tick()` (the real audit, not a bare beat) every quarter of the heartbeat limit (2.5 s); the soak harness no longer runs a slower OMS cycle than production (45 s).
+- Sweep for the same pattern: `feed` (60 s limit, 30 s poll), `broker:*` (120 s, 30 s), `oms` (3 x 45 s) all beat well inside their limits; verified on the real clock with a genuine 45 s cycle (160 s, zero lapses).
+- Regression tests: the two tests above and `tests/test_soak.py::test_bug_051_*`.
+- Status: fixed

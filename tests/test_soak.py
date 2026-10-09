@@ -212,3 +212,10 @@ def test_bug_050_an_accelerated_soak_the_bot_could_not_read_is_refused_up_front(
         soak._build(  # noqa: SLF001
             tmp_path, seed=1, bar_seconds=0.5, expected_bars=14_450, adapters=1, per_adapter=1
         )
+
+
+def test_bug_051_the_soak_never_runs_a_slower_oms_cycle_than_production(tmp_path: Path) -> None:
+    world = soak._build(  # noqa: SLF001
+        tmp_path, seed=1, bar_seconds=60.0, expected_bars=200, adapters=1, per_adapter=1
+    )
+    assert world.app.oms.config.reconcile_interval.total_seconds() <= 45
