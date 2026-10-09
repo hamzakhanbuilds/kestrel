@@ -33,10 +33,13 @@ a real broker account, a lawyer or two weeks of hardware is built and tested; wh
 | | Found | Fixed | Mitigated | Open | Won't fix |
 |---|---|---|---|---|---|
 | Task 6 | 33 (5 critical, 12 high, 13 medium, 3 low) | 33 | 0 | 0 | 0 |
-| Task 7 | 16 (0 critical, 7 high, 6 medium, 3 low) | 15 | 1 (BUG-049, a dependency advisory) | 0 | 0 |
-| **Total** | **49** | **48** | **1** | **0** | **0** |
+| Task 7 | 18 (1 critical, 7 high, 7 medium, 3 low) | 17 | 1 (BUG-049, a dependency advisory) | 0 | 0 |
+| **Total** | **51** (6 critical, 19 high, 20 medium, 6 low) | **50** | **1** | **0** | **0** |
 
-Every critical and high bug has a regression test (`BUGS.md` names it). The three high-severity bugs found in this task's own new
+Every critical and high bug has a regression test (`BUGS.md` names it).
+
+**The one critical bug of Task 7 (BUG-051) was not new code.** The stop watchdog's heartbeat has a 10-second limit but was beaten only once per 45-second OMS cycle, so with default settings the Risk Engine saw "missing heartbeat" about three quarters of the time and rejected new entries *and exits* (a synthetic stop firing included; broker-side stops were unaffected). It was invisible because every test and the earlier soak ran with a 1-2 second cycle. It surfaced only when the Phase E soak, run in real time, placed no orders; a probe on the real clock reproduced it, and the same probe on the pre-Task-7 baseline showed it was already there. The fix is a dedicated watchdog loop that ticks every 2.5 seconds, verified on the real clock with a genuine 45-second cycle (160 seconds, no lapse). The soak harness itself had two defects of its own (BUG-050: virtual time could start outside the window the bot reads, which would also have made the seller's 14-day run deliver nothing; and an OMS cycle slower than production's), both fixed.
+ The three high-severity bugs found in this task's own new
 code (BUG-046, 047, 048) were all failures of the *safe-close* rule: an option spread being unwound by the order-system cycle while it
 was being opened, a position that could not be closed when its instrument had left the daily files, and a margin close that could sell
 one leg of a spread. They were found by reviewing each automatic closer against the new spread rule, not by a failing test, which is
@@ -80,4 +83,6 @@ why the fix for each started with a test that reproduced it.
 5. **A dependency advisory remains** (multidict, BUG-049): not reachable by this product and mitigated, but it should be removed from the exceptions list when `ccxt` allows a newer multidict.
 6. **The learning loop and the AI are advisory by construction**, but they are only as good as the history they see; their first weeks should be watched.
 7. **Rule-pack numbers (fees, tick tables, limits) are dated.** They carry sources and `valid_until`; the bot warns when fee data or the event calendar is about to end (US fee data ends 2026-12-31; the bundled event calendar ends 2026-12-31).
-8. **Disk and iCloud.** The development copy of this repository lives on a synced desktop; a full disk damaged its git database during Task 7 (repaired by a fresh clone). Keep production installs and the seller's repository outside synced folders.
+8. **Breeze quote freshness.** Breeze quotes are polled every 10 seconds while the default freshness limit is 5 seconds, so entries on ICICI Breeze are refused as stale about half the time (fail-closed, never a wrong trade). Before using it, set `market_data.stale_quote_overrides` for XNSE/XBOM or lower `poll_seconds`, within the broker's rate limit (not verifiable without an account).
+9. **Long-run timing is the least-tested dimension.** BUG-051 hid for the whole project because tests use fixed clocks and short cycles. The soak (2 hours here, 14 days for the seller) is the only check that exercises real cadences; treat a clean 14-day run as a release condition, not a formality.
+10. **Disk and iCloud.** The development copy of this repository lives on a synced desktop; a full disk damaged its git database during Task 7 (repaired by a fresh clone). Keep production installs and the seller's repository outside synced folders.

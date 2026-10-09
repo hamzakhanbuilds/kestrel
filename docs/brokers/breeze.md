@@ -36,3 +36,6 @@ Checksum header format (`token ` prefix) and session-token handling; master colu
 `Lotsize`/`LotSize`, `TickSize`, `InstrumentName`, `ExpiryDate` `dd-Mon-yyyy`, `StrikePrice`, `OptionType`); `user_remark` length;
 whether `Status`/`Error` carry the codes assumed; the trade-list shape (unused); order-list date format and timestamps;
 `stoploss`/`validity_date` semantics; quote response shape (list vs object); funds semantics; token lifetime.
+
+## Quote freshness
+Breeze quotes are polled (`poll_seconds`, default 10). The Risk Engine refuses entries on a quote older than `market_data.stale_quote_seconds` (default 5), so with the defaults about half of all entries on Breeze are refused as stale. Raise the limit for the Indian exchanges (`market_data.stale_quote_overrides: {XNSE: 12, XBOM: 12}`) or lower `poll_seconds` within the broker's rate limit. This could not be checked against a live account.
