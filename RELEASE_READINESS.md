@@ -13,7 +13,7 @@ a real broker account, a lawyer or two weeks of hardware is built and tested; wh
 | `ruff check .` | passed (0 findings) |
 | `ruff format --check .` | passed (551 files) |
 | `mypy` on `bot` (265 source files; strict on `bot/core`, `bot/risk`, `bot/oms`, `bot/markets`) | passed |
-| Full test suite with branch coverage | **2,487 passed, 60 skipped** (live broker contract tests without credentials), no failures; 92 % line and branch coverage (27,970 statements). Run on commit `2a4f4e5`; the commits after it change only the soak harness (`tools/soak.py`), its tests (`tests/test_soak.py`, 23 passing, re-run) and documents. |
+| Full test suite with branch coverage | **2,487 passed, 60 skipped** (live broker contract tests without credentials), no failures; 92 % line and branch coverage (27,970 statements). Run on commit `05f2cd5`; the commits after it change only the soak harness (`tools/soak.py`), its tests (`tests/test_soak.py`, 23 passing, re-run) and documents. |
 | Property tests (hypothesis): risk sizing 100,000 examples (marked slow, but run by default), a further 20,000 at 20-digit precision, a stateful order-life model | passed, part of the suite (`tests/risk/test_sizing.py`, `tests/oms/test_properties.py`) |
 | Adversarial, chaos and crash-recovery suites | passed, part of the suite (`tests/risk/test_adversarial.py`, `test_chaos.py`; `tests/oms/test_crash.py`, `test_crash_chaos.py`) |
 | Contract suite (`tests/contract`) | the fake-transport adapter tests pass for every adapter; the live contract tests are skipped for adapters with no sandbox credentials in this environment (60 skips, each naming the missing variables) |

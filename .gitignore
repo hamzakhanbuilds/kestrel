@@ -20,3 +20,6 @@ build/
 *.db-wal
 *.db-shm
 .DS_Store
+
+# local tooling
+.claude/
