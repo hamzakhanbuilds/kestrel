@@ -485,3 +485,56 @@ def test_metrics_text_is_well_formed_and_carries_no_secrets(
     assert "s3cret-token" not in body
     for line in body.splitlines():
         assert line.startswith("#") or len(line.rsplit(" ", 1)) == 2  # name{labels} value
+
+
+# ------------------------------------------------------------------ installable phone app (PWA)
+def _png_size(data: bytes) -> tuple[int, int]:
+    assert data[:8] == b"\x89PNG\r\n\x1a\n", "not a PNG"
+    return int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")
+
+
+def test_the_dashboard_is_an_installable_app_on_android_and_ios(site: Site) -> None:
+    import json  # noqa: PLC0415
+
+    res = site.client.get("/manifest.webmanifest")  # public: it holds no account data
+    assert res.status_code == 200 and res.headers["content-type"].startswith(
+        "application/manifest+json"
+    )
+    manifest = json.loads(res.text)
+    assert manifest["display"] == "standalone" and manifest["start_url"] == "/"
+    assert manifest["name"] and manifest["short_name"] and manifest["scope"] == "/"
+    sizes = {}
+    for icon in manifest["icons"]:
+        png = site.client.get(icon["src"])
+        assert png.status_code == 200 and png.headers["content-type"] == "image/png"
+        sizes[icon["sizes"], icon.get("purpose", "any")] = _png_size(png.content)
+    assert sizes["192x192", "any"] == (192, 192) and sizes["512x512", "any"] == (512, 512)
+    assert sizes["512x512", "maskable"] == (512, 512)  # Android adaptive icons
+    index = site.client.get("/").text
+    assert 'rel="manifest"' in index and 'rel="apple-touch-icon"' in index  # iOS reads these
+    apple = site.client.get("/static/apple-touch-icon.png")
+    assert _png_size(apple.content) == (180, 180)
+
+
+def test_the_security_policy_allows_only_a_same_origin_manifest(site: Site) -> None:
+    csp = site.client.get("/").headers["content-security-policy"]
+    assert "manifest-src 'self'" in csp and "default-src 'none'" in csp
+    assert "'unsafe-inline'" not in csp and "'unsafe-eval'" not in csp
+    assert "worker-src" not in csp or "worker-src 'self'" in csp
+
+
+def test_the_service_worker_never_touches_the_api_or_a_money_screen(site: Site) -> None:
+    """A stale kill-switch state or P&L from a cache would be dangerous: only the static shell is ever cached."""
+    res = site.client.get("/sw.js")
+    assert res.status_code == 200 and res.headers["content-type"].startswith("text/javascript")
+    assert "no-cache" in res.headers["cache-control"]
+    source = res.text
+    assert 'startsWith("/api/")' in source  # API calls are never intercepted
+    assert 'request.method !== "GET"' in source  # nor is any write
+    assert "cache.put" not in source.replace(
+        "shell.put", ""
+    )  # only the named shell cache is written
+    assert (
+        "/api" not in source.split("SHELL = [")[1].split("]")[0]
+    )  # and the shell list holds no API path
+    assert "serviceWorker.register" in site.client.get("/static/app.js").text

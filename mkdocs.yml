@@ -24,6 +24,7 @@ nav:
       - Install: guides/install.md
       - Running on a VPS: guides/vps.md
       - Running on a small PC: guides/small-pc.md
+      - Phone app (Android and iOS): guides/mobile.md
       - Updates and rollback: guides/updates.md
   - Broker quick-starts:
       - India:
