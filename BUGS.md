@@ -525,3 +525,14 @@ Numbering continues from Task 6. "Found by: Task 7 Phase A" means found while co
 - Fix: the step name no longer contains a colon.
 - Regression test: `tests/test_packaging.py::test_every_github_workflow_is_valid_yaml` (confirmed to fail on the old file).
 - Status: fixed
+
+### BUG-054 — The dashboard showed money and prices with every internal decimal
+- Severity: MEDIUM (customer-facing; no effect on trading)
+- Area: dashboard (`bot/interfaces/static/app.js`)
+- Found by: capturing the real dashboard for the launch materials (paper mode, simulated data)
+- Reproduction: equity and P&L appeared as "24924.0949334427574342418322 9" and prices as "63579.5665351526670860245146 1": the page wrote the exact decimal strings the API returns.
+- Expected vs actual: amounts a person can read; actual: up to 28 decimals.
+- Root cause: no display formatting in the front end.
+- Fix: `money()` (2 decimals, thousands separators), `price()` (2 to 4 decimals, 6 significant digits under 1) and `qty()` (trailing zeros trimmed) for every money, price and quantity cell. Display only: the API and the journal keep exact decimals.
+- Regression test: `tests/interfaces/test_dashboard.py::test_bug_054_money_and_prices_are_rounded_for_display`.
+- Status: fixed

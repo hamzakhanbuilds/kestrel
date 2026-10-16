@@ -106,6 +106,25 @@ function renderStatus(s) {
   }
 }
 
+// Display formatting only: the bot keeps exact decimals; people read rounded ones.
+function money(v) {
+  if (v === null || v === undefined || v === "") return "\u2014";
+  const n = Number(v);
+  return Number.isFinite(n) ? n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : String(v);
+}
+function price(v) {
+  if (v === null || v === undefined || v === "") return "\u2014";
+  const n = Number(v);
+  if (!Number.isFinite(n)) return String(v);
+  return Math.abs(n) >= 1
+    ? n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 4 })
+    : n.toLocaleString("en-US", { maximumSignificantDigits: 6 });
+}
+function qty(v) {
+  const n = Number(v);
+  return Number.isFinite(n) ? n.toLocaleString("en-US", { maximumFractionDigits: 8 }) : String(v);
+}
+
 function renderPositions(rows) {
   const body = $("positions").querySelector("tbody");
   body.replaceChildren();
@@ -113,14 +132,14 @@ function renderPositions(rows) {
     const close = el("button", { onclick: (e) => guarded(e.target, async () => {
       if (!confirm("Close the whole position in " + p.instrument_key + "?")) return;
       await api("/api/close-position", { body: { adapter: p.adapter, instrument_key: p.instrument_key, fraction: "1" } }); refresh(); }) }, "Close");
-    body.append(el("tr", {}, el("td", {}, p.adapter), el("td", {}, p.instrument_key), el("td", {}, p.quantity), el("td", {}, p.avg_price),
-      el("td", {}, p.stop_price ? p.stop_price + " (" + p.stop_kind + ")" : "NO STOP"), el("td", {}, p.mark_price), el("td", {}, p.unrealized_pnl), el("td", {}, close)));
+    body.append(el("tr", {}, el("td", {}, p.adapter), el("td", {}, p.instrument_key), el("td", {}, qty(p.quantity)), el("td", {}, price(p.avg_price)),
+      el("td", {}, p.stop_price ? price(p.stop_price) + " (" + p.stop_kind + ")" : "NO STOP"), el("td", {}, price(p.mark_price)), el("td", {}, money(p.unrealized_pnl)), el("td", {}, close)));
   }
 }
 
 function renderPnl(p) {
-  kv($("pnl"), [["Equity (" + p.currency + ")", p.equity ? p.equity + (p.partial ? " (incomplete)" : "") : "—"],
-    ["Realized today", p.realized_today], ["Realized this week", p.realized_week], ["Realized total", p.realized_total]]);
+  kv($("pnl"), [["Equity (" + p.currency + ")", p.equity ? money(p.equity) + (p.partial ? " (incomplete)" : "") : "—"],
+    ["Realized today", money(p.realized_today)], ["Realized this week", money(p.realized_week)], ["Realized total", money(p.realized_total)]]);
 }
 
 function renderRisk(r) {

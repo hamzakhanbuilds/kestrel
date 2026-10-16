@@ -538,3 +538,28 @@ def test_the_service_worker_never_touches_the_api_or_a_money_screen(site: Site) 
         "/api" not in source.split("SHELL = [")[1].split("]")[0]
     )  # and the shell list holds no API path
     assert "serviceWorker.register" in site.client.get("/static/app.js").text
+
+
+def test_bug_054_money_and_prices_are_rounded_for_display(site: Site) -> None:
+    """The dashboard printed raw decimals ("24924.0949334427574342418322 9"): every money, price and quantity
+    cell now goes through a display formatter (the stored values stay exact)."""
+    js = site.client.get("/static/app.js").text
+    for raw in (
+        "p.equity +",
+        '["Realized today", p.realized_today]',
+        'el("td", {}, p.avg_price)',
+        'el("td", {}, p.mark_price)',
+        'el("td", {}, p.unrealized_pnl)',
+        'el("td", {}, p.quantity)',
+    ):
+        assert raw not in js, raw
+    for formatted in (
+        "money(p.equity)",
+        "money(p.realized_today)",
+        "price(p.avg_price)",
+        "price(p.mark_price)",
+        "money(p.unrealized_pnl)",
+        "qty(p.quantity)",
+        "price(p.stop_price)",
+    ):
+        assert formatted in js, formatted
