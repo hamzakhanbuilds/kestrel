@@ -113,6 +113,7 @@ ignore = [
 "bot/telemetry.py" = ["E501"]  # docstring prose
 "bot/oms/settlement.py" = ["E501"]  # docstring prose
 "bot/oms/corporate.py" = ["E501", "RUF002"]
+"bot/oms/baskets.py" = ["E501"]  # docstring prose and customer-facing wording
 "bot/oms/spreads.py" = ["E501"]  # docstring prose and alert texts
 "bot/backtest/universe.py" = ["E501"]
 "bot/interfaces/**" = ["E501", "PLR0911", "PLR0912", "PLR0915"]  # user-facing messages

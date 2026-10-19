@@ -118,6 +118,7 @@ class RiskContext:
     vol_target: VolTargetInputs | None = None
     brokerage_profile: str | None = None
     tags: dict[str, str] = field(default_factory=dict)
+    basket_id: str | None = None  # set when this order is one leg of a multi-account trade
 
     def account(self, adapter: str | None = None) -> AccountSnapshot | None:
         wanted = adapter or self.adapter

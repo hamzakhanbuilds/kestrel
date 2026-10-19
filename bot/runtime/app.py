@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import dataclasses
 import random
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -104,6 +105,7 @@ from bot.markets.pack import DataDrivenRulePack
 from bot.markets.registry import RulePackRegistry, build_registry
 from bot.markets.types import SessionState
 from bot.oms import OmsConfig, OmsKillSwitch, OrderManager, SessionWatcher
+from bot.oms.baskets import BasketManager
 from bot.oms.protection import STOP_HEARTBEAT
 from bot.oms.recovery import run_cycle
 from bot.risk.alerts import AlertLevel
@@ -189,6 +191,7 @@ class TradingApp:
     timeframes: dict[str, set[Timeframe]]
     licenses: LicenseManager | None = None
     account_registry: AccountRegistry | None = None
+    baskets: BasketManager | None = None
     control: ControlServer | None = None
     dashboard: Any = None  # the FastAPI app
     dashboard_auth: AuthService | None = None
@@ -276,6 +279,8 @@ class TradingApp:
         await self._load_specs(result)
         startup = await self.oms.start()
         result.recovery_ready = bool(getattr(startup, "ready", False))
+        if self.baskets is not None:
+            self.baskets.recover()  # open multi-account trades are followed again; an unsent leg is never sent now
         await self._start_surfaces()
         self._start_feeds()
         await self._warm_up()
@@ -511,6 +516,11 @@ class TradingApp:
     async def _oms_loop(self) -> None:
         while not self.stop_event.is_set():
             await run_cycle(self.oms)
+            if self.baskets is not None:
+                try:
+                    await self.baskets.refresh()
+                except Exception as exc:  # following a basket must never stop the OMS cycle
+                    self.oms.alert(AlertLevel.WARNING, "runtime.basket_refresh_failed", repr(exc))
             await self.sleep(self.oms.config.reconcile_interval.total_seconds())
 
     async def _stop_watchdog_loop(self) -> None:
@@ -1175,6 +1185,18 @@ def build_app(
     )  # fmt: skip
     oms.exit_gateway, oms.repricer = runner, runner
 
+    def evaluate_leg(signal: Any, account: str, basket_id: str) -> Any:
+        """The Risk Engine's decision for one leg of a basket: that account's own context, its own sizing."""
+        spec = oms.spec_for(signal.instrument.key)
+        if spec is None:
+            raise BuildError(f"unknown instrument {signal.instrument.key}")
+        ctx = builder.risk_context(spec, account, strategy_id=signal.strategy_id)
+        return system.engine.evaluate(signal, dataclasses.replace(ctx, basket_id=basket_id))
+
+    baskets = BasketManager(
+        oms, evaluate=evaluate_leg, mode_of=lambda _account: mode, now=clock.now
+    )
+
     kill = system.kill_switch(OmsKillSwitch(oms), clock)
     authorizer = UserTotp(totp)
 
@@ -1331,7 +1353,7 @@ def build_app(
         config=config, mode_store=mode_store, clock=clock, journal=journal, system=system, oms=oms, runner=runner, plane=plane,
         supervisor=Supervisor(sink, clock, sleep=sleep), adapters=built, registry=rules, guard=guard, bars=bars, quotes=quotes,
         accounts=accounts, clock_state=clock_state, master=master, gate=None, notifier=notifier, sink=sink,  # type: ignore[arg-type]
-        instruments=instruments, timeframes=timeframes, licenses=license_manager, account_registry=account_registry,
+        instruments=instruments, timeframes=timeframes, licenses=license_manager, account_registry=account_registry, baskets=baskets,
         control=ControlServer(plane, socket_path(data_dir)), dashboard=dashboard, dashboard_auth=dashboard_auth,
         telegram=telegram, learning=learning, ai=ai, sleep=sleep, ntp=ntp, events=events,
         learning_history=learning_history,

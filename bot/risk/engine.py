@@ -922,6 +922,7 @@ class RiskEngine:
             strategy_version=signal.strategy_version,
             signal_id=signal.signal_id,
             account_id=ctx.adapter,
+            basket_id=ctx.basket_id,
             created_at=ctx.now,
         )
         violations = w.pack.validate(request, spec, ctx.market)
