@@ -41,6 +41,7 @@ class TestExits:
         assert d.approved and d.approved_order.kind is ApprovalKind.EXIT  # type: ignore[union-attr]
         assert [c.name for c in d.checks] == [
             "inputs",
+            "account",
             "exit_state",
             "exit_integrity",
             "market_rules",

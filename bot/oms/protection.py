@@ -425,6 +425,7 @@ class ProtectionManager:
             reduce_only=True,
             strategy_id=prot.strategy_id,
             strategy_version="protect",
+            account_id=adapter,
             created_at=self.m.clock.now(),
         )
         kind = "stop" if otype is OrderType.STOP else "target"

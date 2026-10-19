@@ -139,6 +139,7 @@ def order(
     product: ProductType = ProductType.CASH,
     reduce_only: bool = False,
     mode: Mode = Mode.LIVE,
+    account_id: str | None = None,
 ) -> OrderRequest:
     return OrderRequest(
         client_order_id=new_client_order_id(mode),
@@ -153,5 +154,6 @@ def order(
         reduce_only=reduce_only,
         strategy_id="test",
         strategy_version="1",
+        account_id=account_id,
         created_at=NOW,
     )

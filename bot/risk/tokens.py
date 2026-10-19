@@ -104,6 +104,7 @@ def _bound_fields(request: OrderRequest) -> dict[str, Any]:
         "strat": request.strategy_id,
         "sver": request.strategy_version,
         "parent": request.parent_client_order_id,
+        "acct": request.account_id,
     }
 
 

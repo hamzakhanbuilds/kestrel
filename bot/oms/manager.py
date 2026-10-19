@@ -323,6 +323,19 @@ class OrderManager:
                 ),
             )
             raise ApprovalRejectedError(str(exc)) from exc
+        if (
+            verified.request.account_id != adapter
+        ):  # one order, one account: a token is never usable on another account
+            self.alert(
+                AlertLevel.CRITICAL,
+                "oms.account_mismatch",
+                f"order refused: approved for account {verified.request.account_id!r}, "
+                f"submitted to {adapter!r}",
+                client_order_id=verified.request.client_order_id,
+            )
+            raise ApprovalRejectedError(
+                f"the approval is for account {verified.request.account_id!r}, not {adapter!r}"
+            )
         self._gate(verified, adapter)
         req = verified.request
         self.beat()
@@ -1193,6 +1206,7 @@ class OrderManager:
             reduce_only=True,
             strategy_id=pos.strategy_id,
             strategy_version="exit",
+            account_id=adapter,
             created_at=self.clock.now(),
         )
         approved = await self.exit_gateway.approve_exit(request, adapter)

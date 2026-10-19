@@ -302,6 +302,7 @@ def _adopt(m: OrderManager, adapter: str, bo: BrokerOrder) -> str | None:
             product=ProductType.CASH,
             strategy_id="orphan",
             strategy_version="adopted",
+            account_id=adapter,
             created_at=m.clock.now(),
         )
     except ValueError:

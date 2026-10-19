@@ -466,6 +466,20 @@ async def test_submitting_the_same_approved_order_twice_returns_the_existing_ord
     assert again is not None and again.client_order_id == first.client_order_id
 
 
+async def test_an_approval_for_one_account_is_refused_on_another_and_nothing_is_sent(
+    rig: Rig,
+) -> None:
+    from bot.oms.errors import ApprovalRejectedError
+
+    await rig.start()
+    approved = rig.approve()
+    assert approved.request.account_id == ADAPTER
+    with pytest.raises(ApprovalRejectedError, match="account"):
+        await rig.manager.submit(approved, adapter="zerodha")
+    assert rig.manager.get_order(approved.request.client_order_id) is None
+    assert not any(c.startswith("place:") for c in rig.broker.calls)
+
+
 # ------------------------------------------------------------------ circuit breaker and adapter blocking
 async def test_circuit_opens_after_repeated_failures_then_recovers(rig: Rig) -> None:
     from datetime import timedelta

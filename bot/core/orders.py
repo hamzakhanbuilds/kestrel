@@ -116,6 +116,9 @@ class OrderRequest(BaseModel):
     strategy_version: str
     signal_id: str | None = None
     parent_client_order_id: str | None = None
+    account_id: str | None = (
+        None  # the one account this order is for; the approval token is bound to it
+    )
     created_at: UtcDatetime
 
     @model_validator(mode="after")

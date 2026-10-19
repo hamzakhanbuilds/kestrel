@@ -260,6 +260,7 @@ class KillSwitchController:
             side=side,
             order_type=order_type,
             quantity=abs(target.position_quantity),
+            account_id=target.adapter,
             limit_price=limit,
             product=target.product,
             reduce_only=True,

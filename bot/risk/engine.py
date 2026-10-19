@@ -94,7 +94,10 @@ class _Work:
     short_ctx: RiskContext | None = None
     snapshot: LimitsSnapshot | None = None
     pack: RulePack | None = None
-    equity: Money | None = None
+    equity: Money | None = None  # the whole portfolio (every account), base currency
+    account_equity: Money | None = (
+        None  # the order's own account, base currency: sizing and per-account limits use this
+    )
     entry_price: Decimal | None = None
     fx_rate: Decimal | None = None
     sizing: SizingResult | None = None
@@ -177,7 +180,9 @@ class RiskEngine:
         self._recon = reconciliation
         self._kill = kill_switch
         self._alerts = alerts
-        self._rate = OrderRateLimiter()
+        self._rates: dict[
+            str, OrderRateLimiter
+        ] = {}  # one window per account: brokers' limits are never pooled
         self._dupes = DuplicateGuard()
         self._new_cid = client_order_id_factory
         self._new_decision_id = decision_id_factory
@@ -217,6 +222,7 @@ class RiskEngine:
         work = _Work(ApprovalKind.EXIT, ctx=context, request=request)
         checks = [
             ("inputs", self._c_inputs),
+            ("account", self._c_account),
             ("exit_state", self._c_exit_state),
             ("exit_integrity", self._c_exit_integrity),
             ("market_rules", self._c_market_rules_final),
@@ -224,6 +230,19 @@ class RiskEngine:
             ("order_rate", self._c_rate),
         ]
         return self._run(work, checks)
+
+    def _c_account(self, w: _Work) -> str | None:
+        """One order, one account: the request must name the account it is evaluated for."""
+        context = w.ctx if w.ctx is not None else w.fctx
+        if context is None or w.request is None:
+            raise _Reject("missing context", fault=True)
+        if w.request.account_id != context.adapter:
+            raise _Reject(
+                f"order is for account {w.request.account_id!r} "
+                f"but was evaluated for {context.adapter!r}",
+                fault=True,
+            )
+        return None
 
     def evaluate_flatten(self, request: OrderRequest, context: FlattenContext) -> Decision:
         """Kill-switch flatten order: only allowed while flattening; market rules only.
@@ -233,6 +252,7 @@ class RiskEngine:
         work = _Work(ApprovalKind.FLATTEN, fctx=context, request=request)
         checks = [
             ("inputs", self._c_inputs),
+            ("account", self._c_account),
             ("flatten_state", self._c_flatten_state),
             ("exit_integrity", self._c_exit_integrity),
             ("market_rules", self._c_market_rules_final),
@@ -431,7 +451,7 @@ class RiskEngine:
         """Record rate/duplicate/ramp state for an approved decision."""
         requests = work.leg_requests or ([work.request] if work.request else [])
         for _ in requests:
-            self._rate.record(now)
+            self._rate_for(work).record(now)
         dup = self._duplicate_key(work)
         if dup is not None:
             self._dupes.record(*dup, now)
@@ -540,12 +560,18 @@ class RiskEngine:
             raise _Reject(f"no market rules for exchange {spec.instrument.exchange}", fault=True)
         return pack
 
-    def _equity(self, ctx: RiskContext, limits: RiskLimits) -> Money:
-        if not ctx.accounts:
-            raise _Reject("no account snapshot", fault=True)
+    def _equity(self, ctx: RiskContext, limits: RiskLimits, only: str | None = None) -> Money:
+        """Equity in base currency over every account, or just ``only``.  Each must be reconciled,
+        fresh and convertible, or the evaluation is refused (fail closed)."""
+        accounts = [s for s in ctx.accounts if only is None or s.adapter == only]
+        if not accounts:
+            raise _Reject(
+                "no account snapshot" if only is None else f"no account snapshot for {only}",
+                fault=True,
+            )
         total = Money.zero(self.base_currency)
         max_age = timedelta(seconds=limits.equity_snapshot_max_age_seconds)
-        for snap in ctx.accounts:
+        for snap in accounts:
             if not snap.reconciled:
                 raise _Reject(f"account snapshot for {snap.adapter} is not reconciled", fault=True)
             age = ctx.now - snap.snapshot_at
@@ -605,6 +631,7 @@ class RiskEngine:
         if account is None:
             raise _Reject(f"no account snapshot for adapter {ctx.adapter}", fault=True)
         w.equity = self._equity(ctx, limits)
+        w.account_equity = self._equity(ctx, limits, only=ctx.adapter)
         self._breakers.observe_equity(w.equity, ctx.trading_day, ctx.now, limits)
         strategy, _ = self._strategy_version(w)
         blocked = self._breakers.entry_block_reason(strategy, ctx.trading_day)
@@ -613,7 +640,11 @@ class RiskEngine:
         level = margin_level(account.summary, limits)
         if level is not MarginLevel.NORMAL:
             raise _Reject(f"margin usage is at {level.value} level: new entries are blocked")
-        w.details = {"equity": format(w.equity.amount, "f"), "kill_switch": state.value}
+        w.details = {
+            "equity": format(w.equity.amount, "f"),
+            "account_equity": format(w.account_equity.amount, "f"),
+            "kill_switch": state.value,
+        }
         return None
 
     # ------------------------------------------------------------------ entry checks
@@ -691,6 +722,7 @@ class RiskEngine:
             strategy_id=signal.strategy_id,
             strategy_version=signal.strategy_version,
             signal_id=signal.signal_id,
+            account_id=ctx.adapter,
             created_at=ctx.now,
         )
 
@@ -790,7 +822,7 @@ class RiskEngine:
         assert (
             signal is not None
             and w.pack is not None
-            and w.equity is not None
+            and w.account_equity is not None
             and w.entry_price is not None
         )
         spec = ctx.spec
@@ -800,7 +832,7 @@ class RiskEngine:
         try:
             sizing = size_position(
                 SizingInputs(
-                    equity=w.equity,
+                    equity=w.account_equity,
                     risk_pct=limits.risk_per_trade_pct,
                     entry=w.entry_price,
                     stop=signal.stop_price,
@@ -838,6 +870,7 @@ class RiskEngine:
             strategy_id=signal.strategy_id,
             strategy_version=signal.strategy_version,
             signal_id=signal.signal_id,
+            account_id=ctx.adapter,
             created_at=ctx.now,
         )
         violations = w.pack.validate(request, spec, ctx.market)
@@ -862,9 +895,10 @@ class RiskEngine:
         return local.amount * self._fx_to_base(ctx, local.currency)
 
     def _book_exposure(
-        self, w: _Work
+        self, w: _Work, account: str | None = None
     ) -> dict[str, tuple[Decimal, InstrumentSpec, str | None, bool]]:
-        """key -> (signed base notional, spec, sector, leveraged) for the book + pending entries."""
+        """key -> (signed base notional, spec, sector, leveraged): book + pending entries over every
+        account, or just ``account``."""
         ctx = w.context
         out: dict[str, tuple[Decimal, InstrumentSpec, str | None, bool]] = {}
 
@@ -881,6 +915,8 @@ class RiskEngine:
             )
 
         for item in ctx.book:
+            if account is not None and item.adapter != account:
+                continue
             lev = _is_leveraged(
                 item.position.product,
                 item.spec.instrument.asset_class,
@@ -894,6 +930,8 @@ class RiskEngine:
                 lev,
             )
         for pend in ctx.pending:
+            if account is not None and pend.adapter != account:
+                continue
             req = pend.order.request
             if req.reduce_only:
                 continue
@@ -919,10 +957,33 @@ class RiskEngine:
         return out
 
     def _c_exposure(self, w: _Work) -> str | None:
+        """Every exposure limit holds for the order's own account (positions over its equity) and,
+        with several accounts, again for the portfolio (all accounts over total equity), so buying
+        one stock at three brokers cannot slip past a cap."""
+        assert w.equity is not None and w.account_equity is not None
+        ctx = w.context
+        several = len({s.adapter for s in ctx.accounts}) > 1
+        self._exposure_pass(
+            w, self._book_exposure(w, ctx.adapter if several else None), w.account_equity
+        )
+        if several:
+            try:
+                self._exposure_pass(w, self._book_exposure(w), w.equity)
+            except _Reject as exc:
+                raise _Reject(
+                    f"{exc.reason} [all accounts together]", fault=exc.fault, details=exc.details
+                ) from exc
+        return None
+
+    def _exposure_pass(
+        self,
+        w: _Work,
+        book: dict[str, tuple[Decimal, InstrumentSpec, str | None, bool]],
+        total_equity: Money,
+    ) -> None:
         ctx, limits, signal = w.context, w.limits, w.signal
-        assert w.equity is not None and w.notional_base is not None and signal is not None
-        equity = w.equity.amount
-        book = self._book_exposure(w)
+        assert w.notional_base is not None and signal is not None
+        equity = total_equity.amount
         spec = ctx.spec
         new_signed = w.notional_base.amount * signal.side.sign
         new_lev = _is_leveraged(
@@ -991,7 +1052,6 @@ class RiskEngine:
             "open_positions": str(open_count),
             "leverage_x": f"{leveraged / equity:.4f}",
         }
-        return None
 
     def _c_margin(self, w: _Work) -> str | None:
         ctx, limits, request = w.context, w.limits, w.request
@@ -1085,12 +1145,12 @@ class RiskEngine:
 
     def _c_fat_finger(self, w: _Work) -> str | None:
         ctx, limits, request = w.context, w.limits, w.request
-        assert request is not None and w.notional_base is not None and w.equity is not None
+        assert request is not None and w.notional_base is not None and w.account_equity is not None
         ref = ctx.quote.reference_price if ctx.quote else None
         if ref is None or ref == 0:
             raise _Reject("no reference price for the fat-finger check", fault=True)
         self._price_deviation(request, ref, limits)
-        notional_pct = w.notional_base.amount / w.equity.amount * _HUNDRED
+        notional_pct = w.notional_base.amount / w.account_equity.amount * _HUNDRED
         if notional_pct > limits.max_order_notional_pct:
             raise _Reject(
                 f"order notional is {notional_pct:.2f}% of equity "
@@ -1119,9 +1179,16 @@ class RiskEngine:
                     f"{ref} (limit {limits.max_price_deviation_pct}%)"
                 )
 
+    def _account_of(self, w: _Work) -> str:
+        context = w.ctx if w.ctx is not None else w.fctx
+        return context.adapter if context is not None else ""
+
+    def _rate_for(self, w: _Work) -> OrderRateLimiter:
+        return self._rates.setdefault(self._account_of(w), OrderRateLimiter())
+
     def _c_rate(self, w: _Work, orders: int = 1) -> str | None:
         limits = w.limits
-        reason = self._rate.check(
+        reason = self._rate_for(w).check(
             self._now_of(w), limits.orders_per_second_cap, limits.max_orders_per_minute, orders
         )
         if reason:
@@ -1132,7 +1199,7 @@ class RiskEngine:
         if w.kind is ApprovalKind.SPREAD_LEG and w.spread is not None and w.leg_requests:
             s = w.spread
             return (
-                f"{s.long_leg.spec.key}|{s.short_leg.spec.key}",
+                f"{self._account_of(w)}|{s.long_leg.spec.key}|{s.short_leg.spec.key}",
                 "SPREAD",
                 w.leg_requests[0].quantity,
                 s.strategy_id,
@@ -1140,7 +1207,12 @@ class RiskEngine:
         if w.request is None:
             return None
         r = w.request
-        return (r.instrument.key, r.side.value, r.quantity, r.strategy_id)
+        return (
+            f"{self._account_of(w)}|{r.instrument.key}",
+            r.side.value,
+            r.quantity,
+            r.strategy_id,
+        )
 
     def _c_duplicate(self, w: _Work) -> str | None:
         key = self._duplicate_key(w)
@@ -1177,13 +1249,32 @@ class RiskEngine:
         return None
 
     def _c_correlation(self, w: _Work) -> str | None:
+        """The correlated-cluster cap holds per account and, with several, for the portfolio."""
+        assert w.equity is not None and w.account_equity is not None
+        ctx = w.context
+        several = len({s.adapter for s in ctx.accounts}) > 1
+        self._correlation_pass(
+            w, self._book_exposure(w, ctx.adapter if several else None), w.account_equity
+        )
+        if several:
+            try:
+                self._correlation_pass(w, self._book_exposure(w), w.equity)
+            except _Reject as exc:
+                raise _Reject(f"{exc.reason} [all accounts together]", fault=exc.fault) from exc
+        return None
+
+    def _correlation_pass(
+        self,
+        w: _Work,
+        book: dict[str, tuple[Decimal, InstrumentSpec, str | None, bool]],
+        total_equity: Money,
+    ) -> None:
         ctx, limits = w.context, w.limits
-        assert w.equity is not None and w.notional_base is not None
-        book = self._book_exposure(w)
+        assert w.notional_base is not None
         key = ctx.spec.key
         others = {k: v for k, v in book.items() if k != key and v[0] != 0}
         if not others:
-            return None
+            return
         cluster = abs(
             (book[key][0] if key in book else ZERO)
             + w.notional_base.amount * (w.signal.side.sign if w.signal else 1)
@@ -1198,14 +1289,14 @@ class RiskEngine:
             if abs(corr) >= limits.correlation_threshold:
                 cluster += abs(value[0])
                 members.append(other)
-        cluster_pct = cluster / w.equity.amount * _HUNDRED
+        cluster_pct = cluster / total_equity.amount * _HUNDRED
         if cluster_pct > limits.max_per_cluster_pct:
             raise _Reject(
                 f"correlated cluster ({', '.join(members)}) would be {cluster_pct:.2f}% of equity "
                 f"(limit {limits.max_per_cluster_pct}%)"
             )
         w.details = {"cluster_pct": f"{cluster_pct:.4f}", "members": ",".join(members)}
-        return None
+        return
 
     def _c_options(self, w: _Work) -> str | None:
         ctx, limits, signal = w.context, w.limits, w.signal
@@ -1359,7 +1450,7 @@ class RiskEngine:
 
     def _c_spread_sizing(self, w: _Work) -> str | None:
         spread, ctx, limits = w.spread, w.context, w.limits
-        assert spread is not None and w.short_ctx is not None and w.equity is not None
+        assert spread is not None and w.short_ctx is not None and w.account_equity is not None
         spec = spread.long_leg.spec
         max_loss = vertical_max_loss_per_share(spread)
         fx = self._fx_to_base(ctx, spec.instrument.currency)
@@ -1368,7 +1459,7 @@ class RiskEngine:
         try:
             sizing = size_position(
                 SizingInputs(
-                    equity=w.equity,
+                    equity=w.account_equity,
                     risk_pct=limits.risk_per_trade_pct,
                     entry=max_loss,
                     stop=ZERO,
@@ -1400,6 +1491,7 @@ class RiskEngine:
                 strategy_id=spread.strategy_id,
                 strategy_version=spread.strategy_version,
                 signal_id=spread.signal_id,
+                account_id=ctx.adapter,
                 created_at=ctx.now,
                 # the short leg is allowed only as part of this defined-risk pair
             )

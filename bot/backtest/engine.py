@@ -502,6 +502,7 @@ class _Run:
             reduce_only=True,
             strategy_id=action.strategy_id,
             strategy_version="exit",
+            account_id="sim",
             created_at=self.now,
         )
         decision = self.system.engine.evaluate_exit(

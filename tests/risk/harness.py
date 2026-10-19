@@ -298,6 +298,7 @@ class Harness:
             reduce_only=reduce_only,
             strategy_id="trend",
             strategy_version="1.0",
+            account_id=ADAPTER,
             created_at=self.clock.now(),
         )
 
