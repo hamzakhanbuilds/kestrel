@@ -78,7 +78,7 @@ export function currentEasyScreen() {
 }
 export function showEasyScreen(name) {
   for (const s of document.querySelectorAll(".easy-screen")) s.hidden = s.dataset.screen !== name;
-  if (location.hash !== "#/" + name) history.replaceState(null, "", "#/" + name);
+  if (location.hash !== "#/" + name && !location.hash.startsWith("#/" + name + "/")) history.replaceState(null, "", "#/" + name);  // keep a deep link such as #/learn/risk-per-trade
   for (const a of $("tabbar").querySelectorAll("a")) a.setAttribute("aria-current", a.dataset.tab === name ? "page" : "false");
 }
 // "See the details": open the Standard view of the same thing, so nobody is stuck in Easy.

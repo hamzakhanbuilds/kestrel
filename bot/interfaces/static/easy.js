@@ -1,7 +1,8 @@
 // Easy mode (Task 8): few screens, plain words, the same limits and checks underneath.
 // Every screen has a "See the details" link to the Standard view of the same thing.
-import { h, icon, Button, StatusCard, Meter, Private, EmptyState, ErrorState, Skeleton, Tabs, Term, money } from "/static/components.js";
+import { h, icon, Button, StatusCard, Meter, Private, EmptyState, ErrorState, Skeleton, Tabs, money } from "/static/components.js";
 import { seeDetails, openKillSheet, showEasyScreen } from "/static/shell.js";
+import { T, renderLearn } from "/static/learn.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -76,11 +77,11 @@ export function renderHome(data) {
     h("section", { class: "k-card easy-numbers", "aria-labelledby": "easy-num-h" },
       h("h2", { id: "easy-num-h" }, "Your account"),
       h("dl", { class: "easy-figures" },
-        h("div", {}, h("dt", {}, Term({ term: "Account value", definition: "Everything in the account right now: cash plus open positions at today's prices." })),
+        h("div", {}, h("dt", {}, T("account-value")),
           h("dd", {}, Private(pnl && pnl.equity ? money(pnl.equity, currency) : "—"))),
-        h("div", {}, h("dt", {}, Term({ term: "Closed today", definition: "The result of trades that finished today. Open positions aren't counted until they close." })),
+        h("div", {}, h("dt", {}, T("closed-today")),
           h("dd", {}, Private(pnl ? money(pnl.realized_today, currency) : "—"))),
-        h("div", {}, h("dt", {}, Term({ term: "Open positions", definition: "Things the bot holds right now. Each one has a protective stop that limits how much it can lose." })),
+        h("div", {}, h("dt", {}, T("open-positions")),
           h("dd", {}, String(positions && !positions.unavailable ? positions.length : status.open_positions ?? "—")))),
       seeLink("sec-overview")),
     h("section", { class: "k-card easy-feed", "aria-labelledby": "easy-feed-h" },
@@ -176,6 +177,6 @@ export function renderScreens() {
     root.replaceChildren(h("section", { class: "k-card" }, h("h2", {}, title), EmptyState({ title: body }), seeLink(section)));
   };
   if (!$("easy-activity").dataset.ready) { $("easy-activity").dataset.ready = "1"; renderActivity(); }
-  placeholder("easy-learn", "Learn", "Short lessons and a glossary, using your own settings.", "sec-overview");
+  if (!$("easy-learn").dataset.ready) { $("easy-learn").dataset.ready = "1"; renderLearn(); }
   placeholder("easy-safety", "Safety", "Your risk profile, pause and resume, and the kill switch.", "sec-risk");
 }

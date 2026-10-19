@@ -44,8 +44,8 @@
 .easy-figures dt { color: var(--c-muted); font-size: var(--t-s); }
 .easy-figures dd { margin: 0; font: 700 var(--t-l)/1.2 var(--font-display); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .easy-figures div:first-child dd { font-size: 1.5rem; }
-.see-details { display: inline-flex; align-items: center; min-block-size: var(--target); color: var(--c-accent-text); font-weight: 600; text-decoration: none; }
-.see-details:hover { text-decoration: underline; }
+.see-details, .learn-link { display: inline-flex; align-items: center; min-block-size: var(--target); color: var(--c-accent-text); font-weight: 600; text-decoration: none; }
+.see-details:hover, .learn-link:hover { text-decoration: underline; }
 
 /* Standard shows the essentials; Pro shows everything, denser */
 #app.pro { gap: var(--s-3); }
@@ -99,3 +99,37 @@ body[data-ui-mode="easy"] .std-only { display: none; }
 .feed-filters { display: flex; flex-wrap: wrap; gap: var(--s-2); margin-block: var(--s-2) var(--s-3); }
 .feed-filter { min-block-size: var(--target); padding: 0 var(--s-4); border-radius: var(--r-pill); border: 1px solid var(--c-line); background: var(--c-surface-2); color: var(--c-text); font: 600 var(--t-s)/1 var(--font-text); cursor: pointer; }
 .feed-filter[aria-pressed="true"] { background: var(--c-accent); color: var(--c-on-accent); border-color: var(--c-accent); }
+
+/* Learn: lessons, demos (always labelled as examples), glossary */
+.lesson-list { list-style: none; margin: 0 0 var(--s-3); padding: 0; display: grid; gap: var(--s-2); }
+.lesson-card { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); min-block-size: var(--target); padding: var(--s-3) var(--s-4); border: 1px solid var(--c-line); border-radius: var(--r-m); background: var(--c-surface-2); color: var(--c-text); text-decoration: none; }
+.lesson-card:hover { border-color: var(--c-muted); }
+.lesson-main { display: grid; gap: 2px; }
+.lesson-meta { display: inline-flex; align-items: center; gap: var(--s-1); color: var(--c-muted); font-size: var(--t-s); white-space: nowrap; }
+.lesson-meta .icon { color: var(--c-ok); }
+.lesson-title { font: 700 var(--t-xl)/1.2 var(--font-display); text-transform: none; letter-spacing: 0; color: var(--c-text); margin-block-end: var(--s-1); }
+.lesson-step h3 { margin: var(--s-4) 0 var(--s-1); font-size: var(--t-l); }
+.lesson-step p { margin: 0; }
+.lesson-terms { color: var(--c-muted); margin-block-start: var(--s-4); }
+.back { margin-block-end: var(--s-2); }
+.demo { margin-block: var(--s-4); padding: var(--s-4); border-radius: var(--r-m); background: var(--c-surface-2); border: 1px dashed var(--c-line); }
+.demo-label { margin: 0 0 var(--s-3); font-size: var(--t-xs); font-weight: 700; letter-spacing: var(--track-caps); text-transform: uppercase; color: var(--c-muted); }
+.demo-field { display: grid; gap: var(--s-1); margin: 0 0 var(--s-3); }
+.demo-range { inline-size: 100%; min-block-size: var(--target); accent-color: var(--c-accent); padding: 0; background: transparent; border: none; }
+.demo-out { margin: 0; }
+.demo-svg { inline-size: 100%; block-size: auto; max-block-size: 180px; display: block; }
+.demo-line { fill: none; stroke: var(--c-ember); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+.demo-stop { stroke: var(--c-warn); stroke-width: 1.5; stroke-dasharray: 5 4; }
+.demo-dot { fill: var(--c-ember); }
+.demo-text { fill: var(--c-muted); font-size: 11px; }
+.demo-table { inline-size: 100%; border-collapse: collapse; font-size: var(--t-s); }
+.demo-table th, .demo-table td { padding: var(--s-2); text-align: start; border-block-end: 1px solid var(--c-line); vertical-align: top; }
+.demo-table th[scope="row"] { color: var(--c-muted); font-weight: 600; }
+.cell-pct, .cell-amt { display: block; }
+.cell-pct { font-weight: 700; }
+.cell-amt { color: var(--c-muted); font-size: var(--t-xs); overflow-wrap: anywhere; }
+.glossary-search { inline-size: 100%; margin-block: var(--s-2) var(--s-3); }
+.glossary-list { margin: 0; }
+.glossary-list dt { font-weight: 700; margin-block-start: var(--s-3); }
+.glossary-list dd { margin: 0; color: var(--c-muted); }
+.glossary-list a { color: var(--c-accent-text); display: inline-flex; align-items: center; min-block-size: var(--target); }

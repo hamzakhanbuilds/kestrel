@@ -3,11 +3,13 @@
 import { confirmSheet, toast } from "/static/components.js";
 import { initShell, hideShell, setStatus, runKill, seeDetails } from "/static/shell.js";
 import { renderHome, renderScreens, refreshFeed } from "/static/easy.js";
+import { initLearn, setAccount, setPrefsApi, setProfiles, renderLearn } from "/static/learn.js";
 
 let csrf = null;
 let pendingToken = null;
 let timer = null;
 let prefs = null;
+let learnPainted = false;
 const $ = (id) => document.getElementById(id);
 
 export function applyTheme(theme) {
@@ -68,6 +70,9 @@ async function showApp(session) {
     seeDetails("sec-controls");
     setTimeout(() => $("ask-text").focus(), 50);
   } });
+  setPrefsApi({ get: () => prefs, save: savePrefs });
+  initLearn();
+  api("/api/profiles").then(setProfiles).catch(() => {});
   refresh();
   loadExportKinds();
   clearInterval(timer);
@@ -283,8 +288,10 @@ async function refresh() {
     if (ok(data.positions)) renderPositions(data.positions);
     if (ok(data.risk)) renderRisk(data.risk);
     if (ok(data.alerts)) renderAlerts(data.alerts);
+    if (ok(data.pnl) && ok(data.risk)) setAccount({ equity: data.pnl.equity, currency: data.pnl.currency, limits: data.risk.limits });
     renderHome(data);
     renderScreens();
+    if (!learnPainted && ok(data.pnl)) { learnPainted = true; renderLearn(); }  // demos need the account once; then only on navigation
     if (document.body.dataset.uiMode === "easy") refreshFeed(api);
     if (document.body.dataset.uiMode === "pro") renderCandidates(await api("/api/candidates").catch(() => []));
   } catch (e) { if (e.message !== "signed out") msg("kill-msg", e.message); }

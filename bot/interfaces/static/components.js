@@ -21,7 +21,7 @@ export function h(tag, attrs, ...kids) {
 }
 
 const SVG_NS = "http://www.w3.org/2000/svg"; // the SVG namespace identifier (no request is ever made to it)
-function s(tag, attrs, ...kids) {
+export function s(tag, attrs, ...kids) {
   const node = document.createElementNS(SVG_NS, tag);
   for (const [k, v] of Object.entries(attrs || {})) if (v !== undefined && v !== null) node.setAttribute(k, String(v));
   for (const kid of kids.flat()) if (kid) node.append(kid);

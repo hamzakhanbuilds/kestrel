@@ -51,6 +51,7 @@ from bot.interfaces.pdf_reports import write_report_pdf
 from bot.interfaces.preferences import PreferencesStore
 from bot.interfaces.reports import PERIODS, build_report
 from bot.interfaces.service import ControlError, ControlPlane, FeatureUnavailableError, jsonable
+from bot.risk.limits import profile_limits
 
 __all__ = ["DashboardConfig", "create_dashboard", "serve"]
 
@@ -65,6 +66,9 @@ CONTENT_TYPES = {
     "shell.js": "text/javascript; charset=utf-8",
     "shell.css": "text/css; charset=utf-8",
     "easy.js": "text/javascript; charset=utf-8",
+    "learn.js": "text/javascript; charset=utf-8",
+    "lessons.json": "application/json",
+    "glossary.json": "application/json",
     "design.html": "text/html; charset=utf-8",
     "design.css": "text/css; charset=utf-8",
     "design.js": "text/javascript; charset=utf-8",
@@ -469,6 +473,22 @@ def create_dashboard(
         ):
             await collect(name, read)
         return parts
+
+    @app.get("/api/profiles")
+    async def profiles(_: Session = Depends(current)) -> Any:
+        """The three built-in risk profiles (read only), for the lessons and the profile picker."""
+        keys = (
+            "risk_per_trade_pct",
+            "max_daily_loss_pct",
+            "max_weekly_loss_pct",
+            "max_drawdown_pct",
+            "max_open_positions",
+        )
+        out = {}
+        for name in ("conservative", "balanced", "aggressive"):
+            limits = profile_limits(name)
+            out[name] = {k: getattr(limits, k) for k in keys}
+        return jsonable(out)
 
     @app.get("/api/activity")
     async def activity(
