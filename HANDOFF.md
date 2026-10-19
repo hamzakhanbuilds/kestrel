@@ -1,3 +1,5 @@
+**Task 8 in progress (Premium UI, Easy Mode, the built-in guide).** Brief: `tasks/TASK_8_PREMIUM_UI_EASY_MODE.md`. Phase 0 (inventory) done: see `UI_AUDIT.md`. Next: Phase 1 (design direction and tokens, `DESIGN.md`), waiting on the owner's choice of brand palette and mascot (current Kestrel identity vs the brief's navy/amber, see UI_AUDIT §8).
+
 **Task 7 complete. Read `RELEASE_READINESS.md` first (verdict, totals, what is blocked), then `SPEC_GAPS.md` (every SPEC requirement with its evidence and the Phase B log), `BUGS.md` (50 entries, BUG-034 to 050 are Task 7) and `DECISIONS.md` (decisions 91 and later).**
 
 # HANDOFF (after Task 7: SPEC gap analysis, gaps closed, second bug hunt)
