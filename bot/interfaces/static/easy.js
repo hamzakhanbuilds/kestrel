@@ -3,6 +3,7 @@
 import { h, icon, Button, StatusCard, Meter, Private, EmptyState, ErrorState, Skeleton, Tabs, money } from "/static/components.js";
 import { seeDetails, openKillSheet, showEasyScreen } from "/static/shell.js";
 import { T, renderLearn } from "/static/learn.js";
+import { renderSafety } from "/static/safety.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -178,5 +179,5 @@ export function renderScreens() {
   };
   if (!$("easy-activity").dataset.ready) { $("easy-activity").dataset.ready = "1"; renderActivity(); }
   if (!$("easy-learn").dataset.ready) { $("easy-learn").dataset.ready = "1"; renderLearn(); }
-  placeholder("easy-safety", "Safety", "Your risk profile, pause and resume, and the kill switch.", "sec-risk");
+  renderSafety();
 }

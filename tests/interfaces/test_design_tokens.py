@@ -97,6 +97,8 @@ def test_dark_is_designed_not_just_the_light_values() -> None:
         "shell.js",
         "shell.css",
         "easy.js",
+        "learn.js",
+        "safety.js",
         "index.html",
         "offline.html",
         "design.html",

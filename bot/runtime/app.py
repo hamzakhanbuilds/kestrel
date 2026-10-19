@@ -84,6 +84,7 @@ from bot.interfaces.notify import (
     SmsChannel,
     TelegramChannel,
 )
+from bot.interfaces.preferences import PreferencesStore
 from bot.interfaces.preflight import PreflightInputs, PreflightReport
 from bot.interfaces.service import ControlCommandExecutor, ControlPlane, StrategySwitchboard
 from bot.interfaces.telegram import HttpTelegramApi, TelegramApi, TelegramBot
@@ -1079,7 +1080,9 @@ def build_app(
     channel_list: list[Channel] = (
         list(channels) if channels is not None else _channels(config, secrets, http)
     )
-    notifier = Notifier(channel_list, clock.now)
+    notifier = Notifier(
+        channel_list, clock.now, mute=PreferencesStore(Path(config.data_dir)).is_muted
+    )
     sink = NotifierSink(notifier)
     system = RiskSystem.create(
         mode=mode, base_currency=config.base_currency, limits_path=limits_path, ceilings=ceilings,

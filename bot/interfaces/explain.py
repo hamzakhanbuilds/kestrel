@@ -21,7 +21,14 @@ from typing import Any
 
 from bot.core.journal.events import EventType
 
-__all__ = ["CHECKS", "Explanation", "check_names_with_templates", "explain_event"]
+__all__ = [
+    "CHECKS",
+    "PREFLIGHT",
+    "Explanation",
+    "check_names_with_templates",
+    "describe_preflight",
+    "explain_event",
+]
 
 
 @dataclass(frozen=True)
@@ -752,3 +759,109 @@ def explain_event(event: Mapping[str, Any], *, currency: str = "") -> Explanatio
         hidden=bool(parts.get("hidden", False)),
         source={"seq": seq, "type": type_name},
     )
+
+
+# ------------------------------------------------------------------ the start-up check as a friendly checklist
+# check name -> (what it looks at, what to do when it fails). The engine's own `detail` and `fix` are shown beside these as data.
+PREFLIGHT: dict[str, tuple[str, str]] = {
+    "license": (
+        "Your license",
+        "Check that your license file is in place and hasn't expired, or contact the seller.",
+    ),
+    "account": (
+        "Your broker account",
+        "Check that the account number you entered matches the account the keys belong to.",
+    ),
+    "environment": (
+        "Practice or real account",
+        "Use keys from the same kind of account (practice or real) as the mode you chose.",
+    ),
+    "base_currency": ("Account currency", "Check the account's currency with your broker."),
+    "funds": (
+        "Money in the account",
+        "Check that the account has funds, or that the broker's practice account is set up.",
+    ),
+    "permissions": (
+        "What the keys are allowed to do",
+        "On your broker's site, make sure the key can trade and read orders, and cannot withdraw.",
+    ),
+    "market_data": (
+        "Prices for what you trade",
+        "Pick the instruments to trade, or check that your price subscription covers them.",
+    ),
+    "clock": ("Your computer's clock", "Turn on automatic time in your computer's settings."),
+    "reconciliation": (
+        "Records match your broker",
+        "Open Standard, then Reconciliation, and check the position on your broker's site.",
+    ),
+    "risk_limits": (
+        "Your safety limits",
+        "Choose a risk profile again in Safety so the limits are saved and signed.",
+    ),
+    "static_ip": (
+        "Your registered network address",
+        "Register this computer's public address with your broker, or use the address you registered.",
+    ),
+    "instrument_master": (
+        "Today's instrument list",
+        "Check your internet connection; the list refreshes each day.",
+    ),
+    "calendar": (
+        "Today's market hours",
+        "Check your internet connection; the market calendar refreshes each day.",
+    ),
+    "event_calendar": (
+        "Scheduled market events",
+        "Install the bundled event calendar that ships with each release.",
+    ),
+    "event_calendar_local": (
+        "Your own event dates",
+        "Check the dates you added to your own event calendar file, and that the file has not expired.",
+    ),
+    "disk_space": (
+        "Free space on this computer",
+        "Free some disk space; the bot needs room to keep its records.",
+    ),
+    "data_dir": (
+        "A place to keep records",
+        "Check that the bot's data folder exists and can be written to.",
+    ),
+    "journal": (
+        "The record of decisions",
+        "Check free disk space and the data folder's permissions.",
+    ),
+    "session": ("Your broker login", "Log in to your broker again; the login has expired."),
+}
+
+
+def describe_preflight(results: Any) -> list[dict[str, str]]:
+    """The start-up check as plain rows: ``{name, title, status, detail, fix, how}``. ``status`` is ``pass``, ``warn`` or ``fail``.
+    ``detail`` and ``fix`` are the check's own wording (data); ``how`` is the plain-language next step for a failure."""
+    rows = []
+    for r in results:
+        name = str(getattr(r, "name", ""))
+        status = str(getattr(getattr(r, "status", ""), "value", getattr(r, "status", ""))).lower()
+        if name.startswith("broker:"):
+            title, how = (
+                f"Connection to {name.split(':', 1)[1]}",
+                "Check your internet connection and that the broker is up. If a login expired, log in again.",
+            )
+        else:
+            title, how = PREFLIGHT.get(
+                name,
+                (
+                    name.replace("_", " ").capitalize() or "A check",
+                    "Read the detail beside it and fix that item, then run the check again.",
+                ),
+            )
+        rows.append(
+            {
+                "name": name,
+                "title": title,
+                "status": status,
+                "detail": str(getattr(r, "detail", "")),
+                "fix": str(getattr(r, "fix", "") or ""),
+                "how": how if status != "pass" else "",
+            }
+        )
+    return rows

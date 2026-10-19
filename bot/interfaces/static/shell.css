@@ -133,3 +133,21 @@ body[data-ui-mode="easy"] .std-only { display: none; }
 .glossary-list dt { font-weight: 700; margin-block-start: var(--s-3); }
 .glossary-list dd { margin: 0; color: var(--c-muted); }
 .glossary-list a { color: var(--c-accent-text); display: inline-flex; align-items: center; min-block-size: var(--target); }
+
+/* Safety: profile cards, strategies, the start-up checklist, settings */
+.profile-list, .strategy-list, .check-list { list-style: none; margin: 0 0 var(--s-3); padding: 0; display: grid; gap: var(--s-3); }
+.profile-card { display: grid; gap: var(--s-2); padding: var(--s-4); border: 1px solid var(--c-line); border-radius: var(--r-m); background: var(--c-surface-2); }
+.profile-card.is-current { border-color: var(--c-accent); box-shadow: var(--e-1); }
+.profile-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); font-size: var(--t-l); }
+.profile-tag { display: inline-flex; align-items: center; gap: var(--s-1); font-size: var(--t-xs); font-weight: 700; letter-spacing: var(--track-caps); text-transform: uppercase; color: var(--c-accent-text); }
+.profile-card p { margin: 0; }
+.strategy-list li { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); }
+.strategy-main { display: grid; }
+.check-summary { margin: 0 0 var(--s-3); font-weight: 600; }
+.check-row { display: grid; grid-template-columns: 9.5rem 1fr; gap: var(--s-3); padding-block: var(--s-2); border-block-end: 1px solid var(--c-line); }
+.check-status { display: inline-flex; align-items: center; gap: var(--s-1); font-size: var(--t-s); font-weight: 600; }
+.check-pass .check-status { color: var(--c-ok); } .check-fail .check-status, .check-warn .check-status { color: var(--c-warn); }
+.check-main { display: grid; gap: 2px; font-size: var(--t-s); }
+.check-how { color: var(--c-text); }
+.toggle-group { display: grid; gap: var(--s-1); }
+@media (max-width: 700px) { .check-row { grid-template-columns: 1fr; gap: var(--s-1); } }

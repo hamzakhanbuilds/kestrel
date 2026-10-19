@@ -259,3 +259,47 @@ def test_no_template_promises_returns_or_gives_advice() -> None:
         assert not banned.search(" ".join([x.summary, x.why, x.what_to_do])), x.summary
     for name, parts in CHECKS.items():
         assert not banned.search(" ".join(parts[:3])), name
+
+
+# ------------------------------------------------------------------ the start-up check as a checklist
+def test_every_start_up_check_the_bot_runs_has_plain_wording() -> None:
+    from bot.interfaces.explain import PREFLIGHT
+
+    source = "".join(
+        (ROOT / f"bot/{f}").read_text(encoding="utf-8")
+        for f in ("interfaces/preflight.py", "interfaces/wizard.py")
+    )
+    names = (
+        set(re.findall(r'CheckResult\(\s*"([a-z_]+)"', source))
+        | set(re.findall(r'_result\(\s*"([a-z_]+)"', source))
+        | set(re.findall(r'name="([a-z_]+)"', source))
+    )
+    assert names, "no check names found: the pattern needs updating"
+    missing = {n for n in names if n not in PREFLIGHT and n != "broker"}
+    assert not missing, f"checks without plain wording: {missing}"
+
+
+def test_describe_preflight_gives_a_next_step_only_for_what_failed() -> None:
+    from types import SimpleNamespace as NS
+
+    from bot.interfaces.explain import describe_preflight
+
+    rows = describe_preflight(
+        [
+            NS(name="clock", status=NS(value="pass"), detail="drift 3 ms", fix=""),
+            NS(
+                name="broker:alpaca",
+                status=NS(value="fail"),
+                detail="no answer",
+                fix="check network",
+            ),
+            NS(name="mystery", status=NS(value="warn"), detail="odd", fix=""),
+        ]
+    )
+    assert rows[0]["how"] == "" and rows[0]["title"] == "Your computer's clock"
+    assert (
+        rows[1]["title"] == "Connection to alpaca"
+        and rows[1]["how"]
+        and rows[1]["fix"] == "check network"
+    )
+    assert rows[2]["title"] == "Mystery" and rows[2]["how"]

@@ -1,9 +1,10 @@
 // The dashboard front end (an ES module).  Every piece of data is written with textContent (never as markup), so nothing
 // from the journal, a broker or an AI reply can inject markup; the page's CSP also forbids inline scripts and styles.
 import { confirmSheet, toast } from "/static/components.js";
-import { initShell, hideShell, setStatus, runKill, seeDetails } from "/static/shell.js";
+import { initShell, hideShell, setStatus, runKill, seeDetails, applyTheme } from "/static/shell.js";
 import { renderHome, renderScreens, refreshFeed } from "/static/easy.js";
 import { initLearn, setAccount, setPrefsApi, setProfiles, renderLearn } from "/static/learn.js";
+import { setSafetyData, setSafetyProfiles } from "/static/safety.js";
 
 let csrf = null;
 let pendingToken = null;
@@ -12,10 +13,6 @@ let prefs = null;
 let learnPainted = false;
 const $ = (id) => document.getElementById(id);
 
-export function applyTheme(theme) {
-  if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
-  else delete document.documentElement.dataset.theme;  // follow the system
-}
 
 function el(tag, attrs, ...kids) {
   const node = document.createElement(tag);
@@ -66,13 +63,13 @@ async function showApp(session) {
   $("login-card").classList.add("hidden");
   $("logout").classList.remove("hidden");
   $("user-label").textContent = session.user;
-  initShell({ api, refresh, savePrefs, prefs, onAsk: () => {
+  initShell({ api, refresh, savePrefs, prefs, getPrefs: () => prefs, onAsk: () => {
     seeDetails("sec-controls");
     setTimeout(() => $("ask-text").focus(), 50);
   } });
   setPrefsApi({ get: () => prefs, save: savePrefs });
   initLearn();
-  api("/api/profiles").then(setProfiles).catch(() => {});
+  api("/api/profiles").then((p) => { setProfiles(p); setSafetyProfiles(p); }).catch(() => {});
   refresh();
   loadExportKinds();
   clearInterval(timer);
@@ -289,6 +286,7 @@ async function refresh() {
     if (ok(data.risk)) renderRisk(data.risk);
     if (ok(data.alerts)) renderAlerts(data.alerts);
     if (ok(data.pnl) && ok(data.risk)) setAccount({ equity: data.pnl.equity, currency: data.pnl.currency, limits: data.risk.limits });
+    if (ok(data.status) && ok(data.pnl) && ok(data.risk)) setSafetyData({ status: data.status, limits: data.risk.limits, equity: data.pnl.equity, currency: data.pnl.currency });
     renderHome(data);
     renderScreens();
     if (!learnPainted && ok(data.pnl)) { learnPainted = true; renderLearn(); }  // demos need the account once; then only on navigation

@@ -135,10 +135,14 @@ class Notifier:
     failures: dict[str, int] = field(default_factory=dict)
     sent: dict[str, int] = field(default_factory=dict)
     _last: dict[str, datetime] = field(default_factory=dict)
+    # the owner's "don't send me these" choices (Task 8). Critical alerts and codes nobody has classified are never muted.
+    mute: Callable[[str], bool] | None = None
 
     async def send(self, level: AlertLevel, subject: str, body: str, *, code: str = "") -> int:
         """Send to every channel whose threshold the level meets.  Returns how many channels delivered."""
         now = self.clock_now()
+        if code and level is not AlertLevel.CRITICAL and self.mute is not None and self.mute(code):
+            return 0
         if code and level is not AlertLevel.CRITICAL:
             last = self._last.get(code)
             if last is not None and now - last < self.min_interval:

@@ -45,6 +45,7 @@ from bot.interfaces.auth import (
     Session,
     resolve_client_ip,
 )
+from bot.interfaces.explain import describe_preflight
 from bot.interfaces.metrics import CONTENT_TYPE as METRICS_TYPE
 from bot.interfaces.metrics import render_metrics
 from bot.interfaces.pdf_reports import write_report_pdf
@@ -67,6 +68,7 @@ CONTENT_TYPES = {
     "shell.css": "text/css; charset=utf-8",
     "easy.js": "text/javascript; charset=utf-8",
     "learn.js": "text/javascript; charset=utf-8",
+    "safety.js": "text/javascript; charset=utf-8",
     "lessons.json": "application/json",
     "glossary.json": "application/json",
     "design.html": "text/html; charset=utf-8",
@@ -653,7 +655,11 @@ def create_dashboard(
     @app.post("/api/preflight")
     async def preflight(s: Session = Depends(writer)) -> Any:
         report = await arun(lambda: plane.run_preflight(by=s.user, source=source()))
-        return {"passed": report.passed, "text": report.as_text()}
+        return {
+            "passed": report.passed,
+            "text": report.as_text(),
+            "checks": describe_preflight(report.results),
+        }
 
     @app.post("/api/close-position")
     async def close_position(body: CloseBody, s: Session = Depends(writer)) -> dict[str, bool]:

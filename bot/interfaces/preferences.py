@@ -15,7 +15,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-__all__ = ["Preferences", "PreferencesStore", "SetupProgress"]
+__all__ = ["Preferences", "PreferencesStore", "SetupProgress", "notification_kind"]
 
 
 NotificationKind = Literal["fills", "breakers", "broker_problems", "daily_summary"]
@@ -23,6 +23,31 @@ NotificationKind = Literal["fills", "breakers", "broker_problems", "daily_summar
 
 def _all_notifications_on() -> dict[NotificationKind, bool]:
     return {"fills": True, "breakers": True, "broker_problems": True, "daily_summary": True}
+
+
+# Which kind of message an alert code belongs to. A code that isn't listed is a kind nobody can mute.
+_KIND_PREFIXES: dict[NotificationKind, tuple[str, ...]] = {
+    "fills": ("oms.fill",),
+    "breakers": ("breaker.", "risk.breaker"),
+    "broker_problems": (
+        "runtime.connect",
+        "runtime.outage",
+        "runtime.recovery",
+        "oms.adapter",
+        "oms.reconcil",
+        "reconcil",
+        "token",
+        "session",
+    ),
+    "daily_summary": ("ai.daily_summary",),
+}
+
+
+def notification_kind(code: str) -> NotificationKind | None:
+    for kind, prefixes in _KIND_PREFIXES.items():
+        if code.startswith(prefixes):
+            return kind
+    return None
 
 
 class SetupProgress(BaseModel):
@@ -63,6 +88,24 @@ class PreferencesStore:
         except (OSError, ValueError):
             return {}  # a damaged file falls back to defaults; it never blocks sign-in or trading
         return raw if isinstance(raw, dict) else {}
+
+    def is_muted(self, code: str) -> bool:
+        """True when this kind of message is switched off by every dashboard user who has chosen anything. With no choices
+        saved, or an unclassified code, nothing is muted."""
+        kind = notification_kind(code)
+        if kind is None:
+            return False
+        users = list(self._load_all().values())
+        if not users:
+            return False
+        for entry in users:
+            try:
+                prefs = Preferences.model_validate(entry)
+            except ValueError:
+                return False  # a damaged entry never silences anything
+            if prefs.notifications.get(kind, True):
+                return False
+        return True
 
     def get(self, user: str) -> Preferences:
         with self._lock:

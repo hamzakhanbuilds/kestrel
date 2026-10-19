@@ -116,3 +116,86 @@ def test_the_overview_carries_everything_the_page_polls_in_one_request(
         )
     finally:
         site.client.close()
+
+
+# ------------------------------------------------------------------ notification choices actually change what is sent
+import asyncio  # noqa: E402
+from datetime import UTC, datetime  # noqa: E402
+
+from bot.interfaces.notify import Notifier  # noqa: E402
+from bot.interfaces.preferences import notification_kind  # noqa: E402
+from bot.risk.alerts import AlertLevel  # noqa: E402
+
+
+class _Recorder:
+    name = "rec"
+    min_level = AlertLevel.INFO
+
+    def __init__(self) -> None:
+        self.got: list[str] = []
+
+    async def send(self, subject: str, body: str) -> None:
+        self.got.append(subject)
+
+
+def _send(store: PreferencesStore, code: str, level: AlertLevel = AlertLevel.INFO) -> list[str]:
+    rec = _Recorder()
+    notifier = Notifier([rec], lambda: datetime(2026, 10, 19, tzinfo=UTC), mute=store.is_muted)  # type: ignore[list-item]
+    asyncio.run(notifier.send(level, code, "text", code=code))
+    return rec.got
+
+
+def test_alert_codes_are_grouped_into_the_four_kinds_the_owner_can_switch() -> None:
+    assert notification_kind("oms.fill") == "fills"
+    assert notification_kind("breaker.daily_loss") == "breakers"
+    assert notification_kind("runtime.connect_failed") == "broker_problems"
+    assert notification_kind("ai.daily_summary") == "daily_summary"
+    assert notification_kind("runtime.backup_made") is None  # not a kind anyone can mute
+
+
+def test_switching_a_kind_off_stops_it_but_nothing_else(tmp_path: Path) -> None:
+    store = PreferencesStore(tmp_path)
+    assert _send(store, "oms.fill") == ["oms.fill"]  # no choices saved: everything is sent
+    store.update(
+        "owner",
+        {
+            "notifications": {
+                "fills": False,
+                "breakers": True,
+                "broker_problems": True,
+                "daily_summary": True,
+            }
+        },
+    )
+    assert _send(store, "oms.fill") == []
+    assert _send(store, "breaker.daily_loss") == ["breaker.daily_loss"]
+    assert _send(store, "runtime.backup_made") == [
+        "runtime.backup_made"
+    ]  # unclassified: never muted
+
+
+def test_critical_alerts_are_never_muted(tmp_path: Path) -> None:
+    store = PreferencesStore(tmp_path)
+    store.update(
+        "owner",
+        {
+            "notifications": {
+                "fills": False,
+                "breakers": False,
+                "broker_problems": False,
+                "daily_summary": False,
+            }
+        },
+    )
+    assert _send(store, "breaker.drawdown", AlertLevel.CRITICAL) == ["breaker.drawdown"]
+    assert _send(store, "breaker.daily_loss", AlertLevel.WARNING) == []
+
+
+def test_a_kind_is_muted_only_when_every_user_has_it_off(tmp_path: Path) -> None:
+    store = PreferencesStore(tmp_path)
+    off = {"fills": False, "breakers": True, "broker_problems": True, "daily_summary": True}
+    store.update("ana", {"notifications": off})
+    store.update("ben", {})
+    assert _send(store, "oms.fill") == ["oms.fill"]  # ben still wants fills
+    store.update("ben", {"notifications": off})
+    assert _send(store, "oms.fill") == []

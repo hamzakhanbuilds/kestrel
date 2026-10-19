@@ -29,6 +29,14 @@ TABS.pro = [...TABS.standard.slice(0, 4), { id: "journal", label: "Journal", ico
 
 let state = { mode: "easy", api: null, refresh: () => {}, status: null, savePrefs: async () => {} };
 
+// what other screens (Safety, Learn) need from the shell: the API caller, a refresh, and saving display preferences
+export const ctx = { api: async () => ({}), refresh: () => {}, savePrefs: async () => ({}), getPrefs: () => ({}) };
+
+export function applyTheme(theme) {
+  if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
+  else delete document.documentElement.dataset.theme;  // follow the system
+}
+
 // ------------------------------------------------------------------ modes
 export function applyMode(mode, { screen } = {}) {
   state.mode = MODES.some((m) => m.id === mode) ? mode : "easy";
@@ -167,8 +175,9 @@ export async function runKill(kind) {
 }
 
 // ------------------------------------------------------------------ setup
-export function initShell({ api, refresh, savePrefs, prefs, onAsk }) {
+export function initShell({ api, refresh, savePrefs, prefs, getPrefs, onAsk }) {
   state = { ...state, api, refresh, savePrefs };
+  Object.assign(ctx, { api, refresh, savePrefs, getPrefs: getPrefs || (() => prefs) });
   buildModeSwitch();
   $("privacy-slot").replaceChildren(PrivacyToggle({ on: !!prefs.privacy_default, onChange: () => {} }));
   setPrivacy(!!prefs.privacy_default);
