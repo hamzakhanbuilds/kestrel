@@ -158,6 +158,21 @@ class TicketSendBody(_Strict):
     sequential: bool = False
 
 
+class AccountEditBody(_Strict):
+    display_name: str | None = Field(default=None, max_length=60)
+    color: str | None = Field(default=None, max_length=12)
+    routing_tags: list[str] | None = Field(default=None, max_length=20)
+
+
+class AssignBody(_Strict):
+    strategy_id: str = Field(max_length=64)
+    weight: str | None = Field(default=None, max_length=8)  # empty or 0 removes the assignment
+
+
+class DisableBody(_Strict):
+    confirm_open_positions: bool = False
+
+
 class KillBody(ScopeBody):
     action: Literal["freeze", "flatten"]
     reason: str = Field(default="from the dashboard", max_length=200)
@@ -838,6 +853,60 @@ def create_dashboard(
     @app.get("/api/baskets")
     async def baskets(_: Session = Depends(current)) -> Any:
         return jsonable(run(plane.baskets_recent))
+
+    @app.get("/api/accounts/{account_id}")
+    async def account_detail(account_id: str, _: Session = Depends(current)) -> Any:
+        return jsonable(await arun(lambda: plane.account_detail(account_id[:40])))
+
+    @app.post("/api/accounts/{account_id}")
+    async def account_edit(
+        account_id: str, body: AccountEditBody, s: Session = Depends(writer)
+    ) -> Any:
+        def edit() -> Any:
+            return plane.account_update(
+                account_id[:40],
+                by=s.user,
+                source=source(),
+                display_name=body.display_name,
+                color=body.color,
+                routing_tags=body.routing_tags,
+            )
+
+        return jsonable(run(edit))
+
+    @app.post("/api/accounts/{account_id}/strategies")
+    async def account_assign(
+        account_id: str, body: AssignBody, s: Session = Depends(writer)
+    ) -> Any:
+        weight = _decimal(body.weight, "weight") if body.weight not in (None, "") else None
+        return jsonable(
+            run(
+                lambda: plane.account_assign(
+                    account_id[:40], body.strategy_id, weight, by=s.user, source=source()
+                )
+            )
+        )
+
+    @app.post("/api/accounts/{account_id}/disable")
+    async def account_disable(
+        account_id: str, body: DisableBody, s: Session = Depends(writer)
+    ) -> Any:
+        return jsonable(
+            await arun(
+                lambda: plane.account_disable(
+                    account_id[:40],
+                    by=s.user,
+                    source=source(),
+                    confirm_open_positions=body.confirm_open_positions,
+                )
+            )
+        )
+
+    @app.post("/api/accounts/{account_id}/enable")
+    async def account_enable(account_id: str, s: Session = Depends(writer)) -> Any:
+        return jsonable(
+            run(lambda: plane.account_enable(account_id[:40], by=s.user, source=source()))
+        )
 
     @app.get("/api/accounts")
     async def accounts(_: Session = Depends(current)) -> Any:

@@ -23,7 +23,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Any, Protocol
 
-from bot.accounts import AccountRegistry
+from bot.accounts import AccountError, AccountRegistry, AccountStatus
 from bot.ai.commands import (
     ClosePosition,
     Command,
@@ -559,6 +559,144 @@ class ControlPlane:
                 else "Some accounts are left out of the total until they are verified.",
             },
             "as_of": self.clock.now(),
+        }
+
+    # ---- one account (Task 9, Phase 6.5)
+    def _registry(self) -> AccountRegistry:
+        if self.accounts is None:
+            raise FeatureUnavailableError("accounts are not set up")
+        return self.accounts
+
+    async def account_detail(self, account_id: str) -> dict[str, Any]:
+        registry = self._registry()
+        try:
+            account = registry.get(account_id)
+        except AccountError as exc:
+            raise ControlError(str(exc)) from exc
+        overview = await self.accounts_overview()
+        card = next(c for c in overview["accounts"] if c["account_id"] == account_id)
+        handle = self.oms.handles.get(account_id)
+        return {
+            **card,
+            "attestation": account.owner_attestation.model_dump(mode="json")
+            if account.owner_attestation
+            else None,
+            "created_at": account.created_at,
+            "strategies": [
+                {"strategy_id": a.strategy_id, "weight": a.weight}
+                for a in account.strategy_assignments
+            ],
+            "routing_tags": list(account.routing_tags),
+            "reconciliation": self.system.reconciliation.reason(account_id) or "matches the broker",
+            "session": (
+                f"login needed: {handle.blocked_reason}"
+                if handle is not None and handle.blocked_reason
+                else "this broker does not report when its login expires"
+                if handle is not None
+                else "not connected in this run"
+            ),
+            "exposure": [
+                r
+                for r in overview["exposure"]
+                if any(h["account_id"] == account_id for h in r["holders"])
+            ],
+            "portfolio_limits": overview["portfolio"]["limits"],
+            "baskets": [
+                b
+                for b in self.baskets_recent()
+                if any(leg["account_id"] == account_id for leg in b["legs"])
+            ][:10],
+        }
+
+    def account_update(
+        self,
+        account_id: str,
+        *,
+        by: str,
+        source: str,
+        display_name: str | None = None,
+        color: str | None = None,
+        routing_tags: Sequence[str] | None = None,
+    ) -> dict[str, Any]:
+        registry = self._registry()
+        self._audit("account_update", by, source, account=account_id)
+        try:
+            if display_name is not None or color is not None:
+                current = registry.get(account_id)
+                registry.rename(account_id, display_name or current.display_name, color)  # type: ignore[arg-type]
+            if routing_tags is not None:
+                registry.set_routing_tags(account_id, routing_tags)
+            return registry.get(account_id).model_dump(mode="json")
+        except (AccountError, ValueError) as exc:
+            raise ControlError(str(exc).splitlines()[0]) from exc
+
+    def account_assign(
+        self, account_id: str, strategy_id: str, weight: Decimal | None, *, by: str, source: str
+    ) -> dict[str, Any]:
+        registry = self._registry()
+        self._audit(
+            "account_assign",
+            by,
+            source,
+            account=account_id,
+            strategy=strategy_id,
+            weight=str(weight),
+        )
+        known = {sid for sid, _ in self.strategies()}
+        try:
+            if weight is None or weight == 0:
+                registry.unassign_strategy(account_id, strategy_id)
+            elif strategy_id not in known:
+                raise ControlError(f"unknown strategy {strategy_id!r}")
+            else:
+                registry.assign_strategy(account_id, strategy_id, weight)
+            return registry.get(account_id).model_dump(mode="json")
+        except (AccountError, ValueError) as exc:
+            raise ControlError(str(exc).splitlines()[0]) from exc
+
+    async def account_disable(
+        self, account_id: str, *, by: str, source: str, confirm_open_positions: bool = False
+    ) -> dict[str, Any]:
+        """Disconnect an account: no new orders go there.  Open positions are NOT closed: their stops stay where the broker
+        holds them.  With positions open this needs an explicit confirmation."""
+        registry = self._registry()
+        held = [p for p in self.oms.positions(account_id) if p.quantity != 0]
+        if held and not confirm_open_positions:
+            raise ControlError(
+                f"{account_id} has {len(held)} open position(s). Disconnecting stops new orders there but does not close them; "
+                "their protective stops stay at the broker. Confirm to go ahead, or flatten the account first."
+            )
+        self._audit("account_disable", by, source, account=account_id, open_positions=len(held))
+        report = await self.kill.freeze_scope(
+            "account", account_id, "account disconnected", f"{source}:{by}"
+        )
+        try:
+            registry.set_status(account_id, AccountStatus.DISABLED)
+        except AccountError as exc:
+            raise ControlError(str(exc)) from exc
+        return {
+            "account_id": account_id,
+            "status": "disabled",
+            "open_positions": len(held),
+            "freeze": report,
+        }
+
+    def account_enable(self, account_id: str, *, by: str, source: str) -> dict[str, Any]:
+        registry = self._registry()
+        self._audit("account_enable", by, source, account=account_id)
+        try:
+            registry.set_status(
+                account_id, AccountStatus.CONNECTED
+            )  # counts against the licence again
+        except AccountError as exc:
+            raise ControlError(str(exc)) from exc
+        held = self.system.kill_holder.account_state(account_id)
+        return {
+            "account_id": account_id,
+            "status": "connected",
+            "note": None
+            if held is KillSwitchState.ARMED
+            else "Trading there is still stopped by the kill switch: re-arm it with your authenticator code.",
         }
 
     def _portfolio_limits(self) -> dict[str, Any]:

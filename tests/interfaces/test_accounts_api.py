@@ -142,3 +142,62 @@ async def test_the_control_socket_and_cli_can_narrow_freeze_and_rearm_to_one_acc
         await run_op(plane, "freeze", {"account": ADAPTER, "broker": "x"}, caller)
     rows = await run_op(plane, "positions", {"account": ADAPTER}, caller)
     assert rows == []
+
+
+async def test_account_detail_edit_and_assign(rig: Rig, authed: Site) -> None:
+    await rig.start()
+    with_registry(authed, rig)
+    detail = authed.client.get(f"/api/accounts/{ADAPTER}").json()
+    assert (
+        (detail["account_id"] == ADAPTER
+        and detail["attestation"] is None)
+        or detail["attestation"]["who"] == "Sam"
+    )
+    assert (
+        "does not report" in detail["session"] and detail["reconciliation"] == "matches the broker"
+    )
+    res = authed.post(
+        f"/api/accounts/{ADAPTER}",
+        {"display_name": "Main US", "color": "teal", "routing_tags": ["market:XNAS"]},
+    )
+    assert (
+        res.status_code == 200
+        and res.json()["display_name"] == "Main US"
+        and res.json()["routing_tags"] == ["market:xnas"]
+    )
+    assert authed.post(f"/api/accounts/{ADAPTER}", {"color": "chartreuse"}).status_code == 400
+    res = authed.post(
+        f"/api/accounts/{ADAPTER}/strategies", {"strategy_id": "trend_following", "weight": "0.5"}
+    )
+    assert res.json()["strategy_assignments"] == [
+        {"strategy_id": "trend_following", "weight": "0.5"}
+    ]
+    assert (
+        authed.post(
+            f"/api/accounts/{ADAPTER}/strategies", {"strategy_id": "made_up", "weight": "1"}
+        ).status_code
+        == 400
+    )
+    res = authed.post(
+        f"/api/accounts/{ADAPTER}/strategies", {"strategy_id": "trend_following", "weight": ""}
+    )
+    assert res.json()["strategy_assignments"] == []
+
+
+async def test_disconnecting_with_open_positions_needs_confirmation_and_keeps_the_stops(
+    rig: Rig, authed: Site
+) -> None:
+    await rig.start()
+    with_registry(authed, rig)
+    await rig.manager.submit(rig.approve(), adapter=ADAPTER)
+    stops = len(rig.live_stops())
+    res = authed.post(f"/api/accounts/{ADAPTER}/disable", {})
+    assert res.status_code == 400 and "open position" in res.json()["detail"]
+    res = authed.post(f"/api/accounts/{ADAPTER}/disable", {"confirm_open_positions": True})
+    assert res.status_code == 200 and res.json()["status"] == "disabled"
+    assert (
+        rig.position() != 0 and len(rig.live_stops()) == stops
+    )  # nothing closed, stops still at the broker
+    assert authed.plane.system.kill_holder.account_state(ADAPTER) is KillSwitchState.FROZEN
+    back = authed.post(f"/api/accounts/{ADAPTER}/enable", {}).json()
+    assert back["status"] == "connected" and "re-arm" in back["note"]
