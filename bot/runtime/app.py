@@ -33,6 +33,7 @@ from typing import Any
 
 import httpx
 
+from bot.accounts import AccountRegistry
 from bot.ai.client import LlmClient
 from bot.ai.config import AiConfig
 from bot.ai.service import AiService, build_ai_service
@@ -187,6 +188,7 @@ class TradingApp:
     instruments: dict[str, list[Instrument]]  # adapter -> traded instruments
     timeframes: dict[str, set[Timeframe]]
     licenses: LicenseManager | None = None
+    account_registry: AccountRegistry | None = None
     control: ControlServer | None = None
     dashboard: Any = None  # the FastAPI app
     dashboard_auth: AuthService | None = None
@@ -1323,12 +1325,13 @@ def build_app(
             ),
         )
 
+    account_registry = _account_registry(config, mode, journal, clock, license_manager)
     master = InstrumentMaster(data_dir / "instrument_master", clock=clock)
     app = TradingApp(
         config=config, mode_store=mode_store, clock=clock, journal=journal, system=system, oms=oms, runner=runner, plane=plane,
         supervisor=Supervisor(sink, clock, sleep=sleep), adapters=built, registry=rules, guard=guard, bars=bars, quotes=quotes,
         accounts=accounts, clock_state=clock_state, master=master, gate=None, notifier=notifier, sink=sink,  # type: ignore[arg-type]
-        instruments=instruments, timeframes=timeframes, licenses=license_manager,
+        instruments=instruments, timeframes=timeframes, licenses=license_manager, account_registry=account_registry,
         control=ControlServer(plane, socket_path(data_dir)), dashboard=dashboard, dashboard_auth=dashboard_auth,
         telegram=telegram, learning=learning, ai=ai, sleep=sleep, ntp=ntp, events=events,
         learning_history=learning_history,
@@ -1353,6 +1356,29 @@ def _create_adapter(
     if setting.paper is not None:
         kwargs["paper"] = setting.paper
     return reg.create_for_mode(setting.adapter, mode, **kwargs)
+
+
+def _account_registry(
+    config: AppConfig, mode: Mode, journal: Journal, clock: Clock, lm: LicenseManager | None
+) -> AccountRegistry:
+    """The accounts of this installation.  Every configured broker is an account; the licence decides how many may exist."""
+    from bot.risk.state import JournalStateStore  # noqa: PLC0415
+
+    def check(entries: Sequence[tuple[str, str]]) -> str | None:
+        if lm is None:
+            return None if mode is not Mode.LIVE else "LIVE needs a valid license"
+        return lm.check_broker_count({broker for _, broker in entries}) or lm.check_accounts(
+            entries
+        )
+
+    registry = AccountRegistry(
+        JournalStateStore(journal, prefix="accounts."),
+        mode=mode,
+        license_check=check,
+        now=clock.now,
+    )
+    registry.adopt_configured(config.brokers, base_currency=config.base_currency)
+    return registry
 
 
 def _live_version_reader(

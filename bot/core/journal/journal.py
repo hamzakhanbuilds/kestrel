@@ -88,6 +88,8 @@ def stored_event_from_row(row: EventRow) -> StoredEvent:
         entity_type=row.entity_type,
         entity_id=row.entity_id,
         strategy_id=row.strategy_id,
+        account_id=row.account_id,
+        basket_id=row.basket_id,
         payload=parse_json(row.payload),
         prev_hash=row.prev_hash,
         hash=row.hash,
@@ -97,6 +99,8 @@ def stored_event_from_row(row: EventRow) -> StoredEvent:
 def _trade_from_row(row: TradeRow) -> TradeRecord:
     return TradeRecord(
         trade_id=row.trade_id,
+        account_id=row.account_id,
+        basket_id=row.basket_id,
         strategy_id=row.strategy_id,
         strategy_version=row.strategy_version,
         parameters_hash=row.parameters_hash,
@@ -178,6 +182,8 @@ class JournalTx:
             entity_id=event.entity_id,
             strategy_id=event.strategy_id,
             payload_text=payload_text,
+            account_id=event.account_id,
+            basket_id=event.basket_id,
         )
         row = EventRow(
             event_id=event.event_id,
@@ -189,6 +195,8 @@ class JournalTx:
             entity_type=event.entity_type,
             entity_id=event.entity_id,
             strategy_id=event.strategy_id,
+            account_id=event.account_id,
+            basket_id=event.basket_id,
             payload=payload_text,
             prev_hash=prev_hash,
             hash=digest,
@@ -233,6 +241,8 @@ class JournalTx:
         row.strategy_version = request.strategy_version
         row.signal_id = request.signal_id
         row.parent_client_order_id = request.parent_client_order_id
+        row.account_id = request.account_id
+        row.basket_id = request.basket_id
         row.reject_reason = order.reject_reason
         row.request_json = request.model_dump_json()
         row.created_at = order.created_at
@@ -353,6 +363,8 @@ class JournalTx:
         self._session.add(
             TradeRow(
                 trade_id=trade.trade_id,
+                account_id=trade.account_id,
+                basket_id=trade.basket_id,
                 strategy_id=trade.strategy_id,
                 strategy_version=trade.strategy_version,
                 parameters_hash=trade.parameters_hash,
@@ -689,6 +701,8 @@ class Journal:
                     entity_id=row.entity_id,
                     strategy_id=row.strategy_id,
                     payload_text=row.payload,
+                    account_id=row.account_id,
+                    basket_id=row.basket_id,
                 )
                 if (
                     row.prev_hash != prev_hash

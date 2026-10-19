@@ -119,6 +119,7 @@ class OrderRequest(BaseModel):
     account_id: str | None = (
         None  # the one account this order is for; the approval token is bound to it
     )
+    basket_id: str | None = None  # the multi-account trade this order is one leg of
     created_at: UtcDatetime
 
     @model_validator(mode="after")

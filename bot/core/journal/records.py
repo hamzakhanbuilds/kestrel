@@ -20,6 +20,8 @@ class TradeRecord(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     trade_id: str = Field(default_factory=new_ulid)
+    account_id: str | None = None  # the account the round trip happened on
+    basket_id: str | None = None
     strategy_id: str
     strategy_version: str
     parameters_hash: str | None = None

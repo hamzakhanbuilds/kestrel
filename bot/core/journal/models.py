@@ -53,6 +53,7 @@ class EventRow(Base):
         sa.Index("ix_events_type_seq", "event_type", "seq"),
         sa.Index("ix_events_entity", "entity_type", "entity_id"),
         sa.Index("ix_events_intent", "intent_id", "phase"),
+        sa.Index("ix_events_account", "account_id"),
         {"sqlite_autoincrement": True},
     )
 
@@ -66,6 +67,8 @@ class EventRow(Base):
     entity_type: Mapped[str | None] = mapped_column(sa.String(32), nullable=True)
     entity_id: Mapped[str | None] = mapped_column(sa.String(64), nullable=True)
     strategy_id: Mapped[str | None] = mapped_column(sa.String(64), nullable=True)
+    account_id: Mapped[str | None] = mapped_column(sa.String(40), nullable=True)
+    basket_id: Mapped[str | None] = mapped_column(sa.String(40), nullable=True)
     payload: Mapped[str] = mapped_column(sa.Text)  # canonical JSON text (hashed as stored)
     prev_hash: Mapped[str] = mapped_column(sa.String(64))
     hash: Mapped[str] = mapped_column(sa.String(64), unique=True)
@@ -79,6 +82,7 @@ class OrderRow(Base):
         sa.Index("ix_orders_instrument", "instrument_key"),
         sa.Index("ix_orders_parent", "parent_client_order_id"),
         sa.Index("ix_orders_strategy", "strategy_id"),
+        sa.Index("ix_orders_account", "account_id"),
     )
 
     client_order_id: Mapped[str] = mapped_column(sa.String(40), primary_key=True)
@@ -99,6 +103,8 @@ class OrderRow(Base):
     strategy_version: Mapped[str] = mapped_column(sa.String(64))
     signal_id: Mapped[str | None] = mapped_column(sa.String(26), nullable=True)
     parent_client_order_id: Mapped[str | None] = mapped_column(sa.String(40), nullable=True)
+    account_id: Mapped[str | None] = mapped_column(sa.String(40), nullable=True)
+    basket_id: Mapped[str | None] = mapped_column(sa.String(40), nullable=True)
     reject_reason: Mapped[str | None] = mapped_column(sa.Text, nullable=True)
     request_json: Mapped[str] = mapped_column(sa.Text)  # exact OrderRequest for reconstruction
     created_at: Mapped[datetime] = mapped_column(UtcDateTime)
@@ -164,9 +170,12 @@ class TradeRow(Base):
         sa.Index("ix_trades_closed_at", "closed_at"),
         sa.Index("ix_trades_instrument", "instrument_key"),
         sa.Index("ix_trades_regime", "market", "regime_label"),
+        sa.Index("ix_trades_account", "account_id"),
     )
 
     trade_id: Mapped[str] = mapped_column(sa.String(26), primary_key=True)
+    account_id: Mapped[str | None] = mapped_column(sa.String(40), nullable=True)
+    basket_id: Mapped[str | None] = mapped_column(sa.String(40), nullable=True)
     strategy_id: Mapped[str] = mapped_column(sa.String(64))
     strategy_version: Mapped[str] = mapped_column(sa.String(64))
     parameters_hash: Mapped[str | None] = mapped_column(sa.String(64), nullable=True)
@@ -227,7 +236,10 @@ class OmsOrderRow(Base):
     """OMS bookkeeping for an order: which adapter, why it exists and what it must protect."""
 
     __tablename__ = "oms_orders"
-    __table_args__ = (sa.Index("ix_oms_orders_parent", "parent_id"),)
+    __table_args__ = (
+        sa.Index("ix_oms_orders_parent", "parent_id"),
+        sa.Index("ix_oms_orders_basket", "basket_id"),
+    )
 
     client_order_id: Mapped[str] = mapped_column(sa.String(40), primary_key=True)
     adapter: Mapped[str] = mapped_column(sa.String(40))
@@ -241,6 +253,7 @@ class OmsOrderRow(Base):
     risk_amount: Mapped[Decimal | None] = mapped_column(DecimalText, nullable=True)
     freeze_quantity: Mapped[Decimal | None] = mapped_column(DecimalText, nullable=True)
     group_id: Mapped[str | None] = mapped_column(sa.String(40), nullable=True)
+    basket_id: Mapped[str | None] = mapped_column(sa.String(40), nullable=True)
     expected_price: Mapped[Decimal | None] = mapped_column(DecimalText, nullable=True)
     # JSON: what the trade journal needs about the entry (signal time, parameters hash, AI verdict)
     attribution: Mapped[str | None] = mapped_column(sa.Text, nullable=True)

@@ -66,6 +66,8 @@ class NewEvent(BaseModel):
     entity_type: str | None = None
     entity_id: str | None = None
     strategy_id: str | None = None
+    account_id: str | None = None  # the account this happened on (Task 9)
+    basket_id: str | None = None  # the multi-account trade it was part of
     phase: Phase | None = None
     intent_id: str | None = None
     ts: UtcDatetime | None = None
@@ -85,6 +87,8 @@ class StoredEvent(BaseModel):
     entity_type: str | None
     entity_id: str | None
     strategy_id: str | None
+    account_id: str | None = None
+    basket_id: str | None = None
     payload: dict[str, Any]
     prev_hash: str
     hash: str
@@ -103,20 +107,26 @@ def compute_hash(
     entity_id: str | None,
     strategy_id: str | None,
     payload_text: str,
+    account_id: str | None = None,
+    basket_id: str | None = None,
 ) -> str:
     """SHA-256 over the previous hash and the canonical form of this event."""
-    canonical = dump_json(
-        {
-            "event_id": event_id,
-            "ts": ts.isoformat(),
-            "mode": mode,
-            "event_type": event_type,
-            "phase": phase,
-            "intent_id": intent_id,
-            "entity_type": entity_type,
-            "entity_id": entity_id,
-            "strategy_id": strategy_id,
-            "payload": payload_text,
-        }
-    )
+    fields: dict[str, Any] = {
+        "event_id": event_id,
+        "ts": ts.isoformat(),
+        "mode": mode,
+        "event_type": event_type,
+        "phase": phase,
+        "intent_id": intent_id,
+        "entity_type": entity_type,
+        "entity_id": entity_id,
+        "strategy_id": strategy_id,
+        "payload": payload_text,
+    }
+    # an event with no account hashes exactly as before accounts existed, so old chains still verify
+    if account_id is not None:
+        fields["account_id"] = account_id
+    if basket_id is not None:
+        fields["basket_id"] = basket_id
+    canonical = dump_json(fields)
     return hashlib.sha256(f"{prev_hash}|{canonical}".encode()).hexdigest()

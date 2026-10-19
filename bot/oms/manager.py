@@ -1040,6 +1040,8 @@ class OrderManager:
                 else (trade.entry_price - trade.min_price)
             )
             record = TradeRecord(
+                account_id=meta.adapter,
+                basket_id=entry_order.request.basket_id if entry_order else None,
                 strategy_id=meta.strategy_id if not entry_meta else entry_meta.strategy_id,
                 strategy_version=(
                     entry_order.request.strategy_version if entry_order else "unknown"
