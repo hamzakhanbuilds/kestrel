@@ -100,6 +100,7 @@ async function showApp(session) {
   initLearn();
   lazyRoute("#/connect", async () => (await import("/static/connect.js")).initConnect());
   lazyRoute("#/gate", async () => (await import("/static/gate.js")).initGate());
+  import("/static/accounts.js").then((m) => m.initAccounts()).catch(() => {});  // the switcher and account views (Task 9)
   api("/api/profiles").then((p) => { setProfiles(p); setSafetyProfiles(p); }).catch(() => {});
   refresh();
   loadExportKinds();
@@ -195,7 +196,12 @@ function direction(v) {
   return Number.isFinite(n) && n !== 0 ? (n > 0 ? "\u25B2 up" : "\u25BC down") : "";
 }
 
-function renderPositions(rows) {
+function renderPositions(all) {
+  // the account the page is showing (Task 9): it filters what is listed, never where an order goes
+  const showing = prefs && prefs.active_account && prefs.active_account !== "all" ? prefs.active_account : null;
+  const rows = showing ? all.filter((p) => p.adapter === showing) : all;
+  const caption = $("positions-filter");
+  if (caption) caption.textContent = showing ? `Showing ${showing} only. Choose "All accounts" in the top bar to see every account.` : "";
   const body = $("positions").querySelector("tbody");
   body.replaceChildren();
   if (!rows.length) body.append(el("tr", {}, el("td", { colspan: "8" }, "No open positions.")));
@@ -205,7 +211,7 @@ function renderPositions(rows) {
         summary: [`The whole position (${qty(p.quantity)}) is closed at the market price.`, "A market order can fill at a worse price than the one shown."] });
       if (!ok.confirmed) return;
       await api("/api/close-position", { body: { adapter: p.adapter, instrument_key: p.instrument_key, fraction: "1" } }); refresh(); }) }, "Close");
-    body.append(el("tr", {}, el("td", { "data-label": "Broker" }, p.adapter), el("td", { "data-label": "Instrument" }, p.instrument_key),
+    body.append(el("tr", {}, el("td", { "data-label": "Account" }, p.adapter), el("td", { "data-label": "Instrument" }, p.instrument_key),
       el("td", { "data-label": "Qty" }, qty(p.quantity)), el("td", { "data-label": "Avg" }, price(p.avg_price)),
       el("td", { "data-label": "Stop", class: p.stop_price ? "" : "nostop" }, p.stop_price ? price(p.stop_price) + " (" + p.stop_kind + ")" : "NO STOP"),
       el("td", { "data-label": "Mark" }, price(p.mark_price)), el("td", { "data-label": "P&L" }, money(p.unrealized_pnl)),

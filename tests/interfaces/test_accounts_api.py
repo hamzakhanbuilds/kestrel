@@ -148,11 +148,9 @@ async def test_account_detail_edit_and_assign(rig: Rig, authed: Site) -> None:
     await rig.start()
     with_registry(authed, rig)
     detail = authed.client.get(f"/api/accounts/{ADAPTER}").json()
-    assert (
-        (detail["account_id"] == ADAPTER
-        and detail["attestation"] is None)
-        or detail["attestation"]["who"] == "Sam"
-    )
+    assert (detail["account_id"] == ADAPTER and detail["attestation"] is None) or detail[
+        "attestation"
+    ]["who"] == "Sam"
     assert (
         "does not report" in detail["session"] and detail["reconciliation"] == "matches the broker"
     )

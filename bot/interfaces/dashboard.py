@@ -79,6 +79,8 @@ CONTENT_TYPES = {
     "gate.js": "text/javascript; charset=utf-8",
     "moments.js": "text/javascript; charset=utf-8",
     "i18n.js": "text/javascript; charset=utf-8",
+    "accounts.js": "text/javascript; charset=utf-8",
+    "accounts.css": "text/css; charset=utf-8",
     "msg-en.json": "application/json",
     "msg-ar.json": "application/json",
     "msg-hi.json": "application/json",

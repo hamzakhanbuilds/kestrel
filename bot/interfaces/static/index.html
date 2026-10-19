@@ -17,6 +17,7 @@
 <link rel="stylesheet" href="/static/style.css">
 <link rel="stylesheet" href="/static/components.css">
 <link rel="stylesheet" href="/static/shell.css">
+<link rel="stylesheet" href="/static/accounts.css">
 </head>
 <body data-ui-mode="easy">
 <a class="skip-link" href="#main" data-i18n="app.skip">Skip to content</a>
@@ -74,6 +75,9 @@
     <section id="easy-connect" class="easy-screen" data-screen="connect" hidden></section>
   </div>
 
+  <!-- Accounts, the All accounts view, account detail and the trade ticket (accounts.js, Task 9): over any mode -->
+  <div id="acct-views" class="acct-views" hidden><h1 class="visually-hidden">Your accounts</h1><div id="acct-body" class="acct-views-body"></div></div>
+
   <!-- Standard and Pro: the full dashboard; [data-tier=pro] sections show in Pro only -->
   <div id="app" class="grid hidden">
     <h1 class="visually-hidden">{{product_name}} dashboard</h1>
@@ -96,7 +100,7 @@
     </section>
 
     <section class="card wide" id="sec-positions"><h2>Positions</h2>
-      <div class="scroll"><table id="positions" class="stack"><thead><tr><th>Broker</th><th>Instrument</th><th>Qty</th><th>Avg</th><th>Stop</th><th>Mark</th><th>P&amp;L</th><th><span class="visually-hidden">Actions</span></th></tr></thead><tbody></tbody></table></div>
+      <p id="positions-filter" class="note small" role="status"></p><div class="scroll"><table id="positions" class="stack"><thead><tr><th>Account</th><th>Instrument</th><th>Qty</th><th>Avg</th><th>Stop</th><th>Mark</th><th>P&amp;L</th><th><span class="visually-hidden">Actions</span></th></tr></thead><tbody></tbody></table></div>
     </section>
 
     <section class="card" id="sec-risk"><h2>Breakers and ramp-up</h2><dl id="breakers" class="kv"></dl></section>

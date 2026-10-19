@@ -82,7 +82,11 @@ export function currentEasyScreen() {
   const m = location.hash.match(/^#\/(home|activity|learn|safety|connect|gate)/);
   return m ? m[1] : "home";
 }
+// The account views (Task 9) sit above every mode: while one is open, the Easy screens leave the address alone.
+export const isAccountRoute = () => /^#\/(accounts|account\/|trade)/.test(location.hash);
+
 export function showEasyScreen(name) {
+  if (isAccountRoute()) return;
   for (const s of document.querySelectorAll(".easy-screen")) s.hidden = s.dataset.screen !== name;
   if (location.hash !== "#/" + name && !location.hash.startsWith("#/" + name + "/")) history.replaceState(null, "", "#/" + name);  // keep a deep link such as #/learn/risk-per-trade
   for (const a of $("tabbar").querySelectorAll("a")) a.setAttribute("aria-current", a.dataset.tab === name ? "page" : "false");

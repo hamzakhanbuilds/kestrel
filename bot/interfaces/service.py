@@ -533,7 +533,10 @@ class ControlPlane:
             )
         verified = [c for c in cards if c["verified"]]
         portfolio_gross = sum((c["gross_exposure_base"] for c in verified), _ZERO)
-        portfolio_change = sum((c["change_today_base"] or _ZERO for c in verified), _ZERO)
+        known_change = [
+            c["change_today_base"] for c in verified if c["change_today_base"] is not None
+        ]
+        portfolio_change = sum(known_change, _ZERO)
         portfolio_start = combined - portfolio_change if counted else _ZERO
         return {
             "base_currency": base,
@@ -542,7 +545,7 @@ class ControlPlane:
             "portfolio": {
                 "gross_exposure_base": portfolio_gross,
                 "gross_exposure_x": (portfolio_gross / combined) if counted and combined else None,
-                "change_today_base": portfolio_change if counted else None,
+                "change_today_base": portfolio_change if known_change else None,
                 "daily_loss_pct": (-portfolio_change / portfolio_start * 100)
                 if counted and portfolio_start and portfolio_change < 0
                 else _ZERO,

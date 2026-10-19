@@ -28,7 +28,8 @@
 .broker-login_needed { background: var(--c-freeze); color: var(--c-on-freeze); }
 .broker-word { color: var(--c-on-ink-muted); }
 .broker-login_needed .broker-word { color: inherit; }
-.account-switcher-slot { display: none; } /* Task 9 fills and shows it */
+.account-switcher-slot { display: none; } /* shown by accounts.js once accounts exist (Task 9) */
+.account-switcher-slot.is-ready { display: inline-flex; }
 
 /* kill switch sheet */
 .kill-options { display: grid; gap: var(--s-3); margin-block: var(--s-4); }
