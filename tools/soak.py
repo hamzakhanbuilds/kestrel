@@ -446,10 +446,7 @@ def _build(
     strategy = _strategy()()
     for label in labels:
         app.runner.bindings.append(StrategyBinding(strategy, tuple(keys[label]), label))
-        if (
-            app.account_registry is not None
-        ):  # several accounts: a strategy goes only where it is assigned
-            app.account_registry.assign_strategy(label, strategy.id)
+        _assign(app, label, strategy.id)
         app.timeframes[label].add(Timeframe.M1)
     return World(
         app, dict(brokers), keys, prices, anchors, rng, bar_seconds, 0.2, virtual_start_for_run
@@ -467,6 +464,12 @@ def _bar(bar_cls: Any, tf_cls: Any, key: str, px: D, ts: datetime) -> Any:
         instrument_key=key, timeframe=tf_cls.M1, open=px, high=px + spread, low=px - spread, close=px,
         volume=D(10_000), exchange_ts=ts, receive_ts=ts,
     )  # fmt: skip
+
+
+def _assign(app: Any, account: str, strategy_id: str) -> None:
+    """Several accounts: a strategy's signals go only to the accounts it is assigned to (Task 9)."""
+    if app.account_registry is not None:
+        app.account_registry.assign_strategy(account, strategy_id)
 
 
 def _strategy() -> type:
