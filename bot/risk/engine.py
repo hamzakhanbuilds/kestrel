@@ -204,8 +204,8 @@ class RiskEngine:
 
     def preview(self, signal: Signal, context: RiskContext) -> Decision:
         """Run the real entry checks and report what would happen without approving anything: no
-        token, and nothing recorded (no rate, duplicate or ramp-up count, no journal row).  This is the
-        trade ticket's per-account preview."""
+        token, and nothing recorded (no rate, duplicate or ramp-up count, no journal row).  This
+        is the trade ticket's per-account preview."""
         work = _Work(ApprovalKind.ENTRY, ctx=context, signal=signal)
         return self._run(work, self._entry_checks(), preview=True)
 
