@@ -153,6 +153,24 @@ def test_the_static_front_end_never_writes_data_as_markup() -> None:
     assert "http://" not in js and "https://" not in html  # no external resources
 
 
+@pytest.mark.parametrize("name", ["components.js", "design.js"])
+def test_the_component_modules_never_write_data_as_markup(name: str) -> None:
+    js = (Path(__file__).resolve().parents[2] / "bot/interfaces/static" / name).read_text()
+    assert "innerHTML" not in js and "outerHTML" not in js and "insertAdjacentHTML" not in js
+    assert "eval(" not in js and "document.write" not in js and "new Function" not in js
+    # the SVG namespace is an identifier, never fetched; nothing else may point off the page
+    assert js.replace('"http://www.w3.org/2000/svg"', "").count("http") == 0
+
+
+def test_the_design_gallery_is_served_and_carries_no_inline_code(site: Site) -> None:
+    res = site.client.get("/design")
+    assert res.status_code == 200 and "{{product_name}}" not in res.text
+    assert "<script>" not in res.text and 'style="' not in res.text and "https://" not in res.text
+    assert site.client.get("/static/design.html").status_code == 404  # only through /design
+    for name in ("components.js", "components.css", "design.js", "design.css", "tokens.css"):
+        assert site.client.get(f"/static/{name}").status_code == 200
+
+
 def test_the_ip_allowlist_blocks_everything_for_other_addresses(
     plane: ControlPlane, tmp_path: Path
 ) -> None:

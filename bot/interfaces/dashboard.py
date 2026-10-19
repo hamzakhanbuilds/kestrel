@@ -58,6 +58,11 @@ CONTENT_TYPES = {
     "app.js": "text/javascript; charset=utf-8",
     "style.css": "text/css; charset=utf-8",
     "tokens.css": "text/css; charset=utf-8",
+    "components.css": "text/css; charset=utf-8",
+    "components.js": "text/javascript; charset=utf-8",
+    "design.html": "text/html; charset=utf-8",
+    "design.css": "text/css; charset=utf-8",
+    "design.js": "text/javascript; charset=utf-8",
     "sw.js": "text/javascript; charset=utf-8",
     "offline.html": "text/html; charset=utf-8",
     "icon-192.png": "image/png",
@@ -194,9 +199,10 @@ def create_dashboard(
     )
     app = FastAPI(title=cfg.product_name, docs_url=None, redoc_url=None, openapi_url=None)
     pages = {name: (STATIC / name).read_bytes() for name in CONTENT_TYPES}
-    pages["index.html"] = pages["index.html"].replace(
-        b"{{product_name}}", html.escape(cfg.product_name).encode()
-    )
+    for templated in ("index.html", "design.html"):
+        pages[templated] = pages[templated].replace(
+            b"{{product_name}}", html.escape(cfg.product_name).encode()
+        )
 
     def client_ip(request: Request) -> str:
         peer = request.client.host if request.client else "unknown"
@@ -267,6 +273,11 @@ def create_dashboard(
     async def index() -> Response:
         return page("index.html")
 
+    @app.get("/design", include_in_schema=False)
+    async def design() -> Response:
+        """The component gallery (Task 8). Static and illustrative only: it reads no account data."""
+        return page("design.html")
+
     @app.get("/manifest.webmanifest", include_in_schema=False)
     async def manifest() -> Response:
         """The installable-app description.  Public and static in content (no account data); the name is the licensed
@@ -315,7 +326,7 @@ def create_dashboard(
 
     @app.get("/static/{name}", include_in_schema=False)
     async def static(name: str) -> Response:
-        if name not in pages or name == "index.html":
+        if name not in pages or name in ("index.html", "design.html"):
             raise HTTPException(404, "not found")
         return page(name)
 

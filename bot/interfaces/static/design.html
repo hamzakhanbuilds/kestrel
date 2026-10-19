@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Design system · {{product_name}}</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/tokens.css">
+<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/components.css">
+<link rel="stylesheet" href="/static/design.css">
+</head>
+<body>
+<header class="banner banner-paper" role="banner">
+  <a class="brand" href="/"><img class="brand-mark" src="/static/logo.svg" alt="" width="30" height="30"><span class="brand-name">{{product_name}}</span></a>
+  <span class="mode">Design system</span>
+  <span class="spacer"></span>
+  <div class="d-controls" id="d-controls"></div>
+</header>
+<main class="d-main">
+  <h1>Components</h1>
+  <p class="d-lede">Every component in every state. All figures on this page are <strong>illustrative</strong>, not anyone's account. See <code>DESIGN.md</code> for the rules behind them.</p>
+  <nav class="d-toc" aria-label="Components" id="d-toc"></nav>
+  <div id="d-gallery"></div>
+</main>
+<script type="module" src="/static/design.js"></script>
+</body>
+</html>
