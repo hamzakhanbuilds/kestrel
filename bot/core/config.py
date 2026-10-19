@@ -215,6 +215,8 @@ class IndiaCompliance(_Section):
 
     # strategy id -> the broker-assigned Algo-ID ("*" covers every strategy)
     algo_ids: dict[str, str] = Field(default_factory=dict)
+    # account id -> its own strategy -> Algo-ID map (used before the map above)
+    account_algo_ids: dict[str, dict[str, str]] = Field(default_factory=dict)
     require_algo_id: bool = True
     # self-registration applies from 10 orders per second per exchange: stay below it
     ops_per_second: int = Field(default=8, ge=1, le=9)

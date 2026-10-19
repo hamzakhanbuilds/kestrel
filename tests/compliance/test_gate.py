@@ -280,3 +280,29 @@ def test_a_gate_that_cannot_decide_is_not_a_license_to_trade(registry: RulePackR
         g.review(
             request(aapl(), product=ProductType.MARGIN), "alpaca", entry=True
         )  # the OMS turns this into a refusal (test_oms_integration)
+
+
+def test_each_indian_account_keeps_its_own_algo_id_and_its_own_order_rate(
+    registry: RulePackRegistry,
+) -> None:
+    cfg = settings(
+        india={
+            "algo_ids": {"*": "SHARED"},
+            "account_algo_ids": {"zerodha": {"trend": "Z-1"}, "dhan": {"*": "D-1"}},
+            "ops_per_second": 2,
+        }
+    )
+    g, _, _ = gate(registry, cfg)
+    assert g.review(request(nse_equity(), n=1), "zerodha", entry=True).tags == {"algo_id": "Z-1"}
+    assert g.review(request(nse_equity(), n=2), "dhan", entry=True).tags == {"algo_id": "D-1"}
+    assert g.review(request(nse_equity(), n=3), "third", entry=True).tags == {"algo_id": "SHARED"}
+    # the rate is counted per account: one account at its limit is not hidden by another's headroom, and does not use it up
+    g2, _, _ = gate(registry, settings(india={"algo_ids": {"*": "A"}, "ops_per_second": 2}))
+    assert [g2.review(request(nse_equity(), n=i), "zerodha", entry=True).ok for i in range(3)] == [
+        True,
+        True,
+        False,
+    ]
+    assert g2.review(request(nse_equity(), n=7), "dhan", entry=True).ok
+    breach = g2.review(request(nse_equity(), n=8), "zerodha", entry=True)
+    assert not breach.ok and "at zerodha" in breach.violations[0]

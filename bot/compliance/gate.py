@@ -125,7 +125,7 @@ class ComplianceGate:
         pack = self.registry.pack_for_exchange(exchange)
         pack_id = pack.pack_id if isinstance(pack, DataDrivenRulePack) else ""
         if exchange in INDIA_EXCHANGES or pack_id == "india":
-            violations += self._india(request, exchange, tags, entry)
+            violations += self._india(request, exchange, tags, entry, adapter)
         if pack_id == "us" and entry:
             violations += self._us(request, adapter)
         if entry:
@@ -162,11 +162,22 @@ class ComplianceGate:
 
     # ------------------------------------------------------------------ India
     def _india(
-        self, request: OrderRequest, exchange: str, tags: dict[str, str], entry: bool
+        self,
+        request: OrderRequest,
+        exchange: str,
+        tags: dict[str, str],
+        entry: bool,
+        account: str,
     ) -> list[str]:
         cfg = self.settings.india
         out: list[str] = []
-        algo = cfg.algo_ids.get(request.strategy_id) or cfg.algo_ids.get("*")
+        own = cfg.account_algo_ids.get(account, {})  # each account carries its own registration
+        algo = (
+            own.get(request.strategy_id)
+            or own.get("*")
+            or cfg.algo_ids.get(request.strategy_id)
+            or cfg.algo_ids.get("*")
+        )
         if algo:
             tags["algo_id"] = algo
         elif cfg.require_algo_id:
@@ -175,12 +186,12 @@ class ComplianceGate:
                 "Algo-ID under compliance.india.algo_ids (docs/india-compliance.md)"
             )
         now = self.clock.now()
-        window = self._ops.setdefault(exchange, deque())
+        window = self._ops.setdefault(f"{account}|{exchange}", deque())  # per account: never pooled
         while window and now - window[0] >= timedelta(seconds=1):
             window.popleft()
         if entry and len(window) >= cfg.ops_per_second:
             out.append(
-                f"{len(window)} orders already in the last second on {exchange}: the limit is {cfg.ops_per_second}, below the "
+                f"{len(window)} orders already in the last second on {exchange} at {account}: the limit is {cfg.ops_per_second}, below the "
                 "10-per-second self-registration threshold"
             )
         else:
