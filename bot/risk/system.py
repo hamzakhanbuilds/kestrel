@@ -87,6 +87,10 @@ class RiskSystem:
         sink = alerts or MemoryAlertSink()
         holder = KillSwitchStateHolder(store)
         breakers = BreakerBoard(store, sink)
+
+        def account_board(account: str) -> BreakerBoard:
+            return BreakerBoard(store, sink, key=f"breakers.{account}", label=account)
+
         ramp = RampUpTracker(store)
         beats = heartbeats or HeartbeatRegistry()
         recon = ReconciliationFlags(store)
@@ -99,6 +103,7 @@ class RiskSystem:
             issuer=ApprovalIssuer(token_keys),
             journal=decision_journal or journal,
             breakers=breakers,
+            account_breakers=account_board,
             ramp=ramp,
             heartbeats=beats,
             reconciliation=recon,
@@ -155,6 +160,9 @@ class RiskSystem:
 
     def breaker_state(self, trading_day: date) -> BreakerState:
         return self.breakers.state(trading_day)
+
+    def account_breaker_state(self, account: str, trading_day: date) -> BreakerState:
+        return self.engine.account_breakers(account).state(trading_day)
 
     def kill_switch_state(self) -> KillSwitchState:
         return self.kill_holder.state

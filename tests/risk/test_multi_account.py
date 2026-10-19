@@ -71,3 +71,30 @@ def test_an_unreconciled_or_stale_account_anywhere_refuses_new_entries(h: Harnes
     accounts = (h.account("100000"), h.account("100000", adapter=OTHER, reconciled=False))
     d = h.engine.evaluate(h.signal(), h.ctx(accounts=accounts))
     assert not d.approved and "not reconciled" in d.reason
+
+
+def test_a_loss_at_one_account_halts_that_account_only(h: Harness) -> None:
+    ok = h.engine.evaluate(h.signal(), h.ctx(accounts=two_accounts(h, "100000", "10000")))
+    assert ok.approved
+    # the small account loses 15% of its own equity in the day: 1,500 of 110,000 is only 1.4% of the portfolio
+    hit = h.engine.evaluate(
+        h.signal(strategy_id="other"),
+        h.ctx(adapter=OTHER, accounts=two_accounts(h, "100000", "8500")),
+    )
+    assert not hit.approved and f"account {OTHER}" in hit.reason and "breaker" in hit.reason
+    still = h.engine.evaluate(
+        h.signal(strategy_id="third"), h.ctx(accounts=two_accounts(h, "100000", "94000"))
+    )
+    assert (
+        still.approved
+    )  # the healthy account keeps trading: 6,000 of 200,000 is only 3% of the total
+
+
+def test_the_portfolio_breaker_halts_every_account(h: Harness) -> None:
+    assert h.engine.evaluate(h.signal(), h.ctx(accounts=two_accounts(h))).approved
+    low = two_accounts(h, "92000", "92000")  # both fall 8%: the whole portfolio is down 8%
+    for adapter in (ADAPTER, OTHER):
+        d = h.engine.evaluate(
+            h.signal(strategy_id=f"s-{adapter}"), h.ctx(adapter=adapter, accounts=low)
+        )
+        assert not d.approved and "breaker" in d.reason

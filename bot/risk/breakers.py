@@ -54,18 +54,21 @@ class BreakerState:
 
 
 class BreakerBoard:
-    _KEY = "breakers"
-
-    def __init__(self, store: StateStore, alerts: AlertSink) -> None:
+    def __init__(
+        self, store: StateStore, alerts: AlertSink, key: str = "breakers", label: str = ""
+    ) -> None:
+        """``key`` is where the state lives; ``label`` names the account when this board is one account's own."""
         self._store = store
         self._alerts = alerts
-        self._s: dict[str, Any] = store.load(self._KEY) or {}
+        self._key = key
+        self._label = label
+        self._s: dict[str, Any] = store.load(self._key) or {}
         self._s.setdefault("strategies", {})
 
     # ------------------------------------------------------------------ persistence helpers
     def _persist(self) -> None:
         try:
-            self._store.save(self._KEY, self._s)
+            self._store.save(self._key, self._s)
         except StateError:
             # The halt stays in force in memory; the caller will also see the failure.
             raise
@@ -75,6 +78,11 @@ class BreakerBoard:
         return Decimal(value) if value is not None else None
 
     def _alert(self, now: datetime, code: str, message: str, **details: Any) -> None:
+        if self._label:
+            message, details = (
+                f"account {self._label}: {message}",
+                {**details, "account": self._label},
+            )
         self._alerts.emit(Alert(AlertLevel.CRITICAL, code, message, now, details))
 
     # ------------------------------------------------------------------ updates

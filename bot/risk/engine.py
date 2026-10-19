@@ -40,6 +40,7 @@ from bot.markets.registry import RulePackRegistry
 from bot.markets.types import CircuitLock, MarketState, SessionState, Violation, ViolationCode
 from bot.risk.alerts import Alert, AlertLevel, AlertSink
 from bot.risk.breakers import BreakerBoard
+from bot.risk.errors import StateError
 from bot.risk.context import FlattenContext, RiskContext
 from bot.risk.decision import CheckOutcome, CheckResult, Decision
 from bot.risk.heartbeat import HeartbeatRegistry, ReconciliationFlags
@@ -159,6 +160,7 @@ class RiskEngine:
         issuer: ApprovalIssuer,
         journal: DecisionJournal,
         breakers: BreakerBoard,
+        account_breakers: Callable[[str], BreakerBoard] | None = None,
         ramp: RampUpTracker,
         heartbeats: HeartbeatRegistry,
         reconciliation: ReconciliationFlags,
@@ -174,7 +176,11 @@ class RiskEngine:
         self._registry = registry
         self._issuer = issuer
         self._journal = journal
-        self._breakers = breakers
+        self._breakers = breakers  # the portfolio board: total equity, every account
+        self._account_board_factory = account_breakers
+        self._account_boards: dict[
+            str, BreakerBoard
+        ] = {}  # one board per account, made on first use
         self._ramp = ramp
         self._heartbeats = heartbeats
         self._recon = reconciliation
@@ -588,6 +594,26 @@ class RiskEngine:
             raise _Reject("equity is not positive", fault=True)
         return total
 
+    def account_breakers(self, account: str) -> BreakerBoard:
+        """The loss breakers of one account (daily, weekly, drawdown on its own equity)."""
+        board = self._account_boards.get(account)
+        if board is None:
+            if self._account_board_factory is None:
+                raise StateError("account breakers are not configured")
+            board = self._account_boards[account] = self._account_board_factory(account)
+        return board
+
+    def _observe_accounts(self, ctx: RiskContext, limits: RiskLimits) -> bool:
+        """With several accounts, feed each account's own equity to its own breaker board, so a loss at one
+        account is judged on that account and is not diluted by the others.  Returns whether it did."""
+        names = sorted({s.adapter for s in ctx.accounts})
+        if len(names) < 2 or self._account_board_factory is None:
+            return False
+        for name in names:
+            equity = self._equity(ctx, limits, only=name)
+            self.account_breakers(name).observe_equity(equity, ctx.trading_day, ctx.now, limits)
+        return True
+
     def _system_guards(self, ctx: RiskContext, limits: RiskLimits) -> None:
         self._check_clock(ctx.now)
         check = ctx.clock_check
@@ -636,7 +662,11 @@ class RiskEngine:
         strategy, _ = self._strategy_version(w)
         blocked = self._breakers.entry_block_reason(strategy, ctx.trading_day)
         if blocked:
-            raise _Reject(blocked)
+            raise _Reject(blocked)  # the portfolio breaker: every account stops together
+        if self._observe_accounts(ctx, limits):  # several accounts: each has its own breakers too
+            own = self.account_breakers(ctx.adapter).entry_block_reason(strategy, ctx.trading_day)
+            if own:
+                raise _Reject(f"account {ctx.adapter}: {own}")
         level = margin_level(account.summary, limits)
         if level is not MarginLevel.NORMAL:
             raise _Reject(f"margin usage is at {level.value} level: new entries are blocked")
