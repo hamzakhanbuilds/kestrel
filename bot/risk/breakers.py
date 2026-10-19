@@ -57,7 +57,7 @@ class BreakerBoard:
     def __init__(
         self, store: StateStore, alerts: AlertSink, key: str = "breakers", label: str = ""
     ) -> None:
-        """``key``: where the state lives; ``label``: the account, when this is one account's own board."""
+        """``key``: where the state lives; ``label``: the account, for an account's own board."""
         self._store = store
         self._alerts = alerts
         self._key = key
