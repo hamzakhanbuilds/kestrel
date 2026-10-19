@@ -44,6 +44,7 @@ from bot.core.money import Money
 from bot.interfaces.explain import explain_event
 from bot.interfaces.modes import ModeController, OpenPositionInfo, SwitchResult
 from bot.interfaces.preflight import PreflightReport
+from bot.interfaces.tickets import TicketError, TradeTickets, basket_view
 from bot.learning.loop import AllocationBook
 from bot.learning.promotion import Candidate, PromotionPipeline, Stage
 from bot.learning.versions import VersionError
@@ -251,6 +252,7 @@ class ControlPlane:
     trading_day: Callable[[], date] | None = None
     accounts: AccountRegistry | None = None
     baskets: BasketManager | None = None
+    tickets: TradeTickets | None = None
 
     # ------------------------------------------------------------------ helpers
     def _day(self) -> date:
@@ -682,6 +684,73 @@ class ControlPlane:
             return self.kill.rearm_scope(kind, target, user, code, self.authorizer)
         except ValueError as exc:
             raise ControlError(str(exc)) from exc
+
+    # ---- the multi-account trade ticket (Task 9)
+    def _need_tickets(self) -> TradeTickets:
+        if self.tickets is None:
+            raise FeatureUnavailableError("the trade ticket is not set up in this installation")
+        return self.tickets
+
+    def ticket_accounts(self, instrument_key: str) -> list[dict[str, Any]]:
+        return self._need_tickets().accounts_for(instrument_key)
+
+    def ticket_preview(
+        self, form: Mapping[str, Any], accounts: Sequence[str], *, by: str
+    ) -> dict[str, Any]:
+        try:
+            return self._need_tickets().preview(form, accounts, user=by)
+        except TicketError as exc:
+            raise ControlError(str(exc)) from exc
+
+    async def ticket_send(
+        self,
+        ticket_id: str,
+        *,
+        by: str,
+        source: str,
+        code: str | None = None,
+        sequential: bool = False,
+    ) -> dict[str, Any]:
+        self._audit("ticket_send", by, source, ticket=ticket_id)
+        try:
+            return await self._need_tickets().send(
+                ticket_id, user=by, code=code, authorizer=self.authorizer, sequential=sequential
+            )
+        except TicketError as exc:
+            raise ControlError(str(exc)) from exc
+
+    def baskets_recent(self) -> list[dict[str, Any]]:
+        if self.baskets is None:
+            return []
+        return [basket_view(b) for b in self.baskets.recent()[:30]]
+
+    def find_instruments(self, query: str, limit: int = 20) -> list[dict[str, Any]]:
+        q = query.strip().lower()
+        found = []
+        for key, spec in sorted(self.oms.specs.items()):
+            if not q or q in key.lower() or q in (spec.name or "").lower():
+                found.append(
+                    {
+                        "key": key,
+                        "symbol": spec.instrument.symbol,
+                        "name": spec.name,
+                        "exchange": spec.instrument.exchange,
+                        "currency": spec.instrument.currency,
+                    }
+                )
+        return found[:limit]
+
+    def quote_of(self, instrument_key: str) -> dict[str, Any]:
+        quote = self.oms.quotes.get(instrument_key)
+        if quote is None:
+            return {"instrument": instrument_key, "available": False}
+        return {
+            "instrument": instrument_key,
+            "available": True,
+            "bid": quote.bid,
+            "ask": quote.ask,
+            "last": quote.last,
+        }
 
     def rearm_kill_switch(self, *, user: str, code: str, source: str) -> bool:
         self._audit("rearm_kill_switch", user, source)

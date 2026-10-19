@@ -91,6 +91,7 @@ from bot.interfaces.preferences import PreferencesStore
 from bot.interfaces.preflight import PreflightInputs, PreflightReport
 from bot.interfaces.service import ControlCommandExecutor, ControlPlane, StrategySwitchboard
 from bot.interfaces.telegram import HttpTelegramApi, TelegramApi, TelegramBot
+from bot.interfaces.tickets import TradeTickets
 from bot.interfaces.tls import ensure_self_signed_certificate
 from bot.learning.distill import Distiller
 from bot.learning.loop import AllocationBook, LearningLoop
@@ -1198,6 +1199,43 @@ def build_app(
     )
 
     broker_types = {b.name: b.adapter for b in config.brokers}
+
+    def ticket_context(signal: Any, account: str) -> Any:
+        spec = oms.spec_for(signal.instrument.key)
+        if spec is None:
+            raise BuildError(f"unknown instrument {signal.instrument.key}")
+        return builder.risk_context(spec, account, strategy_id=signal.strategy_id)
+
+    def ticket_listing(key: str, account: str) -> str | None:
+        """Why this account's broker can't trade the instrument (None when it can)."""
+        spec = oms.specs.get(key)
+        if spec is None:
+            return "the bot hasn't loaded this instrument"
+        if spec.tokens:
+            return None if account in spec.tokens else "this broker doesn't list this instrument"
+        held = app_holder.get("app")
+        if held is not None and key not in held._keys_for(account):
+            return "this account isn't set up to trade this instrument"
+        return None
+
+    def portfolio_equity() -> Decimal | None:
+        total = Decimal(0)
+        for name in oms.handles:
+            money = accounts.equity(name)
+            if money is None:
+                return None
+            if money.currency != config.base_currency:
+                money = fx_service.convert(money, config.base_currency)
+            total += money.amount
+        return total or None
+
+    def link_of(account: str) -> tuple[str, str]:
+        views = (
+            {v.name: v for v in app_holder["app"].plane.brokers()} if "app" in app_holder else {}
+        )
+        view = views.get(account)
+        return (view.state, view.detail) if view else ("connected", "")
+
     kill = system.kill_switch(
         OmsKillSwitch(oms), clock, broker_of=lambda account: broker_types.get(account, account)
     )
@@ -1244,6 +1282,10 @@ def build_app(
         save_limits=save_limits, load_limits=lambda: system.limits_source.current().customer,
         trading_active_flag=lambda: app_holder["app"].trading if "app" in app_holder else False,
         trading_day=lambda: clock.now().date(), accounts=account_registry, baskets=baskets,
+    )  # fmt: skip
+    plane.tickets = TradeTickets(
+        oms=oms, system=system, registry=account_registry, baskets=baskets, clock=clock, risk_context=ticket_context,
+        listing=ticket_listing, connection=link_of, portfolio_equity=portfolio_equity,
     )  # fmt: skip
 
     async def utilization() -> list[LimitUtilization]:

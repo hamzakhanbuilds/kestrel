@@ -143,6 +143,21 @@ class ScopeBody(_Strict):
     target: str | None = Field(default=None, max_length=40)
 
 
+class TicketBody(_Strict):
+    instrument_key: str = Field(max_length=80)
+    side: Literal["buy", "sell"]
+    limit_price: str = Field(max_length=32)
+    stop_price: str = Field(max_length=32)
+    target_price: str | None = Field(default=None, max_length=32)
+    accounts: list[str] = Field(max_length=40)
+
+
+class TicketSendBody(_Strict):
+    ticket_id: str = Field(max_length=40)
+    code: str | None = Field(default=None, max_length=8)
+    sequential: bool = False
+
+
 class KillBody(ScopeBody):
     action: Literal["freeze", "flatten"]
     reason: str = Field(default="from the dashboard", max_length=200)
@@ -782,6 +797,41 @@ def create_dashboard(
                 )
             )
         }
+
+    @app.get("/api/instruments")
+    async def instruments(q: str = "", _: Session = Depends(current)) -> Any:
+        return jsonable(run(lambda: plane.find_instruments(q[:60])))
+
+    @app.get("/api/quote")
+    async def quote(instrument: str, _: Session = Depends(current)) -> Any:
+        return jsonable(run(lambda: plane.quote_of(instrument[:80])))
+
+    @app.get("/api/ticket/accounts")
+    async def ticket_accounts(instrument: str, _: Session = Depends(current)) -> Any:
+        return jsonable(run(lambda: plane.ticket_accounts(instrument[:80])))
+
+    @app.post("/api/ticket/preview")
+    async def ticket_preview(body: TicketBody, s: Session = Depends(writer)) -> Any:
+        form = body.model_dump(exclude={"accounts"})
+        return jsonable(run(lambda: plane.ticket_preview(form, body.accounts, by=s.user)))
+
+    @app.post("/api/ticket/send")
+    async def ticket_send(body: TicketSendBody, s: Session = Depends(writer)) -> Any:
+        return jsonable(
+            await arun(
+                lambda: plane.ticket_send(
+                    body.ticket_id,
+                    by=s.user,
+                    source=source(),
+                    code=body.code,
+                    sequential=body.sequential,
+                )
+            )
+        )
+
+    @app.get("/api/baskets")
+    async def baskets(_: Session = Depends(current)) -> Any:
+        return jsonable(run(plane.baskets_recent))
 
     @app.get("/api/accounts")
     async def accounts(_: Session = Depends(current)) -> Any:
