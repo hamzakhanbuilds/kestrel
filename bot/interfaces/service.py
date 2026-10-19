@@ -57,6 +57,7 @@ from bot.risk.twofactor import ReArmAuthorizer
 __all__ = [
     "SOURCES",
     "AlertRule",
+    "BrokerView",
     "ComplianceExporter",
     "ControlCommandExecutor",
     "ControlError",
@@ -136,6 +137,16 @@ class PnlView:
 
 
 @dataclass(frozen=True)
+class BrokerView:
+    """One broker connection as the top bar shows it.  ``state`` is one of ``connected``, ``reconnecting``,
+    ``login_needed`` and ``new_orders_paused``; ``detail`` is the plain reason when it is not ``connected``."""
+
+    name: str
+    state: str
+    detail: str = ""
+
+
+@dataclass(frozen=True)
 class StrategyView:
     strategy_id: str
     version: str | None
@@ -159,6 +170,7 @@ class StatusView:
     reconciliation: dict[str, str]
     open_positions: int
     as_of: datetime
+    brokers: list[BrokerView] = field(default_factory=list)
 
 
 def jsonable(value: Any) -> Any:
@@ -327,7 +339,24 @@ class ControlPlane:
             reconciliation=self.system.reconciliation.flagged,
             open_positions=len(self.oms.positions()),
             as_of=self.clock.now(),
+            brokers=self.brokers(),
         )
+
+    def brokers(self) -> list[BrokerView]:
+        """Each adapter's connection as the order system sees it (read only; nothing here changes a connection)."""
+        views: list[BrokerView] = []
+        for name, handle in sorted(self.oms.handles.items()):
+            if handle.blocked_reason:
+                views.append(BrokerView(name, "login_needed", str(handle.blocked_reason)))
+            elif not handle.usable:
+                views.append(
+                    BrokerView(name, "reconnecting", "the connection dropped; retrying by itself")
+                )
+            elif getattr(handle, "entries_blocked", None):
+                views.append(BrokerView(name, "new_orders_paused", str(handle.entries_blocked)))
+            else:
+                views.append(BrokerView(name, "connected"))
+        return views
 
     def positions(self) -> list[PositionView]:
         out: list[PositionView] = []

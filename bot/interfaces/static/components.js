@@ -165,7 +165,13 @@ export function Term({ term, definition, label } = {}) {
   const tip = h("span", { id, class: "k-term-tip", role: "tooltip" }, h("strong", {}, term), " ", definition);
   const btn = h("button", { type: "button", class: "k-term", "aria-describedby": id, "aria-expanded": "false" }, label || term);
   const wrap = h("span", { class: "k-term-wrap" }, btn, tip);
-  const set = (open) => { btn.setAttribute("aria-expanded", String(open)); wrap.classList.toggle("is-open", open); };
+  const place = () => {  // keep the open tooltip on screen: flip it to the other side when it would run off the edge
+    tip.classList.remove("is-end");
+    const r = tip.getBoundingClientRect();
+    if (r.width && (r.right > document.documentElement.clientWidth - 8 || r.left < 8)) tip.classList.add("is-end");
+  };
+  const set = (open) => { btn.setAttribute("aria-expanded", String(open)); wrap.classList.toggle("is-open", open); if (open) place(); };
+  wrap.addEventListener("mouseenter", place);
   let pointer = false;  // a tap or click toggles; keyboard focus opens (so a click doesn't open and then close it)
   btn.addEventListener("pointerdown", () => { pointer = true; });
   btn.addEventListener("focus", () => { if (!pointer) set(true); });
@@ -404,12 +410,12 @@ export function Private(value) {
   return h("span", { class: "k-private-group" }, h("span", { class: "k-private" }, value), h("span", { class: "k-private-alt visually-hidden", hidden: true }, "hidden"));
 }
 export function PrivacyToggle({ on = false, onChange } = {}) {
-  const b = h("button", { type: "button", class: "k-btn k-btn-quiet k-privacy", "aria-pressed": String(on) },
-    icon(on ? "eyeOff" : "eye"), h("span", {}, on ? "Show amounts" : "Hide amounts"));
+  const b = h("button", { type: "button", class: "k-btn k-btn-quiet k-privacy", "aria-pressed": String(on), "aria-label": "Hide amounts" },
+    icon(on ? "eyeOff" : "eye"), h("span", { class: "k-privacy-text" }, on ? "Show amounts" : "Hide amounts"));
   b.addEventListener("click", () => {
     const now = b.getAttribute("aria-pressed") !== "true";
     b.setAttribute("aria-pressed", String(now));
-    b.replaceChildren(icon(now ? "eyeOff" : "eye"), h("span", {}, now ? "Show amounts" : "Hide amounts"));
+    b.replaceChildren(icon(now ? "eyeOff" : "eye"), h("span", { class: "k-privacy-text" }, now ? "Show amounts" : "Hide amounts"));
     setPrivacy(now);
     if (onChange) onChange(now);
   });

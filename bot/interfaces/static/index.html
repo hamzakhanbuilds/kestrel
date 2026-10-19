@@ -15,23 +15,35 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="stylesheet" href="/static/tokens.css">
 <link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/components.css">
+<link rel="stylesheet" href="/static/shell.css">
 </head>
-<body>
+<body data-ui-mode="easy">
+<a class="skip-link" href="#main">Skip to content</a>
 <header id="banner" class="banner banner-unknown" role="banner">
   <a class="brand" href="/" aria-label="{{product_name}}">
     <img class="brand-mark" src="/static/logo.svg" alt="" width="30" height="30">
     <span class="brand-name">{{product_name}}</span>
   </a>
   <span id="mode-label" class="mode">&mdash;</span>
-  <span id="kill-label" class="pill">kill switch: &mdash;</span>
-  <span id="trading-label" class="pill">trading: &mdash;</span>
-  <span id="license-label" class="pill hidden"></span>
+  <span id="broker-pills" class="broker-pills" aria-label="Broker connections"></span>
+  <!-- TASK 9: account switcher goes here. Reserved, empty slot: no logic, no API, no state in Task 8. Keep it. -->
+  <div id="account-switcher-slot" class="account-switcher-slot" data-slot="account-switcher" hidden></div>
   <span class="spacer"></span>
+  <span id="kill-label" class="pill std-only">kill switch: &mdash;</span>
+  <span id="trading-label" class="pill std-only">trading: &mdash;</span>
+  <span id="license-label" class="pill hidden"></span>
+  <div id="shell-tools" class="shell-tools hidden">
+    <div id="ui-mode" class="ui-mode" role="radiogroup" aria-label="How much detail to show"></div>
+    <span id="privacy-slot"></span>
+    <button id="ask-btn" class="bar-btn" type="button" aria-label="Ask a question"><span class="bar-btn-text">Ask</span></button>
+    <button id="kill-btn" class="bar-btn bar-kill" type="button" aria-haspopup="dialog"><span class="bar-btn-text">Stop trading</span></button>
+  </div>
   <span id="user-label" class="user"></span>
   <button id="logout" class="link hidden" type="button">Sign out</button>
 </header>
 
-<main>
+<main id="main" tabindex="-1">
   <section id="login-card" class="login hidden">
     <div class="login-art">
       <img class="mascot" src="/static/mascot.png" alt="" width="220" height="220">
@@ -49,6 +61,16 @@
     </div>
   </section>
 
+  <!-- Easy mode: few screens, plain words (easy.js) -->
+  <div id="easy" class="easy hidden">
+    <h1 class="visually-hidden">{{product_name}}</h1>
+    <section id="easy-home" class="easy-screen" data-screen="home" aria-label="Home"></section>
+    <section id="easy-activity" class="easy-screen" data-screen="activity" aria-label="What happened" hidden></section>
+    <section id="easy-learn" class="easy-screen" data-screen="learn" aria-label="Learn" hidden></section>
+    <section id="easy-safety" class="easy-screen" data-screen="safety" aria-label="Safety" hidden></section>
+  </div>
+
+  <!-- Standard and Pro: the full dashboard; [data-tier=pro] sections show in Pro only -->
   <div id="app" class="grid hidden">
     <h1 class="visually-hidden">{{product_name}} dashboard</h1>
     <section class="wide" id="sec-overview">
@@ -74,20 +96,20 @@
     </section>
 
     <section class="card" id="sec-risk"><h2>Breakers and ramp-up</h2><dl id="breakers" class="kv"></dl></section>
-    <section class="card"><h2>Risk limit use</h2><div id="gauges"></div></section>
+    <section class="card" id="sec-gauges"><h2>Risk limit use</h2><div id="gauges"></div></section>
 
-    <section class="card wide"><h2>Strategies</h2><div class="scroll"><table id="strategies" class="stack"><thead><tr><th>Strategy</th><th>Version</th><th>Size</th><th>State</th><th></th></tr></thead><tbody></tbody></table></div></section>
+    <section class="card wide" id="sec-strategies"><h2>Strategies</h2><div class="scroll"><table id="strategies" class="stack"><thead><tr><th>Strategy</th><th>Version</th><th>Size</th><th>State</th><th></th></tr></thead><tbody></tbody></table></div></section>
 
     <section class="card wide" id="sec-activity"><h2>Alerts</h2><ul id="alerts" class="list"></ul></section>
 
-    <section class="card wide"><h2>Reconciliation</h2><div id="recon"></div></section>
+    <section class="card wide" id="sec-reconciliation"><h2>Reconciliation</h2><div id="recon"></div></section>
 
     <section class="card wide" id="sec-controls"><h2>Ask {{product_name}}</h2>
       <div class="row"><input id="ask-text" class="grow" placeholder="Ask about the account, or say &quot;pause trend_following&quot;" aria-label="Question or command"></div>
       <div class="row"><button id="ask-run" type="button">Run as command</button><button id="ask-q" type="button">Ask as question</button></div>
       <pre id="ask-out" class="note"></pre><div id="ask-confirm" class="row hidden"><button id="ask-yes" type="button" class="primary">Confirm</button><button id="ask-no" type="button" class="link">Cancel</button></div></section>
 
-    <section class="card"><h2>Mode</h2>
+    <section class="card" id="sec-mode"><h2>Mode</h2>
       <div class="row">
         <select id="mode-target" aria-label="Mode"><option value="paper">paper</option><option value="live">live</option></select>
         <input id="mode-code" placeholder="2FA code" inputmode="numeric" maxlength="6" aria-label="2FA code for mode switch">
@@ -101,18 +123,18 @@
       <pre id="mode-msg" class="note"></pre>
     </section>
 
-    <section class="card"><h2>Promotion pipeline</h2><div class="scroll"><table id="candidates" class="stack"><thead><tr><th>Strategy</th><th>Version</th><th>Stage</th><th>Summary</th><th></th></tr></thead><tbody></tbody></table></div>
+    <section class="card" id="sec-pipeline" data-tier="pro"><h2>Promotion pipeline</h2><div class="scroll"><table id="candidates" class="stack"><thead><tr><th>Strategy</th><th>Version</th><th>Stage</th><th>Summary</th><th></th></tr></thead><tbody></tbody></table></div>
       <div class="row"><input id="approve-code" placeholder="2FA code to approve" inputmode="numeric" maxlength="6" aria-label="2FA code to approve"></div></section>
 
-    <section class="card"><h2>Backtest</h2>
+    <section class="card" id="sec-backtest" data-tier="pro"><h2>Backtest</h2>
       <div class="row"><select id="bt-strategy" aria-label="Strategy"></select><button id="bt-run" type="button">Run</button></div>
       <pre id="bt-out" class="note"></pre></section>
 
-    <section class="card"><h2>Compliance exports</h2>
+    <section class="card" id="sec-exports" data-tier="pro"><h2>Compliance exports</h2>
       <div class="row"><select id="x-kind" aria-label="Export"></select><select id="x-fmt" aria-label="Format"><option>csv</option><option>json</option></select><button id="x-run" type="button">Download</button></div>
       <p id="x-msg" class="note"></p></section>
 
-    <section class="card wide"><h2>Journal</h2>
+    <section class="card wide" id="sec-journal" data-tier="pro"><h2>Journal</h2>
       <div class="row"><select id="j-type" aria-label="Event type"><option value="">all events</option></select><button id="j-load" type="button">Load</button></div>
       <div class="scroll"><table id="journal"><thead><tr><th>#</th><th>Time</th><th>Type</th><th>Details</th></tr></thead><tbody></tbody></table></div></section>
 
@@ -120,13 +142,9 @@
   </div>
 </main>
 
-<nav id="tabbar" class="tabbar hidden" aria-label="Sections">
-  <a href="#sec-overview"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 13h6V4H4zM14 20h6V4h-6zM4 20h6v-4H4z"/></svg><span>Home</span></a>
-  <a href="#sec-positions"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18l5-6 4 3 7-9M16 6h4v4"/></svg><span>Positions</span></a>
-  <a href="#killcard" class="tab-kill"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v9M6.3 7.2a8 8 0 1 0 11.4 0"/></svg><span>Kill</span></a>
-  <a href="#sec-activity"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 17V11a6 6 0 0 1 12 0v6M4 17h16M10 20a2 2 0 0 0 4 0"/></svg><span>Alerts</span></a>
-  <a href="#sec-controls"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h14M5 12h14M5 18h14"/></svg><span>More</span></a>
-</nav>
-<script src="/static/app.js" defer></script>
+<!-- phone: the kill switch is always one tap away, above the section bar -->
+<button id="kill-handle" class="kill-handle hidden" type="button" aria-haspopup="dialog">Stop trading</button>
+<nav id="tabbar" class="tabbar hidden" aria-label="Sections"></nav>
+<script type="module" src="/static/app.js"></script>
 </body>
 </html>

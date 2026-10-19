@@ -94,6 +94,9 @@ def test_dark_is_designed_not_just_the_light_values() -> None:
         "app.js",
         "components.js",
         "design.js",
+        "shell.js",
+        "shell.css",
+        "easy.js",
         "index.html",
         "offline.html",
         "design.html",
@@ -109,7 +112,16 @@ def test_no_colour_outside_the_token_file(name: str) -> None:
 
 def test_every_token_a_stylesheet_uses_is_defined() -> None:
     used: set[str] = set()
-    for name in ("style.css", "components.css", "design.css", "components.js", "design.js"):
+    for name in (
+        "style.css",
+        "components.css",
+        "design.css",
+        "shell.css",
+        "components.js",
+        "design.js",
+        "shell.js",
+        "easy.js",
+    ):
         used |= set(re.findall(r"var\((--[a-z0-9-]+)", (STATIC / name).read_text(encoding="utf-8")))
     assert used - set(LIGHT) == set()
 

@@ -52,6 +52,7 @@ input, select, button {
   font: inherit; min-block-size: var(--target); padding: var(--s-2) var(--s-3); border: 1px solid var(--c-line); border-radius: var(--r-m);
   background: var(--c-surface-2); color: var(--c-text);
 }
+select { min-inline-size: 7rem; }
 input[type=checkbox] { min-block-size: 0; inline-size: 20px; block-size: 20px; accent-color: var(--c-accent); }
 input:not([type=checkbox]) { min-inline-size: 0; }
 label input:not([type=checkbox]) { display: block; inline-size: 100%; margin-block-start: var(--s-1); }

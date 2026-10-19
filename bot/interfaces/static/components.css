@@ -90,9 +90,10 @@
 .k-term-tip {
   position: absolute; inset-block-end: calc(100% - 4px); inset-inline-start: 0; z-index: 40; inline-size: min(300px, 80vw); padding: var(--s-3);
   background: var(--c-ink); color: var(--c-on-ink); border-radius: var(--r-m); box-shadow: var(--e-2); font-size: var(--t-s); line-height: 1.45;
-  opacity: 0; visibility: hidden; transform: translateY(4px); transition: opacity var(--m-fast) var(--ease-out), transform var(--m-fast) var(--ease-out), visibility var(--m-fast);
+  display: none; /* out of layout while closed, so a tooltip near the edge never widens the page */
 }
-.k-term-wrap:hover .k-term-tip, .k-term-wrap.is-open .k-term-tip, .k-term:focus-visible + .k-term-tip { opacity: 1; visibility: visible; transform: none; }
+.k-term-wrap:hover .k-term-tip, .k-term-wrap.is-open .k-term-tip, .k-term:focus-visible + .k-term-tip { display: block; animation: k-rise var(--m-fast) var(--ease-out); }
+.k-term-tip.is-end { inset-inline-start: auto; inset-inline-end: 0; }
 
 /* Toast */
 .k-toasts { position: fixed; inset-inline-end: var(--s-4); inset-block-end: calc(var(--s-4) + env(safe-area-inset-bottom)); z-index: 60; display: grid; gap: var(--s-2); max-inline-size: min(380px, calc(100vw - 2 * var(--s-4))); }

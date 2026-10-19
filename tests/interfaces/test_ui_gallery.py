@@ -150,7 +150,7 @@ def test_the_privacy_mask_blurs_amounts_and_hides_them_from_screen_readers(
 def test_a_term_explains_itself_on_focus(browser: Browser, base: str) -> None:
     open_gallery(browser, base, 390)
     browser.js("document.querySelector('.k-term').focus()")
-    browser.wait("getComputedStyle(document.querySelector('.k-term-tip')).visibility === 'visible'")
+    browser.wait("getComputedStyle(document.querySelector('.k-term-tip')).display === 'block'")
     assert "fallen from its highest" in browser.js(
         "document.querySelector('.k-term-tip').textContent"
     )

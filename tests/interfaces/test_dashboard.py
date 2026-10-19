@@ -153,7 +153,7 @@ def test_the_static_front_end_never_writes_data_as_markup() -> None:
     assert "http://" not in js and "https://" not in html  # no external resources
 
 
-@pytest.mark.parametrize("name", ["components.js", "design.js"])
+@pytest.mark.parametrize("name", ["components.js", "design.js", "shell.js", "easy.js", "app.js"])
 def test_the_component_modules_never_write_data_as_markup(name: str) -> None:
     js = (Path(__file__).resolve().parents[2] / "bot/interfaces/static" / name).read_text()
     assert "innerHTML" not in js and "outerHTML" not in js and "insertAdjacentHTML" not in js

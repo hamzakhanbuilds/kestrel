@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import contextlib
 import html
+import inspect
 import ipaddress
 import secrets
 from collections.abc import Awaitable, Callable
@@ -47,6 +48,7 @@ from bot.interfaces.auth import (
 from bot.interfaces.metrics import CONTENT_TYPE as METRICS_TYPE
 from bot.interfaces.metrics import render_metrics
 from bot.interfaces.pdf_reports import write_report_pdf
+from bot.interfaces.preferences import PreferencesStore
 from bot.interfaces.reports import PERIODS, build_report
 from bot.interfaces.service import ControlError, ControlPlane, FeatureUnavailableError, jsonable
 
@@ -60,6 +62,9 @@ CONTENT_TYPES = {
     "tokens.css": "text/css; charset=utf-8",
     "components.css": "text/css; charset=utf-8",
     "components.js": "text/javascript; charset=utf-8",
+    "shell.js": "text/javascript; charset=utf-8",
+    "shell.css": "text/css; charset=utf-8",
+    "easy.js": "text/javascript; charset=utf-8",
     "design.html": "text/html; charset=utf-8",
     "design.css": "text/css; charset=utf-8",
     "design.js": "text/javascript; charset=utf-8",
@@ -189,8 +194,11 @@ def create_dashboard(
     *,
     config: DashboardConfig | None = None,
     now: Callable[[], datetime] | None = None,
+    preferences: PreferencesStore | None = None,
 ) -> FastAPI:
     cfg = config or DashboardConfig()
+    # display preferences live next to the login store unless the caller gives a place (Task 8)
+    prefs = preferences or PreferencesStore(auth._store.path.parent)
     clock: Callable[[], datetime] = now or plane.clock.now
     _rate_limiter = (
         RequestRateLimiter(max_requests=cfg.requests_per_minute)
@@ -436,6 +444,45 @@ def create_dashboard(
     @app.get("/api/risk")
     async def risk(_: Session = Depends(current)) -> Any:
         return jsonable(await arun(plane.risk))
+
+    @app.get("/api/overview")
+    async def overview(_: Session = Depends(current)) -> Any:
+        """Everything the page polls, in one request (status, P&L, positions, risk, recent alerts).
+        One call every few seconds instead of six keeps a phone and a laptop well inside the rate limit."""
+        parts: dict[str, Any] = {}
+
+        async def collect(name: str, read: Callable[[], Any]) -> None:
+            try:
+                value = read()
+                parts[name] = jsonable(await value if inspect.isawaitable(value) else value)
+            except FeatureUnavailableError as exc:
+                parts[name] = {"unavailable": str(exc)}
+            except ControlError as exc:
+                parts[name] = {"unavailable": str(exc)}
+
+        for name, read in (
+            ("status", plane.status),
+            ("pnl", plane.pnl),
+            ("positions", plane.positions),
+            ("risk", plane.risk),
+            ("alerts", plane.alerts),
+        ):
+            await collect(name, read)
+        return parts
+
+    @app.get("/api/me/preferences")
+    async def my_preferences(s: Session = Depends(current)) -> Any:
+        return prefs.get(s.user).model_dump()
+
+    @app.post("/api/me/preferences")
+    async def set_my_preferences(body: dict[str, Any], s: Session = Depends(writer)) -> Any:
+        """Display choices only (mode of the interface, theme, language, privacy, guide). Never a trading setting."""
+        try:
+            return prefs.update(s.user, body).model_dump()
+        except ValueError as exc:
+            raise HTTPException(
+                400, "not a display preference: " + str(exc).splitlines()[0]
+            ) from None
 
     @app.get("/api/strategies")
     async def strategies(_: Session = Depends(current)) -> Any:

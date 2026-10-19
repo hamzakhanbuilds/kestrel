@@ -1,18 +1,19 @@
-"use strict";
-// The dashboard front end.  Every piece of data is written with textContent (never as markup), so nothing from the
-// journal, a broker or an AI reply can inject markup; the page's CSP also forbids inline scripts and styles.
+// The dashboard front end (an ES module).  Every piece of data is written with textContent (never as markup), so nothing
+// from the journal, a broker or an AI reply can inject markup; the page's CSP also forbids inline scripts and styles.
+import { confirmSheet, toast } from "/static/components.js";
+import { initShell, hideShell, setStatus, runKill, seeDetails } from "/static/shell.js";
+import { renderHome, renderScreens } from "/static/easy.js";
+
 let csrf = null;
 let pendingToken = null;
 let timer = null;
+let prefs = null;
 const $ = (id) => document.getElementById(id);
 
-function applyTheme() {
-  let theme = null;
-  try { theme = localStorage.getItem("kestrel.theme"); } catch (_) { /* storage blocked: follow the system */ }
+export function applyTheme(theme) {
   if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
-  else delete document.documentElement.dataset.theme;
+  else delete document.documentElement.dataset.theme;  // follow the system
 }
-applyTheme();
 
 function el(tag, attrs, ...kids) {
   const node = document.createElement(tag);
@@ -45,20 +46,28 @@ async function api(path, options = {}) {
 function showLogin() {
   clearInterval(timer);
   csrf = null;
+  hideShell();
   $("login-card").classList.remove("hidden");
-  $("app").classList.add("hidden");
   $("logout").classList.add("hidden");
-  $("tabbar").classList.add("hidden");
   $("user-label").textContent = "";
 }
 
-function showApp(session) {
+async function savePrefs(changes) {
+  prefs = await api("/api/me/preferences", { body: changes });
+  return prefs;
+}
+
+async function showApp(session) {
   csrf = session.csrf;
+  prefs = await api("/api/me/preferences").catch(() => ({ ui_mode: "easy", theme: "system" }));
+  applyTheme(prefs.theme);
   $("login-card").classList.add("hidden");
-  $("app").classList.remove("hidden");
   $("logout").classList.remove("hidden");
-  $("tabbar").classList.remove("hidden");
   $("user-label").textContent = session.user;
+  initShell({ api, refresh, savePrefs, prefs, onAsk: () => {
+    seeDetails("sec-controls");
+    setTimeout(() => $("ask-text").focus(), 50);
+  } });
   refresh();
   loadExportKinds();
   clearInterval(timer);
@@ -102,9 +111,11 @@ function renderStatus(s) {
       ? el("button", { onclick: (e) => guarded(e.target, async () => { await api("/api/resume", { body: { strategy_id: st.strategy_id } }); refresh(); }) }, "Resume")
       : el("button", { onclick: (e) => guarded(e.target, async () => { await api("/api/pause", { body: { strategy_id: st.strategy_id } }); refresh(); }) }, "Pause");
     const rollback = el("button", { class: "link", onclick: (e) => guarded(e.target, async () => {
-      if (!confirm("Roll " + st.strategy_id + " back to its last good version?")) return;
+      const ok = await confirmSheet({ title: "Roll back " + st.strategy_id + "?", confirmLabel: "Roll back",
+        summary: ["The strategy returns to its last good version.", "Open positions are not touched and keep their stops."] });
+      if (!ok.confirmed) return;
       const r = await api("/api/strategies/" + encodeURIComponent(st.strategy_id) + "/rollback", { body: {} });
-      alert("Rolled back to " + r.version); refresh(); }) }, "Roll back");
+      toast("Rolled back to " + r.version + ".", { tone: "done" }); refresh(); }) }, "Roll back");
     body.append(el("tr", {}, el("td", { "data-label": "Strategy" }, st.strategy_id), el("td", { "data-label": "Version" }, st.version),
       el("td", { "data-label": "Size" }, st.allocation_multiplier ?? "—"), el("td", { "data-label": "State" }, state), el("td", { class: "actions" }, action, rollback)));
     select.append(el("option", { value: st.strategy_id }, st.strategy_id));
@@ -118,9 +129,11 @@ function renderStatus(s) {
     const key = el("input", { placeholder: "instrument, e.g. XNAS:AAPL", "aria-label": "instrument to resolve" });
     rec.append(el("div", { class: "row" }, el("strong", {}, adapter), el("span", {}, reason), key,
       el("button", { onclick: (e) => guarded(e.target, async () => {
-        if (!confirm("Accept the broker's position for " + key.value + "?")) return;
+        const ok = await confirmSheet({ title: "Accept the broker's position?", confirmLabel: "Accept",
+          summary: [`The bot's record for ${key.value || "this instrument"} at ${adapter} is replaced with what the broker reports.`, "Use this only after checking the position on the broker's own site."] });
+        if (!ok.confirmed) return;
         const r = await api("/api/reconciliation/resolve", { body: { adapter, instrument_key: key.value } });
-        alert(r.clean ? "Resolved: the adapter is clean." : "Accepted, but other differences remain."); refresh(); }) }, "Accept broker's position")));
+        toast(r.clean ? "Resolved: the broker and the bot agree again." : "Accepted, but other differences remain.", { tone: r.clean ? "done" : "attention" }); refresh(); }) }, "Accept broker's position")));
   }
 }
 
@@ -155,7 +168,9 @@ function renderPositions(rows) {
   if (!rows.length) body.append(el("tr", {}, el("td", { colspan: "8" }, "No open positions.")));
   for (const p of rows) {
     const close = el("button", { onclick: (e) => guarded(e.target, async () => {
-      if (!confirm("Close the whole position in " + p.instrument_key + "?")) return;
+      const ok = await confirmSheet({ title: "Close " + p.instrument_key + "?", tone: "danger", confirmLabel: "Close position",
+        summary: [`The whole position (${qty(p.quantity)}) is closed at the market price.`, "A market order can fill at a worse price than the one shown."] });
+      if (!ok.confirmed) return;
       await api("/api/close-position", { body: { adapter: p.adapter, instrument_key: p.instrument_key, fraction: "1" } }); refresh(); }) }, "Close");
     body.append(el("tr", {}, el("td", { "data-label": "Broker" }, p.adapter), el("td", { "data-label": "Instrument" }, p.instrument_key),
       el("td", { "data-label": "Qty" }, qty(p.quantity)), el("td", { "data-label": "Avg" }, price(p.avg_price)),
@@ -257,12 +272,20 @@ async function loadJournal() {
   }
 }
 
+const ok = (part) => part && !part.unavailable;
+
+// One request per refresh (/api/overview), not six: a phone and a laptop together stay well inside the rate limit.
 async function refresh() {
   try {
-    const [status, pnl, positions, risk, candidates, alerts] = await Promise.all([
-      api("/api/status"), api("/api/pnl"), api("/api/positions"), api("/api/risk"),
-      api("/api/candidates").catch(() => []), api("/api/alerts")]);
-    renderStatus(status); renderPnl(pnl, positions.length); renderPositions(positions); renderRisk(risk); renderCandidates(candidates); renderAlerts(alerts);
+    const data = await api("/api/overview");
+    if (ok(data.status)) { renderStatus(data.status); setStatus(data.status); }
+    if (ok(data.pnl)) renderPnl(data.pnl, ok(data.positions) ? data.positions.length : 0);
+    if (ok(data.positions)) renderPositions(data.positions);
+    if (ok(data.risk)) renderRisk(data.risk);
+    if (ok(data.alerts)) renderAlerts(data.alerts);
+    renderHome(data);
+    renderScreens();
+    if (document.body.dataset.uiMode === "pro") renderCandidates(await api("/api/candidates").catch(() => []));
   } catch (e) { if (e.message !== "signed out") msg("kill-msg", e.message); }
 }
 
@@ -280,12 +303,8 @@ async function init() {
     } catch (e) { msg("login-error", e.message); }
   });
   $("logout").addEventListener("click", async () => { await api("/api/logout", { body: {} }).catch(() => {}); showLogin(); });
-  $("freeze").addEventListener("click", (e) => guarded(e.target, async () => {
-    if (!confirm("Freeze: cancel working orders and stop all new orders. Open positions keep their stops.")) return;
-    const r = await api("/api/freeze", { body: { reason: "dashboard freeze" } }); msg("kill-msg", "State: " + r.state); refresh(); }, "kill-msg"));
-  $("flatten").addEventListener("click", (e) => guarded(e.target, async () => {
-    if (!confirm("Flatten: close EVERY position at market and stop trading. Continue?")) return;
-    const r = await api("/api/flatten", { body: { reason: "dashboard flatten" } }); msg("kill-msg", "State: " + r.state); refresh(); }, "kill-msg"));
+  $("freeze").addEventListener("click", (e) => guarded(e.target, () => runKill("freeze"), "kill-msg"));
+  $("flatten").addEventListener("click", (e) => guarded(e.target, () => runKill("flatten"), "kill-msg"));
   $("rearm").addEventListener("click", (e) => guarded(e.target, async () => {
     const r = await api("/api/rearm/kill-switch", { body: { code: $("rearm-code").value } });
     $("rearm-code").value = ""; msg("kill-msg", r.ok ? "Re-armed." : "Not re-armed: the code was refused."); refresh(); }, "kill-msg"));
