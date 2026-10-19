@@ -6,6 +6,14 @@ let pendingToken = null;
 let timer = null;
 const $ = (id) => document.getElementById(id);
 
+function applyTheme() {
+  let theme = null;
+  try { theme = localStorage.getItem("kestrel.theme"); } catch (_) { /* storage blocked: follow the system */ }
+  if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
+  else delete document.documentElement.dataset.theme;
+}
+applyTheme();
+
 function el(tag, attrs, ...kids) {
   const node = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs || {})) {
@@ -52,8 +60,15 @@ function showApp(session) {
   $("tabbar").classList.remove("hidden");
   $("user-label").textContent = session.user;
   refresh();
+  loadExportKinds();
   clearInterval(timer);
   timer = setInterval(() => { if (!document.hidden) refresh(); }, 5000);
+}
+
+// Loaded on every sign-in (not only when the page opens signed in), so the list is never empty after logging in.
+async function loadExportKinds() {
+  const kinds = await api("/api/exports").catch(() => []);
+  $("x-kind").replaceChildren(...kinds.map((k) => el("option", { value: k }, k)));
 }
 
 function kv(dl, rows) {
@@ -128,9 +143,10 @@ function qty(v) {
   return Number.isFinite(n) ? n.toLocaleString("en-US", { maximumFractionDigits: 8 }) : String(v);
 }
 
-function signClass(v) {
+// Gains and losses share one calm tone (DESIGN.md §1): the amount keeps the text colour and direction is a word.
+function direction(v) {
   const n = Number(v);
-  return Number.isFinite(n) && n !== 0 ? (n > 0 ? "pos" : "neg") : "";
+  return Number.isFinite(n) && n !== 0 ? (n > 0 ? "\u25B2 up" : "\u25BC down") : "";
 }
 
 function renderPositions(rows) {
@@ -144,7 +160,7 @@ function renderPositions(rows) {
     body.append(el("tr", {}, el("td", { "data-label": "Broker" }, p.adapter), el("td", { "data-label": "Instrument" }, p.instrument_key),
       el("td", { "data-label": "Qty" }, qty(p.quantity)), el("td", { "data-label": "Avg" }, price(p.avg_price)),
       el("td", { "data-label": "Stop", class: p.stop_price ? "" : "nostop" }, p.stop_price ? price(p.stop_price) + " (" + p.stop_kind + ")" : "NO STOP"),
-      el("td", { "data-label": "Mark" }, price(p.mark_price)), el("td", { "data-label": "P&L", class: signClass(p.unrealized_pnl) }, money(p.unrealized_pnl)),
+      el("td", { "data-label": "Mark" }, price(p.mark_price)), el("td", { "data-label": "P&L" }, money(p.unrealized_pnl)),
       el("td", { class: "actions" }, close)));
   }
 }
@@ -152,8 +168,9 @@ function renderPositions(rows) {
 const equityTrail = [];  // equity readings since this page opened (kept in memory only)
 
 function tile(label, value, sub, extra) {
+  const dir = extra && extra.dir ? el("span", { class: "dir" }, extra.dir) : "";
   return el("div", { class: "tile" + (extra && extra.hero ? " hero" : "") },
-    el("div", { class: "label" }, label), el("div", { class: "value " + ((extra && extra.sign) || "") }, value), el("div", { class: "sub" }, sub || "\u00a0"));
+    el("div", { class: "label" }, label), el("div", { class: "value" }, value, dir), el("div", { class: "sub" }, sub || "\u00a0"));
 }
 
 function drawTrail() {
@@ -177,9 +194,9 @@ function renderPnl(p, openCount) {
   }
   $("pnl").replaceChildren(
     tile("Equity (" + p.currency + ")", p.equity ? money(p.equity) : "\u2014", p.partial ? "incomplete: a broker did not answer" : "account value", { hero: true }),
-    tile("Realized today", money(p.realized_today), "closed trades", { sign: signClass(p.realized_today) }),
-    tile("Realized this week", money(p.realized_week), "since Monday", { sign: signClass(p.realized_week) }),
-    tile("Realized total", money(p.realized_total), "all time here", { sign: signClass(p.realized_total) }),
+    tile("Realized today", money(p.realized_today), "closed trades", { dir: direction(p.realized_today) }),
+    tile("Realized this week", money(p.realized_week), "since Monday", { dir: direction(p.realized_week) }),
+    tile("Realized total", money(p.realized_total), "all time here", { dir: direction(p.realized_total) }),
     tile("Open positions", String(openCount ?? 0), "each with its own stop"));
   drawTrail();
   $("updated").textContent = "Updated " + new Date().toLocaleTimeString();
@@ -302,11 +319,7 @@ async function init() {
     $("ask-confirm").classList.add("hidden"); msg("ask-out", r.text); refresh(); }, "ask-out"));
   $("ask-no").addEventListener("click", () => { pendingToken = null; $("ask-confirm").classList.add("hidden"); msg("ask-out", "Cancelled."); });
   const session = await api("/api/session");
-  if (session.authenticated) {
-    showApp(session);
-    const kinds = await api("/api/exports").catch(() => []);
-    $("x-kind").replaceChildren(...kinds.map((k) => el("option", { value: k }, k)));
-  } else showLogin();
+  if (session.authenticated) showApp(session); else showLogin();
 }
 
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});  // installable app shell only

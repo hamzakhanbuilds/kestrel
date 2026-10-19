@@ -57,6 +57,7 @@ CONTENT_TYPES = {
     "index.html": "text/html; charset=utf-8",
     "app.js": "text/javascript; charset=utf-8",
     "style.css": "text/css; charset=utf-8",
+    "tokens.css": "text/css; charset=utf-8",
     "sw.js": "text/javascript; charset=utf-8",
     "offline.html": "text/html; charset=utf-8",
     "icon-192.png": "image/png",

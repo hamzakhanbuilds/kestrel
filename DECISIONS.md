@@ -299,3 +299,16 @@ how to reverse it.
     Aggressive profile and explicit opt-in"; §8.2 lists "spreads only" for Balanced and Aggressive. The stricter reading is applied, fail closed, in the runner
     before the Risk Engine is asked (`StrategyRunner._handle_spread`): any other profile, including a custom one, refuses the spread with a stated reason. The
     Risk Engine's own options policy (off for Conservative) is unchanged. If the seller wants spreads on Balanced, relax the runner check and say so here.
+
+## Task 8 (premium UI, Easy Mode)
+
+101. **Brand: the Kestrel identity stays; the Task 8 brief's palette and character do not.** Owner's choice (2026-10-19): ink `#10202B`,
+    russet, ember, cream and the wing mark, already used on the launch film, the guide, the app icons and the dashboard, and the fluffy
+    kestrel-chick mascot as the Easy Mode guide. The brief's navy `#0E2A47` / amber `#E8A317` palette, Archivo/Inter and the amber-arch
+    character are not used; its "amber gate" device becomes the ember gate. See `DESIGN.md`.
+102. **Gains and losses share one calm tone.** Money figures use the text colour with a sign, an arrow and a word; green and red are kept for
+    system status only (Task 8 rule 10). This reverses the red/green tiles of the first Kestrel re-skin.
+103. **Fonts stay system faces until a bundled open-licence face is approved.** Task 8 asks for bundled, subset fonts with no external calls;
+    nothing suitable was available locally and downloading one needs the owner's approval. The font tokens make the switch one line.
+104. **Colour lives only in `tokens.css`.** Every other stylesheet uses tokens; a test fails on a hex colour anywhere else and re-measures the
+    contrast of every declared text/background pair in both themes.

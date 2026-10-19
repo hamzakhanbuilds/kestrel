@@ -1,0 +1,121 @@
+/* Kestrel design tokens. The only file allowed to contain colours (tests/interfaces/test_design_tokens.py).
+   Light is the default; dark is designed, not inverted. <html data-theme="light|dark"> overrides the system setting.
+   Contrast pairs are listed in the test and re-measured on every run. See DESIGN.md. */
+:root {
+  color-scheme: light;
+  /* surfaces and text */
+  --c-bg: #F4EFE7;
+  --c-surface: #FFFFFF;
+  --c-surface-2: #FAF6F0;
+  --c-line: #E2D8CA;
+  --c-text: #14202A;
+  --c-muted: #56636E;
+  /* brand */
+  --c-accent: #B85A2A;
+  --c-accent-text: #9A4A1C;
+  --c-on-accent: #FFFFFF;
+  --c-ember: #DB8448;
+  --c-ink: #10202B;
+  --c-ink-2: #1B3242;
+  --c-on-ink: #F4EDE3;
+  --c-on-ink-muted: #9DB1C1;
+  --c-on-ink-line: rgba(244, 237, 227, .16);
+  /* mode and status (status always comes with an icon and a word) */
+  --c-paper: #285A88;
+  --c-on-paper: #FFFFFF;
+  --c-live: #B3261E;
+  --c-live-deep: #7A1712;
+  --c-on-live: #FFFFFF;
+  --c-live-text: #B3261E;
+  --c-ok: #1F7346;
+  --c-warn: #8A5300;
+  --c-freeze: #E9A35C;
+  --c-on-freeze: #10202B;
+  --c-mascot-bg: #FBF7F1;
+  --c-scrim: rgba(16, 32, 43, .45);
+  /* elevation */
+  --e-1: 0 1px 2px rgba(16, 32, 43, .06), 0 8px 24px -12px rgba(16, 32, 43, .18);
+  --e-2: 0 2px 6px rgba(16, 32, 43, .10), 0 18px 40px -16px rgba(16, 32, 43, .30);
+  --e-3: 0 -6px 30px -8px rgba(16, 32, 43, .35);
+  --e-bar: 0 2px 14px rgba(16, 32, 43, .35);
+
+  /* type */
+  --font-text: "Avenir Next", Avenir, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-display: "Avenir Next", Avenir, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-voice: Georgia, "Times New Roman", serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --t-xs: .75rem;
+  --t-s: .875rem;
+  --t-m: 1rem;
+  --t-l: 1.25rem;
+  --t-xl: 1.75rem;
+  --t-2xl: 2.5rem;
+  --track-caps: .12em;
+
+  /* space, radius, touch */
+  --s-1: 4px; --s-2: 8px; --s-3: 12px; --s-4: 16px; --s-5: 24px; --s-6: 32px; --s-7: 48px; --s-8: 64px;
+  --r-s: 8px; --r-m: 12px; --r-l: 18px; --r-pill: 999px;
+  --target: 44px;
+  --content-max: 1180px;
+  --easy-max: 640px;
+
+  /* motion */
+  --m-fast: 120ms;
+  --m-base: 200ms;
+  --m-slow: 320ms;
+  --m-gate: 900ms;
+  --ease-out: cubic-bezier(.2, .7, .2, 1);
+  --ease-settle: cubic-bezier(.3, 1.35, .5, 1);
+}
+
+/* Dark, following the system unless the customer picked light. Keep in step with the explicit block below (a test checks). */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --c-bg: #0D1922;
+    --c-surface: #13232E;
+    --c-surface-2: #1A2E3B;
+    --c-line: #26394A;
+    --c-text: #ECE5D9;
+    --c-muted: #9AABB8;
+    --c-accent: #D9824C;
+    --c-accent-text: #EFA772;
+    --c-on-accent: #10202B;
+    --c-paper: #86B6E6;
+    --c-on-paper: #10202B;
+    --c-live: #C8372D;
+    --c-live-text: #F08A80;
+    --c-ok: #6FCF97;
+    --c-warn: #E7B062;
+    --c-scrim: rgba(0, 0, 0, .55);
+    --e-1: 0 1px 2px rgba(0, 0, 0, .30), 0 10px 28px -12px rgba(0, 0, 0, .60);
+    --e-2: 0 2px 8px rgba(0, 0, 0, .40), 0 20px 44px -16px rgba(0, 0, 0, .70);
+    --e-3: 0 -6px 30px -8px rgba(0, 0, 0, .70);
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --c-bg: #0D1922;
+  --c-surface: #13232E;
+  --c-surface-2: #1A2E3B;
+  --c-line: #26394A;
+  --c-text: #ECE5D9;
+  --c-muted: #9AABB8;
+  --c-accent: #D9824C;
+  --c-accent-text: #EFA772;
+  --c-on-accent: #10202B;
+  --c-paper: #86B6E6;
+  --c-on-paper: #10202B;
+  --c-live: #C8372D;
+  --c-live-text: #F08A80;
+  --c-ok: #6FCF97;
+  --c-warn: #E7B062;
+  --c-scrim: rgba(0, 0, 0, .55);
+  --e-1: 0 1px 2px rgba(0, 0, 0, .30), 0 10px 28px -12px rgba(0, 0, 0, .60);
+  --e-2: 0 2px 8px rgba(0, 0, 0, .40), 0 20px 44px -16px rgba(0, 0, 0, .70);
+  --e-3: 0 -6px 30px -8px rgba(0, 0, 0, .70);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root { --m-fast: 0ms; --m-base: 0ms; --m-slow: 0ms; --m-gate: 0ms; }
+}

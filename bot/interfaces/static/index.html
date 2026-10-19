@@ -13,6 +13,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="{{product_name}}">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="stylesheet" href="/static/tokens.css">
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
@@ -49,6 +50,7 @@
   </section>
 
   <div id="app" class="grid hidden">
+    <h1 class="visually-hidden">{{product_name}} dashboard</h1>
     <section class="wide" id="sec-overview">
       <div id="pnl" class="tiles" aria-live="polite"></div>
       <div class="spark-row"><svg id="spark" class="spark" viewBox="0 0 300 48" preserveAspectRatio="none" role="img" aria-label="Account value trend since this page opened"></svg><span id="updated" class="note small"></span></div>
