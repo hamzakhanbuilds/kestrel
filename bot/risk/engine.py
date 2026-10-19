@@ -487,7 +487,9 @@ class RiskEngine:
         if work.kind in (ApprovalKind.ENTRY, ApprovalKind.SPREAD_LEG) and work.ctx is not None:
             strategy, version = self._strategy_version(work)
             try:
-                self._ramp.record_approval(work.ctx.mode, strategy, version, work.ctx.trading_day)
+                self._ramp.record_approval(
+                    work.ctx.mode, strategy, version, work.ctx.trading_day, account=work.ctx.adapter
+                )
             except Exception as exc:
                 self._alerts.emit(
                     Alert(
@@ -859,7 +861,9 @@ class RiskEngine:
     def _multipliers(self, w: _Work) -> tuple[Decimal, Decimal, Decimal, str]:
         ctx, limits = w.context, w.limits
         strategy, version = self._strategy_version(w)
-        ramp = self._ramp.status(limits, ctx.mode, strategy, version, ctx.trading_day)
+        ramp = self._ramp.status(
+            limits, ctx.mode, strategy, version, ctx.trading_day, account=ctx.adapter
+        )
         pct = ctx.volatility_percentile
         if pct is None:
             vol, vol_note = limits.volatility_breaker_multiplier, "volatility unknown: size reduced"

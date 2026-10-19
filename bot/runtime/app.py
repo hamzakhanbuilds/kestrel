@@ -1401,7 +1401,7 @@ def build_app(
             specs_of=credential_specs, name_secret=secret_name, now=clock.now,
             journal=journal, public_ip=_public_ip,
             license_problem=license_manager.check_adapter if license_manager else None,
-            accounts=_AccountSink(account_registry, mode),
+            accounts=_AccountSink(account_registry, mode, system.ramp),
         )  # fmt: skip
         dashboard = create_dashboard(
             plane,
@@ -1449,8 +1449,8 @@ def _create_adapter(
 class _AccountSink:
     """Records a freshly connected broker as one of the customer's accounts, after the licence agrees."""
 
-    def __init__(self, registry: AccountRegistry, mode: Mode) -> None:
-        self._registry, self._mode = registry, mode
+    def __init__(self, registry: AccountRegistry, mode: Mode, ramp: Any = None) -> None:
+        self._registry, self._mode, self._ramp = registry, mode, ramp
 
     def check(self, label: str, adapter: str, live: bool) -> str | None:
         if label in self._registry:
@@ -1463,6 +1463,8 @@ class _AccountSink:
         from bot.accounts import Account, Attestation  # noqa: PLC0415
 
         attestation = Attestation(who=user, at=at) if self._mode is Mode.LIVE else None
+        if self._ramp is not None:
+            self._ramp.register_account(label)  # a new account starts its own live ramp-up
         self._registry.add(
             Account(
                 account_id=label,

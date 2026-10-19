@@ -41,6 +41,11 @@ class RampUpTracker:
         self._live_days: set[str] = set(state.get("live_days", []))
         self._strategies: dict[str, dict[str, Any]] = dict(state.get("strategies", {}))
         self._ack: dict[str, str] | None = state.get("disable_ack")
+        # accounts connected later count their own live days (Task 9): a new account starts its own
+        # ramp-up; accounts there before keep the installation's count (no change on upgrade)
+        self._accounts: dict[str, set[str]] = {
+            a: set(d) for a, d in state.get("accounts", {}).items()
+        }
 
     def _persist(self) -> None:
         self._store.save(
@@ -49,6 +54,7 @@ class RampUpTracker:
                 "live_days": sorted(self._live_days),
                 "strategies": self._strategies,
                 "disable_ack": self._ack,
+                "accounts": {a: sorted(d) for a, d in sorted(self._accounts.items())},
             },
         )
 
@@ -56,13 +62,27 @@ class RampUpTracker:
     def disable_acknowledged(self) -> bool:
         return self._ack is not None
 
+    def register_account(self, account: str) -> None:
+        """A newly connected account: from now on it counts its own live days."""
+        if account not in self._accounts:
+            self._accounts[account] = set()
+            self._persist()
+
     def status(
-        self, limits: RiskLimits, mode: Mode, strategy_id: str, version: str, trading_day: date
+        self,
+        limits: RiskLimits,
+        mode: Mode,
+        strategy_id: str,
+        version: str,
+        trading_day: date,
+        *,
+        account: str | None = None,
     ) -> RampStatus:
         if mode is not Mode.LIVE:
             return RampStatus(_ONE, 0, 0, f"no ramp-up in {mode.value} mode")
         today = trading_day.isoformat()
-        account_days = len(self._live_days | {today})
+        own = self._accounts.get(account) if account is not None else None
+        account_days = len((own if own is not None else self._live_days) | {today})
         entry = self._strategies.get(strategy_id)
         strat_days_set = set(entry["days"]) if entry and entry.get("version") == version else set()
         strategy_days = len(strat_days_set | {today})
@@ -87,7 +107,13 @@ class RampUpTracker:
         return RampStatus(_ONE, account_days, strategy_days, "ramp-up complete")
 
     def record_approval(
-        self, mode: Mode, strategy_id: str, version: str, trading_day: date
+        self,
+        mode: Mode,
+        strategy_id: str,
+        version: str,
+        trading_day: date,
+        *,
+        account: str | None = None,
     ) -> None:
         """Count ``trading_day`` as a live trading day for the account and the strategy version."""
         if mode is not Mode.LIVE:
@@ -95,6 +121,10 @@ class RampUpTracker:
         today = trading_day.isoformat()
         changed = today not in self._live_days
         self._live_days.add(today)
+        own = self._accounts.get(account) if account is not None else None
+        if own is not None and today not in own:
+            own.add(today)
+            changed = True
         entry = self._strategies.get(strategy_id)
         if entry is None or entry.get("version") != version:
             self._strategies[strategy_id] = {"version": version, "days": [today]}

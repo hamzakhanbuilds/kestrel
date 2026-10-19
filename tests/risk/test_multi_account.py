@@ -114,3 +114,20 @@ def test_a_preview_runs_the_real_checks_but_approves_and_records_nothing(h: Harn
         h.signal(), h.ctx(accounts=(h.account("100000", reconciled=False),))
     )
     assert rejected.shadow_would_approve is False and "not reconciled" in rejected.reason
+
+
+def test_a_newly_connected_account_starts_its_own_ramp_up_and_old_ones_do_not(h: Harness) -> None:
+    from datetime import date
+
+    from bot.core.enums import Mode
+
+    ramp, limits = h.system.ramp, h.limits
+    days = [date(2026, 9, d) for d in range(1, 16)]
+    for d in days:  # the installation has traded for 15 live days
+        ramp.record_approval(Mode.LIVE, "trend", "1.0", d, account=ADAPTER)
+    today = date(2026, 9, 20)
+    assert ramp.status(limits, Mode.LIVE, "trend", "1.0", today, account=ADAPTER).multiplier == D(1)
+    ramp.register_account(OTHER)
+    fresh = ramp.status(limits, Mode.LIVE, "trend", "1.0", today, account=OTHER)
+    assert fresh.multiplier < D(1) and fresh.account_days == 1
+    assert ramp.status(limits, Mode.LIVE, "trend", "1.0", today, account=ADAPTER).multiplier == D(1)
