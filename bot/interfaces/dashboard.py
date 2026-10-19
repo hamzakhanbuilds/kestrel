@@ -25,11 +25,11 @@ import inspect
 import ipaddress
 import secrets
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
@@ -48,6 +48,7 @@ from bot.interfaces.auth import (
 )
 from bot.interfaces.connect import BrokerConnector, ConnectError
 from bot.interfaces.explain import describe_preflight
+from bot.interfaces.guide import Guide
 from bot.interfaces.metrics import CONTENT_TYPE as METRICS_TYPE
 from bot.interfaces.metrics import render_metrics
 from bot.interfaces.pdf_reports import write_report_pdf
@@ -72,6 +73,7 @@ CONTENT_TYPES = {
     "learn.js": "text/javascript; charset=utf-8",
     "safety.js": "text/javascript; charset=utf-8",
     "connect.js": "text/javascript; charset=utf-8",
+    "ask.js": "text/javascript; charset=utf-8",
     "brokers.json": "application/json",
     "lessons.json": "application/json",
     "glossary.json": "application/json",
@@ -162,6 +164,13 @@ class LimitsBody(CodeBody):
     overrides: dict[str, Any] = Field(default_factory=dict, max_length=40)
 
 
+class GuideBody(_Strict):
+    question: str = Field(default="", max_length=400)
+    kind: Literal["question", "recap"] = "question"
+    event_seq: int | None = Field(default=None, ge=1)
+    lang: str = Field(default="en", max_length=5)
+
+
 class BrokerTestBody(CodeBody):
     adapter: str = Field(max_length=32)
     label: str = Field(default="", max_length=32)
@@ -218,10 +227,12 @@ def create_dashboard(
     now: Callable[[], datetime] | None = None,
     preferences: PreferencesStore | None = None,
     connector: BrokerConnector | None = None,
+    guide: Guide | None = None,
 ) -> FastAPI:
     cfg = config or DashboardConfig()
     # display preferences live next to the login store unless the caller gives a place (Task 8)
     prefs = preferences or PreferencesStore(auth._store.path.parent)
+    helper = guide or Guide(plane, lambda: getattr(getattr(plane, "ai", None), "gateway", None))
     clock: Callable[[], datetime] = now or plane.clock.now
     _rate_limiter = (
         RequestRateLimiter(max_requests=cfg.requests_per_minute)
@@ -554,6 +565,22 @@ def create_dashboard(
             raise HTTPException(400, str(exc)) from None
         record("broker_saved", user=s.user, label=result["label"])
         return result
+
+    @app.get("/api/guide/status")
+    async def guide_status(_: Session = Depends(current)) -> Any:
+        return helper.ai_status()
+
+    @app.post("/api/guide/ask")
+    async def guide_ask(body: GuideBody, s: Session = Depends(writer)) -> Any:
+        """Ask the guide (Task 8). It explains and never acts: advice and commands are refused, and every AI answer is checked
+        against the facts it was given. Needs the CSRF token so a stray page can't spend the AI allowance."""
+        try:
+            reply = await helper.answer(
+                body.question, kind=body.kind, event_seq=body.event_seq, lang=body.lang
+            )
+        except ControlError as exc:
+            raise HTTPException(400, str(exc)) from None
+        return jsonable(asdict(reply))
 
     @app.get("/api/profiles")
     async def profiles(_: Session = Depends(current)) -> Any:

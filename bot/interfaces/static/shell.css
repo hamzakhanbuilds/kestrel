@@ -173,3 +173,19 @@ body[data-ui-mode="easy"] .std-only { display: none; }
 .conn-save { margin-block-start: var(--s-3); }
 .connect-cta { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; margin-block-start: var(--s-2); }
 .conn-result code { display: block; margin-block-start: var(--s-1); white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font-mono); font-size: var(--t-xs); }
+
+/* Ask panel */
+.ask-scrim { align-items: flex-end; }
+.ask-panel { display: grid; grid-template-rows: auto auto 1fr auto auto auto; gap: var(--s-3); max-block-size: min(86vh, 720px); inline-size: min(620px, 100%); }
+.ask-head { display: flex; align-items: center; justify-content: space-between; }
+.ask-head h2 { margin: 0; }
+.ask-close { background: none; border: none; color: var(--c-muted); min-block-size: var(--target); min-inline-size: var(--target); cursor: pointer; display: grid; place-items: center; }
+.ask-sub { margin: 0; font-size: var(--t-s); }
+.ask-log { overflow-y: auto; display: grid; gap: var(--s-3); align-content: start; min-block-size: 8rem; padding-inline-end: var(--s-1); }
+.ask-you { margin: 0; justify-self: end; max-inline-size: 85%; padding: var(--s-2) var(--s-3); border-radius: var(--r-m) var(--r-m) var(--s-1) var(--r-m); background: var(--c-accent); color: var(--c-on-accent); }
+.ask-chips { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.ask-form { display: flex; gap: var(--s-2); }
+.ask-form .ask-input { flex: 1; min-inline-size: 0; }
+.ask-form .k-btn-primary { inline-size: auto; margin: 0; min-block-size: var(--target); }
+.ask-note { margin: calc(-1 * var(--s-2)) 0 0 var(--s-2); }
+@media (min-width: 701px) { .ask-scrim { align-items: center; } }

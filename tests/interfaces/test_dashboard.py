@@ -164,6 +164,7 @@ def test_the_static_front_end_never_writes_data_as_markup() -> None:
         "learn.js",
         "safety.js",
         "connect.js",
+        "ask.js",
     ],
 )
 def test_the_component_modules_never_write_data_as_markup(name: str) -> None:

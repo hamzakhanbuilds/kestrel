@@ -18,6 +18,8 @@ class Role(StrEnum):
     TRADE_REVIEW = "trade_review"
     REFLECTION = "reflection"
     RESEARCH = "research"
+    GUIDE = "guide"  # the Easy Mode guide: explanations and chat (Task 8)
+    RECAP = "recap"  # the longer "walk me through today" summary (Task 8)
     DISTILLATION = "distillation"
 
     @property
@@ -43,6 +45,8 @@ DEFAULT_MODELS: dict[Role, str] = {
     Role.HEADLINE_TAGGER: "claude-haiku-4-5-20251001",
     Role.DAILY_SUMMARY: "claude-haiku-4-5-20251001",
     Role.RESEARCH: "claude-haiku-4-5-20251001",
+    Role.GUIDE: "claude-haiku-4-5-20251001",
+    Role.RECAP: "claude-sonnet-5-5",
     Role.TRADE_REVIEW: "claude-sonnet-5-5",
     Role.REFLECTION: "claude-sonnet-5-5",
     Role.DISTILLATION: "claude-opus-5-5",
@@ -60,6 +64,8 @@ DEFAULT_EFFORT: dict[Role, str | None] = {
     Role.HEADLINE_TAGGER: None,
     Role.DAILY_SUMMARY: None,
     Role.RESEARCH: None,
+    Role.GUIDE: None,
+    Role.RECAP: "low",
     Role.TRADE_REVIEW: "low",
     Role.REFLECTION: "low",
     Role.DISTILLATION: "medium",

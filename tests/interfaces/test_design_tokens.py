@@ -100,6 +100,7 @@ def test_dark_is_designed_not_just_the_light_values() -> None:
         "learn.js",
         "safety.js",
         "connect.js",
+        "ask.js",
         "index.html",
         "offline.html",
         "design.html",
@@ -124,6 +125,10 @@ def test_every_token_a_stylesheet_uses_is_defined() -> None:
         "design.js",
         "shell.js",
         "easy.js",
+        "ask.js",
+        "learn.js",
+        "safety.js",
+        "connect.js",
     ):
         used |= set(re.findall(r"var\((--[a-z0-9-]+)", (STATIC / name).read_text(encoding="utf-8")))
     assert used - set(LIGHT) == set()

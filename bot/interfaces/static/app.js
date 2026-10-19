@@ -1,11 +1,12 @@
 // The dashboard front end (an ES module).  Every piece of data is written with textContent (never as markup), so nothing
 // from the journal, a broker or an AI reply can inject markup; the page's CSP also forbids inline scripts and styles.
 import { confirmSheet, toast } from "/static/components.js";
-import { initShell, hideShell, setStatus, runKill, seeDetails, applyTheme } from "/static/shell.js";
+import { initShell, hideShell, setStatus, runKill, applyTheme } from "/static/shell.js";
 import { renderHome, renderScreens, refreshFeed } from "/static/easy.js";
 import { initLearn, setAccount, setPrefsApi, setProfiles, renderLearn } from "/static/learn.js";
 import { setSafetyData, setSafetyProfiles } from "/static/safety.js";
 import { initConnect } from "/static/connect.js";
+import { openAsk } from "/static/ask.js";
 
 let csrf = null;
 let pendingToken = null;
@@ -64,10 +65,7 @@ async function showApp(session) {
   $("login-card").classList.add("hidden");
   $("logout").classList.remove("hidden");
   $("user-label").textContent = session.user;
-  initShell({ api, refresh, savePrefs, prefs, getPrefs: () => prefs, onAsk: () => {
-    seeDetails("sec-controls");
-    setTimeout(() => $("ask-text").focus(), 50);
-  } });
+  initShell({ api, refresh, savePrefs, prefs, getPrefs: () => prefs, onAsk: () => openAsk() });
   setPrefsApi({ get: () => prefs, save: savePrefs });
   initLearn();
   initConnect();
