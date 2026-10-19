@@ -19,6 +19,7 @@ ALLOWED: dict[str, set[str]] = {
     "backtest": {"core", "markets", "data", "risk", "strategies"},
     "oms": {"core", "markets", "data", "risk", "brokers"},
     "licensing": {"core", "risk"},
+    "accounts": {"core", "risk"},  # the model and registry; the licence check is passed in
     "learning": {
         "core",
         "markets",
@@ -40,6 +41,7 @@ ALLOWED: dict[str, set[str]] = {
         "backtest",
         "ai",
         "licensing",
+        "accounts",
         "learning",
         "interfaces",
         "compliance",
@@ -57,6 +59,7 @@ ALLOWED: dict[str, set[str]] = {
         "backtest",
         "ai",
         "licensing",
+        "accounts",
         "webhooks",
         "learning",
         "compliance",

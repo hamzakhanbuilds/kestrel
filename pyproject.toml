@@ -108,6 +108,7 @@ ignore = [
 "bot/brokers/**/bridge.py" = ["E501"]
 "bot/brokers/**/md.py" = ["E501", "RUF002"]  # market-data clients: docstring prose
 "bot/licensing/**" = ["E501", "PLR0911"]
+"bot/accounts/**" = ["E501"]  # docstring prose
 "bot/updates.py" = ["E501", "PLR0913"]  # docstring prose
 "bot/telemetry.py" = ["E501"]  # docstring prose
 "bot/oms/settlement.py" = ["E501"]  # docstring prose
