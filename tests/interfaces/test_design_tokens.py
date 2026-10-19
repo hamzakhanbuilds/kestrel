@@ -103,6 +103,7 @@ def test_dark_is_designed_not_just_the_light_values() -> None:
         "ask.js",
         "gate.js",
         "moments.js",
+        "i18n.js",
         "index.html",
         "offline.html",
         "design.html",

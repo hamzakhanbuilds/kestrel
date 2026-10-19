@@ -19,7 +19,7 @@
 <link rel="stylesheet" href="/static/shell.css">
 </head>
 <body data-ui-mode="easy">
-<a class="skip-link" href="#main">Skip to content</a>
+<a class="skip-link" href="#main" data-i18n="app.skip">Skip to content</a>
 <header id="banner" class="banner banner-unknown" role="banner">
   <a class="brand" href="/" aria-label="{{product_name}}">
     <img class="brand-mark" src="/static/logo.svg" alt="" width="30" height="30">
@@ -40,7 +40,7 @@
     <button id="kill-btn" class="bar-btn bar-kill" type="button" aria-haspopup="dialog"><span class="bar-btn-text">Stop trading</span></button>
   </div>
   <span id="user-label" class="user"></span>
-  <button id="logout" class="link hidden" type="button">Sign out</button>
+  <button id="logout" class="link hidden" type="button" data-i18n="nav.signout">Sign out</button>
 </header>
 
 <div id="offline-bar" class="offline-bar hidden" role="status" aria-live="polite"></div>
@@ -54,10 +54,10 @@
       <h1>{{product_name}}</h1>
       <p class="tagline">Your rules, kept.</p>
       <form id="login-form" autocomplete="off">
-        <label>User <input id="login-user" name="user" required autocomplete="username" autocapitalize="none"></label>
-        <label>Password <input id="login-password" name="password" type="password" required autocomplete="current-password"></label>
-        <label>Authenticator code <input id="login-code" name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required autocomplete="one-time-code" placeholder="6 digits"></label>
-        <button type="submit" class="primary">Sign in</button>
+        <label><span data-i18n="login.user">User</span> <input id="login-user" name="user" required autocomplete="username" autocapitalize="none"></label>
+        <label><span data-i18n="login.password">Password</span> <input id="login-password" name="password" type="password" required autocomplete="current-password"></label>
+        <label><span data-i18n="login.code">Authenticator code</span> <input id="login-code" name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required autocomplete="one-time-code" placeholder="6 digits" data-i18n-attr="placeholder:login.code.placeholder"></label>
+        <button type="submit" class="primary" data-i18n="login.submit">Sign in</button>
         <p id="login-error" class="error" role="alert"></p>
       </form>
     </div>

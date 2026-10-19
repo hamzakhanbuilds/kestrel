@@ -5,6 +5,7 @@ import { h, icon, Button, Toggle, StatusCard, EmptyState, ErrorState, Skeleton, 
 import { ctx, openKillSheet, seeDetails, applyTheme } from "/static/shell.js";
 import { T } from "/static/learn.js";
 import { celebrate } from "/static/moments.js";
+import { t, LANGUAGES, language, isDraft, rememberLanguage } from "/static/i18n.js";
 
 const $ = (id) => document.getElementById(id);
 const view = { status: null, limits: null, equity: null, currency: "", profiles: null, check: null, checking: false, painted: false };
@@ -141,6 +142,8 @@ function settings() {
   const prefs = ctx.getPrefs();
   const theme = h("select", { "aria-label": "Colour theme", class: "k-input" }, [["system", "Follow my device"], ["light", "Light"], ["dark", "Dark"]].map(([v, l]) => h("option", { value: v, selected: prefs.theme === v }, l)));
   theme.addEventListener("change", () => { applyTheme(theme.value); save({ theme: theme.value }); });
+  const lang = h("select", { "aria-label": t("safety.language"), class: "k-input", id: "language-select" }, LANGUAGES.map(([v, l]) => h("option", { value: v, selected: language() === v }, l)));
+  lang.addEventListener("change", async () => { rememberLanguage(lang.value); await save({ language: lang.value }); location.reload(); });
   const notes = KINDS.map(([kind, label]) => Toggle({ label, checked: (prefs.notifications || {})[kind] !== false,
     onChange: (on) => save({ notifications: { ...(ctx.getPrefs().notifications || {}), [kind]: on } }) }));
   return h("div", {},
@@ -153,7 +156,9 @@ function settings() {
     Toggle({ label: "Quiet sounds", description: "Three soft tones: a connection made, an order filled, a warning. Off by default", checked: !!prefs.sound,
       onChange: (on) => save({ sound: on }) }),
     h("h3", {}, "How it looks"),
-    h("label", { class: "k-field" }, "Colour theme", theme),
+    h("label", { class: "k-field" }, t("safety.theme"), theme),
+    h("label", { class: "k-field" }, t("safety.language"), lang),
+    h("p", { class: "note small" }, t("safety.language.note")),
     Toggle({ label: "Hide amounts when the page opens", description: "Blurs balances until you tap Hide amounts", checked: !!prefs.privacy_default,
       onChange: (on) => { setPrivacy(on); save({ privacy_default: on }); } }));
 }

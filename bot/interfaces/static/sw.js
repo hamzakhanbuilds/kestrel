@@ -2,9 +2,9 @@
 // Service worker for the installable phone app.  It only ever caches the static app shell below.
 // Nothing under /api/ is intercepted or stored, no write (POST) is touched, and every page request goes to the
 // network first: a stale kill-switch state, P&L or position list must never be shown from a cache.
-const VERSION = "v9";
+const VERSION = "v10";
 const CACHE = "bot-shell-" + VERSION;
-const SHELL = ["/static/tokens.css", "/static/style.css", "/static/components.css", "/static/shell.css", "/static/components.js", "/static/shell.js", "/static/easy.js", "/static/app.js", "/static/offline.html", "/static/icon-192.png", "/static/logo.svg"];
+const SHELL = ["/static/tokens.css", "/static/style.css", "/static/components.css", "/static/shell.css", "/static/components.js", "/static/shell.js", "/static/i18n.js", "/static/msg-en.json", "/static/easy.js", "/static/app.js", "/static/offline.html", "/static/icon-192.png", "/static/logo.svg"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE).then((shell) => shell.addAll(SHELL)));

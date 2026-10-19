@@ -4,7 +4,17 @@ import { confirmSheet, toast } from "/static/components.js";
 import { initShell, hideShell, setStatus, runKill, applyTheme } from "/static/shell.js";
 import { renderHome, renderScreens, refreshFeed } from "/static/easy.js";
 import { initLearn, setAccount, setPrefsApi, setProfiles, renderLearn } from "/static/learn.js";
+import { initI18n, t, isDraft } from "/static/i18n.js";
 import { setSafetyData, setSafetyProfiles, markSetup } from "/static/safety.js";
+
+// Reserve the signed-in top bar before anything is awaited, so the page never jumps.
+try { if (localStorage.getItem("kestrel.signedIn") === "1") document.body.classList.add("expect-app"); } catch (_) { /* ignore */ }
+await initI18n();
+if (isDraft()) {  // a draft language says so on every screen, and says that risk wording stays English
+  const note = document.createElement("p");
+  note.id = "draft-banner"; note.className = "note small"; note.setAttribute("role", "note"); note.textContent = t("draft.banner");
+  document.getElementById("main")?.prepend(note);
+}
 
 let csrf = null;
 let pendingToken = null;
@@ -40,9 +50,8 @@ function hint(on) {
   try { on ? localStorage.setItem(SIGNED_IN_HINT, "1") : localStorage.removeItem(SIGNED_IN_HINT); } catch (_) { /* storage blocked: the page just shifts once */ }
   document.body.classList.toggle("expect-app", on);
 }
-try { if (localStorage.getItem(SIGNED_IN_HINT) === "1") document.body.classList.add("expect-app"); } catch (_) { /* ignore */ }  // modules run after the body is parsed
 
-const UNREACHABLE = "Can't reach your bot. Check that the computer it runs on is on and connected.";
+const unreachable = () => t("offline.unreachable");
 
 async function api(path, options = {}) {
   const init = { method: options.method || "GET", credentials: "same-origin", headers: {} };
@@ -53,8 +62,8 @@ async function api(path, options = {}) {
   }
   if (init.method !== "GET" && csrf) init.headers["X-CSRF-Token"] = csrf;
   let res;
-  try { res = await fetch(path, init); } catch (_) { const err = new Error(UNREACHABLE); err.unreachable = true; throw err; }
-  if ([502, 503, 504].includes(res.status)) { const err = new Error(UNREACHABLE); err.unreachable = true; throw err; }
+  try { res = await fetch(path, init); } catch (_) { const err = new Error(unreachable()); err.unreachable = true; throw err; }
+  if ([502, 503, 504].includes(res.status)) { const err = new Error(unreachable()); err.unreachable = true; throw err; }
   if (res.status === 401 && path !== "/api/login") { showLogin(); throw new Error("signed out"); }
   if (options.raw && res.ok) return res;
   let data = {};
@@ -309,7 +318,7 @@ function setOffline(off) {
   const bar = $("offline-bar");
   if (off) {
     const when = lastGood ? lastGood.toLocaleTimeString() : null;
-    bar.textContent = when ? `Can't reach your bot right now. What you see is from ${when} and may be out of date. This page keeps trying.` : "Can't reach your bot right now. This page keeps trying.";
+    bar.textContent = when ? t("offline.stale", { time: when }) : t("offline.nodata");
     bar.classList.remove("hidden");
   } else if (!bar.classList.contains("hidden")) {
     bar.textContent = "Reconnected. Showing live numbers again.";
@@ -395,4 +404,5 @@ async function init() {
 }
 
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});  // installable app shell only
-document.addEventListener("DOMContentLoaded", init);
+// The language catalogue is awaited above, so the document may already be parsed by the time we get here.
+if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init); else init();

@@ -167,6 +167,7 @@ def test_the_static_front_end_never_writes_data_as_markup() -> None:
         "ask.js",
         "gate.js",
         "moments.js",
+        "i18n.js",
     ],
 )
 def test_the_component_modules_never_write_data_as_markup(name: str) -> None:

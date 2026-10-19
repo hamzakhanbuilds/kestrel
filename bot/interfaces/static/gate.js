@@ -3,6 +3,7 @@
 // Activity feed. Under prefers-reduced-motion nothing travels: each decision simply appears in its lane.
 import { h, icon, EmptyState, ErrorState, Skeleton } from "/static/components.js";
 import { ctx } from "/static/shell.js";
+import { t } from "/static/i18n.js";
 
 const $ = (id) => document.getElementById(id);
 const MAX_PER_LANE = 6;
@@ -29,14 +30,14 @@ function chip(i) {
 function skeleton() {
   return h("figure", { class: "k-gate gate-live", "aria-labelledby": "gate-h" },
     h("div", { class: "k-gate-inner", id: "gate-inner" },
-      h("div", { class: "k-gate-col", id: "gate-wait" }, h("h3", {}, "Arriving"), h("ul", {})),
-      h("div", { class: "k-gate-bar", id: "gate-bar", role: "img", "aria-label": "The gate: every order is checked against your limits here" }, h("span", {}, "Risk check")),
-      h("div", { class: "k-gate-col", id: "gate-pass" }, h("h3", {}, "Passed"), h("ul", { id: "gate-pass-list" })),
-      h("div", { class: "k-gate-col", id: "gate-stop" }, h("h3", {}, "Stopped at the gate"), h("ul", { id: "gate-stop-list" }))));
+      h("div", { class: "k-gate-col", id: "gate-wait" }, h("h3", {}, t("gate.arriving")), h("ul", {})),
+      h("div", { class: "k-gate-bar", id: "gate-bar", role: "img", "aria-label": "The gate: every order is checked against your limits here" }, h("span", {}, t("gate.check"))),
+      h("div", { class: "k-gate-col", id: "gate-pass" }, h("h3", {}, t("gate.passed")), h("ul", { id: "gate-pass-list" })),
+      h("div", { class: "k-gate-col", id: "gate-stop" }, h("h3", {}, t("gate.stopped")), h("ul", { id: "gate-stop-list" }))));
 }
 
 function summaryText() {
-  return `${st.passed.length} passed, ${st.stopped.length} stopped at the gate.`;
+  return t("gate.summary", { passed: st.passed.length, stopped: st.stopped.length });
 }
 
 function settle(i) {
@@ -115,13 +116,13 @@ function paint() {
   const body = st.error ? ErrorState({ what: "The gate view couldn't load.", fix: "The bot is unaffected; this view retries by itself.", retry: refreshGate })
     : !st.ready ? Skeleton({ lines: 4, label: "Loading the gate" }) : skeleton();
   root.replaceChildren(h("section", { class: "k-card gate-card", "aria-labelledby": "gate-h" },
-    h("a", { href: "#/activity", class: "see-details back" }, "‹ What happened"),
-    h("h2", { id: "gate-h" }, "Watch the gate"),
-    h("p", { class: "k-muted" }, "Every order the bot wants to send meets the gate first. It passes only if it clears every one of your limits. This is the same activity as the feed, as a picture."),
+    h("a", { href: "#/activity", class: "see-details back" }, "‹ " + t("gate.back")),
+    h("h2", { id: "gate-h" }, t("gate.title")),
+    h("p", { class: "k-muted" }, t("gate.intro")),
     body,
     h("p", { id: "gate-summary", class: "check-summary", role: "status" }, st.ready ? summaryText() : ""),
     h("p", { id: "gate-live", class: "visually-hidden", "aria-live": "polite" }),
-    h("p", { class: "note small" }, "Decisions are shown the same way whichever way they go.")));
+    h("p", { class: "note small" }, t("gate.same"))));
 }
 
 export function initGate() {
