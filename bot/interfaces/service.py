@@ -279,6 +279,10 @@ class ControlPlane:
             raise FeatureUnavailableError(f"{what} is not configured in this installation")
         return feature
 
+    def confirm_code(self, user: str, code: str) -> None:
+        """Raise ``ControlError`` unless ``code`` is the user's current authenticator code (it is consumed)."""
+        self._check_2fa(user, code)
+
     def _check_2fa(self, user: str, code: str) -> None:
         if not self.authorizer.verify(user, code, self.clock.now()):
             raise ControlError("2FA code rejected: enter the current code from your authenticator")

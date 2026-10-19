@@ -5,6 +5,7 @@ import { initShell, hideShell, setStatus, runKill, seeDetails, applyTheme } from
 import { renderHome, renderScreens, refreshFeed } from "/static/easy.js";
 import { initLearn, setAccount, setPrefsApi, setProfiles, renderLearn } from "/static/learn.js";
 import { setSafetyData, setSafetyProfiles } from "/static/safety.js";
+import { initConnect } from "/static/connect.js";
 
 let csrf = null;
 let pendingToken = null;
@@ -69,6 +70,7 @@ async function showApp(session) {
   } });
   setPrefsApi({ get: () => prefs, save: savePrefs });
   initLearn();
+  initConnect();
   api("/api/profiles").then((p) => { setProfiles(p); setSafetyProfiles(p); }).catch(() => {});
   refresh();
   loadExportKinds();

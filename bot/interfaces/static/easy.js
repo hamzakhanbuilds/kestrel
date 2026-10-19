@@ -75,6 +75,10 @@ export function renderHome(data) {
   const sentence = statusSentence(status, { checked: "just now" });
   root.replaceChildren(
     StatusCard(sentence),
+    (status.brokers || []).length === 0
+      ? h("section", { class: "k-card" }, h("h2", {}, "Connect your broker"), h("p", {}, "No broker is connected yet. It takes about five minutes, and you can start with practice money."),
+          h("a", { href: "#/connect", class: "k-btn k-btn-primary connect-cta" }, "Connect a broker"))
+      : null,
     h("section", { class: "k-card easy-numbers", "aria-labelledby": "easy-num-h" },
       h("h2", { id: "easy-num-h" }, "Your account"),
       h("dl", { class: "easy-figures" },

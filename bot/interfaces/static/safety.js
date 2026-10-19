@@ -151,6 +151,11 @@ function render() {
       h("p", {}, "Pause one strategy, or use the ", T("kill-switch", "kill switch"), " to stop everything."),
       strategyRows(),
       h("div", { class: "row" }, Button({ label: stopped ? "Re-arm trading" : "Stop trading", sub: stopped ? "needs your authenticator code" : "freeze or flatten", variant: stopped ? "primary" : "danger", icon: "power", onClick: openKillSheet }))),
+    h("section", { class: "k-card", "aria-labelledby": "safe-broker-h" }, h("h2", { id: "safe-broker-h" }, "Your brokers"),
+      (view.status && view.status.brokers && view.status.brokers.length)
+        ? h("ul", { class: "strategy-list" }, view.status.brokers.map((b) => h("li", {}, h("span", { class: "strategy-main" }, h("strong", {}, b.name), h("span", { class: "k-muted" }, b.state === "connected" ? "Connected" : b.detail || b.state.replace(/_/g, " "))))))
+        : h("p", { class: "k-muted" }, "No broker is connected yet."),
+      h("a", { href: "#/connect", class: "k-btn k-btn-quiet connect-cta" }, "Connect a broker")),
     h("section", { class: "k-card", "aria-labelledby": "safe-check-h" }, h("h2", { id: "safe-check-h" }, "Start-up check"), checklist(),
       Button({ label: view.checking ? "Checking" : "Run the check", variant: "quiet", disabled: view.checking, onClick: runCheck })),
     h("section", { class: "k-card", "aria-labelledby": "safe-set-h" }, h("h2", { id: "safe-set-h" }, "Settings"), settings()),

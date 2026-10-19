@@ -154,7 +154,17 @@ def test_the_static_front_end_never_writes_data_as_markup() -> None:
 
 
 @pytest.mark.parametrize(
-    "name", ["components.js", "design.js", "shell.js", "easy.js", "app.js", "learn.js", "safety.js"]
+    "name",
+    [
+        "components.js",
+        "design.js",
+        "shell.js",
+        "easy.js",
+        "app.js",
+        "learn.js",
+        "safety.js",
+        "connect.js",
+    ],
 )
 def test_the_component_modules_never_write_data_as_markup(name: str) -> None:
     js = (Path(__file__).resolve().parents[2] / "bot/interfaces/static" / name).read_text()

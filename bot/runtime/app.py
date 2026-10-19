@@ -46,7 +46,7 @@ from bot.compliance.jurisdiction import apply_jurisdiction_defaults
 from bot.compliance.retention import check_retention
 from bot.core.backup import BackupError, create_backup
 from bot.core.clock import Clock, SystemClock, check_clock
-from bot.core.config import AppConfig, BrokerSettings, HeartbeatSettings
+from bot.core.config import DEFAULT_CONFIG_FILE, AppConfig, BrokerSettings, HeartbeatSettings
 from bot.core.enums import Mode, Timeframe
 from bot.core.instruments import Instrument, InstrumentSpec
 from bot.core.journal import Journal
@@ -64,6 +64,7 @@ from bot.interfaces.auth import (
     TotpSecrets,
     UserTotp,
 )
+from bot.interfaces.connect import BrokerConnector
 from bot.interfaces.control_socket import ControlServer, socket_path
 from bot.interfaces.dashboard import (
     DashboardConfig,
@@ -116,7 +117,7 @@ from bot.runtime import feeds
 from bot.runtime.context import ContextBuilder
 from bot.runtime.corporate import CorporateActionFile, CorporateActionRunner
 from bot.runtime.correlation import BarCorrelations
-from bot.runtime.credentials import build_adapter_kwargs
+from bot.runtime.credentials import build_adapter_kwargs, credential_specs, secret_name
 from bot.runtime.outage import OutageMonitor
 from bot.runtime.runner import StrategyBinding, StrategyRunner
 from bot.runtime.shadow import ShadowRunner
@@ -1305,9 +1306,16 @@ def build_app(
         )  # fmt: skip
         claims = license_manager.evaluate().claims if license_manager else None
         _branding = claims.branding if claims else None  # no license (PAPER): the default name
+        connector = BrokerConnector(
+            reg, config_path=Path(DEFAULT_CONFIG_FILE), write_secret=stores_for(config).write_secret,
+            specs_of=credential_specs, name_secret=secret_name, now=clock.now,
+            journal=journal, public_ip=_public_ip,
+            license_problem=license_manager.check_adapter if license_manager else None,
+        )  # fmt: skip
         dashboard = create_dashboard(
             plane,
             dashboard_auth,
+            connector=connector,
             config=DashboardConfig(
                 require_https=not config.dashboard.allow_insecure_loopback,
                 product_name=_branding.product_name if _branding else "Kestrel",

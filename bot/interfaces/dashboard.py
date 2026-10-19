@@ -32,6 +32,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -45,6 +46,7 @@ from bot.interfaces.auth import (
     Session,
     resolve_client_ip,
 )
+from bot.interfaces.connect import BrokerConnector, ConnectError
 from bot.interfaces.explain import describe_preflight
 from bot.interfaces.metrics import CONTENT_TYPE as METRICS_TYPE
 from bot.interfaces.metrics import render_metrics
@@ -69,6 +71,8 @@ CONTENT_TYPES = {
     "easy.js": "text/javascript; charset=utf-8",
     "learn.js": "text/javascript; charset=utf-8",
     "safety.js": "text/javascript; charset=utf-8",
+    "connect.js": "text/javascript; charset=utf-8",
+    "brokers.json": "application/json",
     "lessons.json": "application/json",
     "glossary.json": "application/json",
     "design.html": "text/html; charset=utf-8",
@@ -158,6 +162,18 @@ class LimitsBody(CodeBody):
     overrides: dict[str, Any] = Field(default_factory=dict, max_length=40)
 
 
+class BrokerTestBody(CodeBody):
+    adapter: str = Field(max_length=32)
+    label: str = Field(default="", max_length=32)
+    live: bool = False
+    credentials: dict[str, str] = Field(default_factory=dict, max_length=20)
+
+
+class BrokerConnectBody(_Strict):
+    pending: str = Field(max_length=64)
+    instruments: list[str] = Field(default_factory=list, max_length=200)
+
+
 class RampBody(CodeBody):
     text: str = Field(max_length=500)
 
@@ -201,6 +217,7 @@ def create_dashboard(
     config: DashboardConfig | None = None,
     now: Callable[[], datetime] | None = None,
     preferences: PreferencesStore | None = None,
+    connector: BrokerConnector | None = None,
 ) -> FastAPI:
     cfg = config or DashboardConfig()
     # display preferences live next to the login store unless the caller gives a place (Task 8)
@@ -212,6 +229,19 @@ def create_dashboard(
         else None
     )
     app = FastAPI(title=cfg.product_name, docs_url=None, redoc_url=None, openapi_url=None)
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid_request(_: Request, exc: RequestValidationError) -> JSONResponse:
+        """FastAPI's default answer echoes the submitted body, which for the broker form would hand a key back (and into any
+        proxy log). Say which fields are wrong, never what was typed."""
+        fields = sorted(
+            {".".join(str(part) for part in e["loc"][1:]) or "body" for e in exc.errors()}
+        )
+        return JSONResponse(
+            {"detail": "Some details are missing or not in the right form: " + ", ".join(fields)},
+            status_code=422,
+        )
+
     pages = {name: (STATIC / name).read_bytes() for name in CONTENT_TYPES}
     for templated in ("index.html", "design.html"):
         pages[templated] = pages[templated].replace(
@@ -475,6 +505,55 @@ def create_dashboard(
         ):
             await collect(name, read)
         return parts
+
+    # ------------------------------------------------------------------ connecting a broker (Task 8, Phase 4.2)
+    def need_connector() -> BrokerConnector:
+        if connector is None:
+            raise HTTPException(
+                501,
+                "Connecting a broker from this page isn't available here. Use `bot setup` on the computer the bot runs on.",
+            )
+        return connector
+
+    @app.get("/api/brokers/catalog")
+    async def broker_catalog(_: Session = Depends(current)) -> Any:
+        return need_connector().catalog()
+
+    @app.get("/api/public-ip")
+    async def public_ip(_: Session = Depends(current)) -> Any:
+        """This computer's public address, for the static-IP step. Asks an outside service only when the customer presses the button."""
+        return {"ip": await need_connector().public_ip()}
+
+    @app.post("/api/brokers/test")
+    async def broker_test(body: BrokerTestBody, s: Session = Depends(writer)) -> Any:
+        """Check a broker's details without saving anything. Needs a fresh authenticator code."""
+        conn = need_connector()
+        run(lambda: plane.confirm_code(s.user, body.code))
+        try:
+            result = await conn.test(
+                user=s.user,
+                adapter=body.adapter,
+                label=body.label,
+                live=body.live,
+                credentials=body.credentials,
+            )
+        except ConnectError as exc:
+            raise HTTPException(400, str(exc)) from None
+        record(
+            "broker_test", user=s.user, adapter=body.adapter, live=body.live, ok=result["ok"]
+        )  # never the details
+        return result
+
+    @app.post("/api/brokers/connect")
+    async def broker_connect(body: BrokerConnectBody, s: Session = Depends(writer)) -> Any:
+        """Save a connection that just passed its test: details to the keychain or secrets file, the broker into config.yaml."""
+        conn = need_connector()
+        try:
+            result = conn.save(user=s.user, pending=body.pending, instruments=body.instruments)
+        except ConnectError as exc:
+            raise HTTPException(400, str(exc)) from None
+        record("broker_saved", user=s.user, label=result["label"])
+        return result
 
     @app.get("/api/profiles")
     async def profiles(_: Session = Depends(current)) -> Any:

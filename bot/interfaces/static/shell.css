@@ -151,3 +151,25 @@ body[data-ui-mode="easy"] .std-only { display: none; }
 .check-how { color: var(--c-text); }
 .toggle-group { display: grid; gap: var(--s-1); }
 @media (max-width: 700px) { .check-row { grid-template-columns: 1fr; gap: var(--s-1); } }
+
+/* Connect a broker */
+.broker-list, .step-list { list-style: none; margin: var(--s-3) 0 0; padding: 0; display: grid; gap: var(--s-3); }
+.broker-card { display: grid; gap: var(--s-1); padding: var(--s-4); border: 1px solid var(--c-line); border-radius: var(--r-m); background: var(--c-surface-2); color: var(--c-text); text-decoration: none; min-block-size: var(--target); }
+.broker-card:hover { border-color: var(--c-muted); }
+.need-chips { display: flex; flex-wrap: wrap; gap: var(--s-1); margin: 0; }
+.need-chip { padding: 2px var(--s-2); border-radius: var(--r-pill); background: var(--c-line); color: var(--c-text); font-size: var(--t-xs); }
+.maturity { background: var(--c-surface-2); border-inline-start: 4px solid var(--c-warn); padding: var(--s-2) var(--s-3); border-radius: var(--r-s); }
+.conn-form { margin-block-start: var(--s-4); border-style: dashed; box-shadow: none; }
+.env-choice { border: none; padding: 0; margin: 0 0 var(--s-3); display: grid; gap: var(--s-2); }
+.env-choice legend { font-weight: 700; margin-block-end: var(--s-2); }
+.env-opt { display: flex; gap: var(--s-3); align-items: flex-start; padding: var(--s-3); border: 1px solid var(--c-line); border-radius: var(--r-m); margin: 0; color: var(--c-text); }
+.env-opt input { margin-block-start: 4px; }
+.env-opt small { display: block; color: var(--c-muted); font-size: var(--t-s); }
+.cred-field { margin-block-end: var(--s-3); }
+.cred-row { display: flex; gap: var(--s-2); }
+.cred-row .cred { flex: 1; min-inline-size: 0; }
+.ip-box { margin-block: var(--s-3); }
+.conn-result { margin-block: var(--s-4); }
+.conn-save { margin-block-start: var(--s-3); }
+.connect-cta { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; margin-block-start: var(--s-2); }
+.conn-result code { display: block; margin-block-start: var(--s-1); white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font-mono); font-size: var(--t-xs); }

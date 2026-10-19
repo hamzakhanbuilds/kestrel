@@ -1,0 +1,928 @@
+{
+ "brokers": [
+  {
+   "id": "alpaca",
+   "name": "Alpaca",
+   "regions": [
+    "us"
+   ],
+   "summary": "US stocks, ETFs and crypto. Has its own practice (paper) environment.",
+   "needs": [],
+   "maturity": "Tested against a simulation, not a real account. Confirm everything on a practice account first.",
+   "portal": "Alpaca dashboard",
+   "steps": [
+    {
+     "title": "Open your Alpaca dashboard",
+     "body": "Sign in and open the page for API keys. Alpaca keeps practice (paper) and real keys separate, so make sure you are on the one you want.",
+     "why": "Using practice keys first lets you watch the bot without real money."
+    },
+    {
+     "title": "Allow trading and reading orders only",
+     "body": "If your broker lets you choose what a key may do, allow trading and reading orders. Never allow withdrawals.",
+     "why": "A key that can't withdraw money can't empty your account, even if someone copies it."
+    },
+    {
+     "title": "Create a key and copy both parts",
+     "body": "You get a key ID and a secret. The secret is shown only once, so copy it straight away.",
+     "why": "If you lose the secret you'd have to create a new key."
+    },
+    {
+     "title": "Paste the details and test",
+     "body": "Paste each value into the matching box on the next screen, then press Test connection. Nothing is saved until you choose to.",
+     "why": "Testing first means a typo shows up now, not in the middle of a trading day."
+    }
+   ],
+   "fields": {
+    "key_id": {
+     "label": "Key ID",
+     "help": "The shorter part of the key. Practice key IDs usually start with PK.",
+     "soft_pattern": "^(PK|AK)[A-Z0-9]{6,}$",
+     "soft_hint": "Alpaca key IDs usually start with PK (practice) or AK (real)."
+    },
+    "secret": {
+     "label": "Secret",
+     "help": "The longer part. Shown only once when you create the key."
+    }
+   },
+   "fixes": [
+    {
+     "match": "unauthorized|forbidden|401|403",
+     "fix": "Alpaca didn't accept this key. Check that the key ID and the secret are in the right boxes, and that practice keys are used for practice (and real keys for real)."
+    }
+   ]
+  },
+  {
+   "id": "oanda",
+   "name": "OANDA",
+   "regions": [
+    "forex"
+   ],
+   "summary": "Spot FX. Practice and real accounts are separate.",
+   "needs": [],
+   "maturity": "Tested against a simulation of the broker's documented service, not against a real account. Start with practice money and the smallest size.",
+   "portal": "OANDA account portal",
+   "steps": [
+    {
+     "title": "Open OANDA's account portal",
+     "body": "Sign in and open the page for personal access tokens. Practice and real accounts have separate tokens and account numbers.",
+     "why": "Using practice first lets you watch the bot without real money."
+    },
+    {
+     "title": "Allow trading and reading orders only",
+     "body": "If your broker lets you choose what a key may do, allow trading and reading orders. Never allow withdrawals.",
+     "why": "A key that can't withdraw money can't empty your account, even if someone copies it."
+    },
+    {
+     "title": "Create a token and note your account number",
+     "body": "Copy the token and the account number shown for the account you want to use.",
+     "why": "Both are needed together."
+    },
+    {
+     "title": "Paste the details and test",
+     "body": "Paste each value into the matching box on the next screen, then press Test connection. Nothing is saved until you choose to.",
+     "why": "Testing first means a typo shows up now, not in the middle of a trading day."
+    }
+   ],
+   "fields": {
+    "account_id": {
+     "label": "Account number",
+     "help": "The account's number in OANDA's portal."
+    },
+    "token": {
+     "label": "Access token",
+     "help": "The personal access token you created."
+    }
+   },
+   "fixes": []
+  },
+  {
+   "id": "tradier",
+   "name": "Tradier",
+   "regions": [
+    "us"
+   ],
+   "summary": "US stocks and ETFs. Sandbox and live accounts are separate.",
+   "needs": [],
+   "maturity": "Tested against a simulation of the broker's documented service, not against a real account. Start with practice money and the smallest size.",
+   "portal": "Tradier dashboard",
+   "steps": [
+    {
+     "title": "Open your Tradier dashboard",
+     "body": "Sign in and find your access token and account number. Sandbox and live are separate.",
+     "why": "Using the sandbox first lets you watch the bot without real money."
+    },
+    {
+     "title": "Allow trading and reading orders only",
+     "body": "If your broker lets you choose what a key may do, allow trading and reading orders. Never allow withdrawals.",
+     "why": "A key that can't withdraw money can't empty your account, even if someone copies it."
+    },
+    {
+     "title": "Copy the token and the account number",
+     "body": "Copy both for the account you want to use.",
+     "why": "Both are needed together."
+    },
+    {
+     "title": "Paste the details and test",
+     "body": "Paste each value into the matching box on the next screen, then press Test connection. Nothing is saved until you choose to.",
+     "why": "Testing first means a typo shows up now, not in the middle of a trading day."
+    }
+   ],
+   "fields": {
+    "account_id": {
+     "label": "Account number",
+     "help": "Your Tradier account number."
+    },
+    "token": {
+     "label": "Access token",
+     "help": "The access token from your dashboard."
+    }
+   },
+   "fixes": []
+  },
+  {
+   "id": "ccxt",
+   "name": "Crypto exchanges",
+   "regions": [
+    "crypto"
+   ],
+   "summary": "Spot crypto trading on many exchanges, through one connector.",
+   "needs": [],
+   "maturity": "Never run against a real exchange; tested with a fake and, where available, a test network. Spot only: no futures or margin.",
+   "portal": "your exchange's API page",
+   "steps": [
+    {
+     "title": "Open your exchange's API page",
+     "body": "Sign in to the exchange and create an API key.",
+     "why": "The bot trades through this key."
+    },
+    {
+     "title": "Allow trading, turn withdrawals off",
+     "body": "Give the key permission to trade and read. Turn withdrawals off, and restrict the key to this computer's address if the exchange offers it.",
+     "why": "A key that can't withdraw money can't empty your account, even if someone copies it."
+    },
+    {
+     "title": "Copy the secret",
+     "body": "Exchanges show the secret once. Some also use a passphrase; if yours does, copy that too.",
+     "why": "If you lose the secret you'd have to create a new key."
+    },
+    {
+     "title": "Paste the details and test",
+     "body": "Paste each value into the matching box on the next screen, then press Test connection. Nothing is saved until you choose to.",
+     "why": "Testing first means a typo shows up now, not in the middle of a trading day."
+    }
+   ],
+   "fields": {
+    "secret": {
+     "label": "Secret",
+     "help": "The secret shown when you created the key."
+    },
+    "password": {
+     "label": "Passphrase (only if your exchange uses one)",
+     "help": "Leave empty if your exchange has no passphrase."
+    }
+   },
+   "fixes": []
+  },
+  {
+   "id": "ibkr",
+   "name": "Interactive Brokers",
+   "regions": [
+    "global"
+   ],
+   "summary": "Stocks, ETFs, futures, options and FX worldwide, through TWS or IB Gateway.",
+   "needs": [
+    "local_app",
+    "weekly_login"
+   ],
+   "maturity": "Not yet run against a real TWS or Gateway; only against a fake. Run the checks on a practice session first.",
+   "portal": "TWS or IB Gateway",
+   "steps": [
+    {
+     "title": "Install and start TWS or IB Gateway",
+     "body": "Run Interactive Brokers' own program on the same computer as the bot, and log in.",
+     "why": "The bot talks to that program, not directly to the internet."
+    },
+    {
+     "title": "Turn on its API",
+     "body": "In the program's settings, enable the API. It only listens on this computer, which is why no key is needed.",
+     "why": "The API is switched off until you turn it on."
+    },
+    {
+     "title": "Expect a daily restart",
+     "body": "TWS and Gateway restart daily and need a full login about weekly. Set the restart time so the bot waits through it.",
+     "why": "Otherwise the bot reports an outage at restart time."
+    },
+    {
+     "title": "Paste the details and test",
+     "body": "Paste each value into the matching box on the next screen, then press Test connection. Nothing is saved until you choose to.",
+     "why": "Testing first means a typo shows up now, not in the middle of a trading day."
+    }
+   ],
+   "fields": {},
+   "fixes": [
+    {
+     "match": "refused|connect|timeout",
+     "fix": "The bot couldn't reach TWS or IB Gateway. Check that the program is running, that you are logged in, and that its API is turned on in its settings."
+    }
+   ]
+  },
+  {
+   "id": "mt5",
+   "name": "MetaTrader 5",
+   "regions": [
+    "forex"
+   ],
+   "summary": "FX with any MetaTrader 5 broker, through a small bridge program on the computer with the terminal.",
+   "needs": [
+    "terminal"
+   ],
+   "maturity": "The bridge has been tested only against a fake package, never a real terminal. Hedging accounts are refused.",
+   "portal": "your MetaTrader 5 computer",
+   "steps": [
+    {
+     "title": "Run MetaTrader 5 on a Windows computer",
+     "body": "MetaTrader 5 has no network API, so a small bridge program runs next to the terminal.",
+     "why": "The bridge is the only thing the bot talks to."
+    },
+    {
+     "title": "Start the bridge",
+     "body": "Start tools/mt5_bridge.py on that computer. It listens only on the local address and needs a password (token) that you choose.",
+     "why": "The password stops anything else on the network from sending orders."
+    },
+    {
+     "title": "Choose a magic number",
+     "body": "This number marks the bot's orders so it can tell them from your own.",
+     "why": "It keeps the bot from touching trades you place by hand."
+    },
+    {
+     "title": "Paste the details and test",
+     "body": "Paste each value into the matching box on the next screen, then press Test connection. Nothing is saved until you choose to.",
+     "why": "Testing first means a typo shows up now, not in the middle of a trading day."
+    }
+   ],
+   "fields": {
+    "bridge": {
+     "label": "Bridge address",
+     "help": "Where the bridge listens, for example the local address and port it printed."
+    },
+    "magic": {
+     "label": "Magic number",
+     "help": "A whole number that marks the bot's orders."
+    }
+   },
+   "fixes": [
+    {
+     "match": "refused|connect|timeout",
+     "fix": "The bot couldn't reach the bridge. Check that MetaTrader 5 and the bridge program are running and that the address is right."
+    }
+   ]
+  },
+  {
+   "id": "ctrader",
+   "name": "cTrader",
+   "regions": [
+    "forex"
+   ],
+   "summary": "FX on demo and live cTrader accounts.",
+   "needs": [
+    "oauth_outside"
+   ],
+   "maturity": "Never run against a live server. The account must be a netting account; hedging accounts are refused.",
+   "portal": "cTrader Open API portal",
+   "steps": [
+    {
+     "title": "Create an application in the cTrader Open API portal",
+     "body": "You get a client ID and a client secret.",
+     "why": "The bot connects through this application."
+    },
+    {
+     "title": "Authorise your account",
+     "body": "Complete the portal's login so the application can use your account, then note the access token and your account number (cTID).",
+     "why": "Without this step the application can't see your account."
+    },
+    {
+     "title": "Allow trading and reading orders only",
+     "body": "If your broker lets you choose what a key may do, allow trading and reading orders. Never allow withdrawals.",
+     "why": "A key that can't withdraw money can't empty your account, even if someone copies it."
+    },
+    {
+     "title": "Paste the details and test",
+     "body": "Paste each value into the matching box on the next screen, then press Test connection. Nothing is saved until you choose to.",
+     "why": "Testing first means a typo shows up now, not in the middle of a trading day."
+    }
+   ],
+   "fields": {
+    "connection": {
+     "label": "Connection",
+     "help": "Which cTrader server to use (demo or live), as named in your set-up."
+    },
+    "client_id": {
+     "label": "Client ID",
+     "help": "From your application in the portal."
+    },
+    "client_secret": {
+     "label": "Client secret",
+     "help": "From your application in the portal."
+    },
+    "access_token": {
+     "label": "Access token",
+     "help": "The token you received after authorising your account."
+    },
+    "ctid_account_id": {
+     "label": "cTID account number",
+     "help": "Your cTrader account's ID number."
+    }
+   },
+   "fixes": []
+  },
+  {
+   "id": "saxo",
+   "name": "Saxo",
+   "regions": [
+    "global"
+   ],
+   "summary": "Stocks and ETFs, FX spot and futures.",
+   "needs": [
+    "oauth_outside"
+   ],
+   "maturity": "The least verified connector: most response shapes are unconfirmed. Run it on Saxo's simulation first and compare everything.",
+   "portal": "Saxo developer portal",
+   "steps": [
+    {
+     "title": "Create an app in Saxo's developer portal",
+     "body": "Complete the portal's login outside the bot to get an access token.",
+     "why": "The bot is given the token; it doesn't handle your password."
+    },
+    {
+     "title": "Note the token's expiry",
+     "body": "The bot needs to know when the token expires so it can renew it and warn you.",
+     "why": "An expired token blocks calls."
+    },
+    {
+     "title": "List what you want to trade",
+     "body": "Saxo needs the instruments named; the bot doesn't discover them.",
+     "why": "Only listed instruments are traded."
+    },
+    {
+     "title": "Paste the details and test",
+     "body": "Paste each value into the matching box on the next screen, then press Test connection. Nothing is saved until you choose to.",
+     "why": "Testing first means a typo shows up now, not in the middle of a trading day."
+    }
+   ],
+   "fields": {
+    "access_token": {
+     "label": "Access token",
+     "help": "The token from the developer portal."
+    },
+    "token_expires_at": {
+     "label": "Token expires at",
+     "help": "The date and time the token expires, for example 2026-10-20T06:00:00+00:00."
+    },
+    "symbols": {
+     "label": "Instruments to trade",
+     "help": "The instruments, as your set-up describes them."
+    }
+   },
+   "fixes": []
+  },
+  {
+   "id": "schwab",
+   "name": "Charles Schwab",
+   "regions": [
+    "us"
+   ],
+   "summary": "US stocks and ETFs.",
+   "needs": [
+    "oauth_outside",
+    "weekly_login"
+   ],
+   "maturity": "Treat as a draft: the specification could not be read when it was written. Verify with tiny real orders.",
+   "portal": "Schwab developer portal",
+   "steps": [
+    {
+     "title": "Register an app on Schwab's developer portal",
+     "body": "Complete the portal's login to get an access token. If several accounts are linked you'll need to name the account.",
+     "why": "The bot is given the token; it doesn't handle your password."
+    },
+    {
+     "title": "Know how long it lasts",
+     "body": "The access token lasts about 30 minutes and the bot renews it. The refresh token lasts about 7 days, after which you log in again.",
+     "why": "The bot tells you how many hours remain."
+    },
+    {
+     "title": "Paste the details and test",
+     "body": "Paste each value into the matching box on the next screen, then press Test connection. Nothing is saved until you choose to.",
+     "why": "Testing first means a typo shows up now, not in the middle of a trading day."
+    }
+   ],
+   "fields": {
+    "access_token": {
+     "label": "Access token",
+     "help": "The token from the developer portal."
+    },
+    "token_expires_at": {
+     "label": "Token expires at",
+     "help": "When the access token expires."
+    },
+    "symbols": {
+     "label": "Instruments to trade",
+     "help": "The instruments, as your set-up describes them."
+    },
+    "state_file": {
+     "label": "State file",
+     "help": "A file on this computer where the bot keeps its working notes. Keep it on durable storage."
+    }
+   },
+   "fixes": []
+  },
+  {
+   "id": "tradovate",
+   "name": "Tradovate",
+   "regions": [
+    "us"
+   ],
+   "summary": "CME-group futures.",
+   "needs": [
+    "oauth_outside"
+   ],
+   "maturity": "Tested against a fake only. Tradovate's interface has no prices, so futures prices need another data provider.",
+   "portal": "Tradovate",
+   "steps": [
+    {
+     "title": "Create an API application in Tradovate",
+     "body": "You get an application ID and secret. Log in to get an access token and its expiry.",
+     "why": "The bot connects through this application."
+    },
+    {
+     "title": "List the contracts to trade",
+     "body": "Name each contract and its exchange.",
+     "why": "Only listed contracts are traded."
+    },
+    {
+     "title": "Don't log in elsewhere",
+     "body": "Only two sessions are allowed at once. Logging in elsewhere with the same user can knock the bot off.",
+     "why": "The bot renews its own token every 80 minutes."
+    },
+    {
+     "title": "Paste the details and test",
+     "body": "Paste each value into the matching box on the next screen, then press Test connection. Nothing is saved until you choose to.",
+     "why": "Testing first means a typo shows up now, not in the middle of a trading day."
+    }
+   ],
+   "fields": {
+    "access_token": {
+     "label": "Access token",
+     "help": "The token from your login."
+    },
+    "token_expires_at": {
+     "label": "Token expires at",
+     "help": "When the token expires."
+    },
+    "symbols": {
+     "label": "Contracts to trade",
+     "help": "Each contract and its exchange."
+    },
+    "md_access_token": {
+     "label": "Market-data token (optional)",
+     "help": "Only if you have one."
+    }
+   },
+   "fixes": []
+  },
+  {
+   "id": "zerodha",
+   "name": "Zerodha",
+   "regions": [
+    "india"
+   ],
+   "summary": "NSE and BSE shares, NSE derivatives and MCX.",
+   "needs": [
+    "daily_login",
+    "static_ip",
+    "algo_id",
+    "oauth_outside"
+   ],
+   "maturity": "Tested against a stateful fake of the documented service. Verify with one small real order first.",
+   "portal": "Kite Connect developer console",
+   "steps": [
+    {
+     "title": "Create a Kite Connect app",
+     "body": "At developers.kite.trade, create an app and note its API key and API secret.",
+     "why": "The bot connects through this app."
+    },
+    {
+     "title": "Log in to your broker each trading day",
+     "body": "This broker's access token expires, so you log in and paste a fresh one each trading day. The bot warns you before it expires.",
+     "why": "When a token expires the bot stops opening new positions. Stops already placed at the broker are unaffected."
+    },
+    {
+     "title": "Register this computer's address",
+     "body": "Indian exchange rules require orders from a registered static IP address. Register this computer's public address with your broker. The button on the next screen shows it.",
+     "why": "Your broker rejects orders from any other address, so the bot could not trade without it."
+    },
+    {
+     "title": "Ask your broker about an Algo-ID",
+     "body": "If your broker issues an exchange Algo-ID for automated strategies, you will need one for each strategy.",
+     "why": "Exchange rules for automated trading in India are enforced through your broker."
+    },
+    {
+     "title": "Paste the details and test",
+     "body": "Paste each value into the matching box on the next screen, then press Test connection. Nothing is saved until you choose to.",
+     "why": "Testing first means a typo shows up now, not in the middle of a trading day."
+    }
+   ],
+   "fields": {
+    "api_key": {
+     "label": "API key",
+     "help": "The API key of your Kite Connect app."
+    },
+    "access_token": {
+     "label": "Access token (today's)",
+     "help": "From today's login. It expires at about 06:00 India time the next day."
+    }
+   },
+   "fixes": [
+    {
+     "match": "ip|whitelist|not registered|allowed",
+     "fix": "Zerodha only accepts orders from your registered address. Register this computer's public address with Zerodha, then test again."
+    }
+   ]
+  },
+  {
+   "id": "angelone",
+   "name": "Angel One",
+   "regions": [
+    "india"
+   ],
+   "summary": "NSE and BSE shares and NSE derivatives.",
+   "needs": [
+    "daily_login",
+    "static_ip",
+    "algo_id",
+    "oauth_outside"
+   ],
+   "maturity": "Most connection details are unverified: the documentation was only summaries. Verify with small real orders.",
+   "portal": "Angel One SmartAPI",
+   "steps": [
+    {
+     "title": "Create a SmartAPI app",
+     "body": "Log in with your client code, password and authenticator code to get a token. You also need this computer's local IP, public IP and MAC address.",
+     "why": "Angel One requires them on every request."
+    },
+    {
+     "title": "Register this computer's address",
+     "body": "Indian exchange rules require orders from a registered static IP address. Register this computer's public address with your broker. The button on the next screen shows it.",
+     "why": "Your broker rejects orders from any other address, so the bot could not trade without it."
+    },
+    {
+     "title": "Ask your broker about an Algo-ID",
+     "body": "If your broker issues an exchange Algo-ID for automated strategies, you will need one for each strategy.",
+     "why": "Exchange rules for automated trading in India are enforced through your broker."
+    },
+    {
+     "title": "Paste the details and test",
+     "body": "Paste each value into the matching box on the next screen, then press Test connection. Nothing is saved until you choose to.",
+     "why": "Testing first means a typo shows up now, not in the middle of a trading day."
+    }
+   ],
+   "fields": {
+    "api_key": {
+     "label": "API key",
+     "help": "From your SmartAPI app."
+    },
+    "jwt_token": {
+     "label": "Login token",
+     "help": "The token from your login. It carries its own expiry."
+    },
+    "client_code": {
+     "label": "Client code",
+     "help": "Your Angel One client code."
+    },
+    "local_ip": {
+     "label": "This computer's local IP",
+     "help": "The address of this computer on your home network."
+    },
+    "public_ip": {
+     "label": "Your public IP",
+     "help": "Use the button above to find it. It must match the address you registered."
+    },
+    "mac_address": {
+     "label": "This computer's MAC address",
+     "help": "The hardware address of this computer's network card."
+    }
+   },
+   "fixes": [
+    {
+     "match": "ip|whitelist|not registered|allowed",
+     "fix": "Angel One only accepts orders from your registered address. Register this computer's public address, then test again."
+    }
+   ]
+  },
+  {
+   "id": "breeze",
+   "name": "ICICI Direct (Breeze)",
+   "regions": [
+    "india"
+   ],
+   "summary": "NSE shares and derivatives.",
+   "needs": [
+    "daily_login",
+    "static_ip",
+    "algo_id",
+    "oauth_outside"
+   ],
+   "maturity": "Some field names are unverified. Verify with a small real order. No market orders: the bot uses marketable limit orders.",
+   "portal": "Breeze developer console",
+   "steps": [
+    {
+     "title": "Create a Breeze app",
+     "body": "You get an app key and a secret key. Complete the daily login to get a session token.",
+     "why": "The bot connects through this app."
+    },
+    {
+     "title": "Log in to your broker each trading day",
+     "body": "This broker's access token expires, so you log in and paste a fresh one each trading day. The bot warns you before it expires.",
+     "why": "When a token expires the bot stops opening new positions. Stops already placed at the broker are unaffected."
+    },
+    {
+     "title": "Register this computer's address",
+     "body": "Indian exchange rules require orders from a registered static IP address. Register this computer's public address with your broker. The button on the next screen shows it.",
+     "why": "Your broker rejects orders from any other address, so the bot could not trade without it."
+    },
+    {
+     "title": "Ask your broker about an Algo-ID",
+     "body": "If your broker issues an exchange Algo-ID for automated strategies, you will need one for each strategy.",
+     "why": "Exchange rules for automated trading in India are enforced through your broker."
+    },
+    {
+     "title": "Paste the details and test",
+     "body": "Paste each value into the matching box on the next screen, then press Test connection. Nothing is saved until you choose to.",
+     "why": "Testing first means a typo shows up now, not in the middle of a trading day."
+    }
+   ],
+   "fields": {
+    "app_key": {
+     "label": "App key",
+     "help": "From your Breeze app."
+    },
+    "secret_key": {
+     "label": "Secret key",
+     "help": "From your Breeze app."
+    },
+    "session_token": {
+     "label": "Session token (today's)",
+     "help": "From today's login."
+    },
+    "token_issued_at": {
+     "label": "Token issued at",
+     "help": "When you got the session token."
+    }
+   },
+   "fixes": []
+  },
+  {
+   "id": "dhan",
+   "name": "Dhan",
+   "regions": [
+    "india"
+   ],
+   "summary": "NSE and BSE shares and NSE derivatives.",
+   "needs": [
+    "daily_login",
+    "static_ip",
+    "algo_id"
+   ],
+   "maturity": "The best documented of the Indian connectors; some field names are still unverified.",
+   "portal": "Dhan web console",
+   "steps": [
+    {
+     "title": "Generate an access token in Dhan's web console",
+     "body": "Note your client ID too. The token carries its own expiry; generate a new one when it lapses.",
+     "why": "Once the token has expired the bot refuses to connect."
+    },
+    {
+     "title": "Register this computer's address",
+     "body": "Indian exchange rules require orders from a registered static IP address. Register this computer's public address with your broker. The button on the next screen shows it.",
+     "why": "Your broker rejects orders from any other address, so the bot could not trade without it."
+    },
+    {
+     "title": "Ask your broker about an Algo-ID",
+     "body": "If your broker issues an exchange Algo-ID for automated strategies, you will need one for each strategy.",
+     "why": "Exchange rules for automated trading in India are enforced through your broker."
+    },
+    {
+     "title": "Paste the details and test",
+     "body": "Paste each value into the matching box on the next screen, then press Test connection. Nothing is saved until you choose to.",
+     "why": "Testing first means a typo shows up now, not in the middle of a trading day."
+    }
+   ],
+   "fields": {
+    "client_id": {
+     "label": "Client ID",
+     "help": "Your Dhan client ID."
+    },
+    "access_token": {
+     "label": "Access token",
+     "help": "The token from the web console."
+    }
+   },
+   "fixes": [
+    {
+     "match": "ip|whitelist|not registered|allowed",
+     "fix": "Dhan only accepts orders from your registered address. Register this computer's public address, then test again."
+    }
+   ]
+  },
+  {
+   "id": "fyers",
+   "name": "Fyers",
+   "regions": [
+    "india"
+   ],
+   "summary": "NSE and BSE shares and NSE derivatives.",
+   "needs": [
+    "daily_login",
+    "static_ip",
+    "algo_id",
+    "oauth_outside"
+   ],
+   "maturity": "A draft: almost everything is unverified. Don't use it for real money until you've compared small real orders.",
+   "portal": "Fyers API dashboard",
+   "steps": [
+    {
+     "title": "Create an app in the Fyers API dashboard",
+     "body": "You get an app ID. Complete the login to get an access token.",
+     "why": "The bot is given the token; it doesn't handle your password."
+    },
+    {
+     "title": "Log in to your broker each trading day",
+     "body": "This broker's access token expires, so you log in and paste a fresh one each trading day. The bot warns you before it expires.",
+     "why": "When a token expires the bot stops opening new positions. Stops already placed at the broker are unaffected."
+    },
+    {
+     "title": "Register this computer's address",
+     "body": "Indian exchange rules require orders from a registered static IP address. Register this computer's public address with your broker. The button on the next screen shows it.",
+     "why": "Your broker rejects orders from any other address, so the bot could not trade without it."
+    },
+    {
+     "title": "Ask your broker about an Algo-ID",
+     "body": "If your broker issues an exchange Algo-ID for automated strategies, you will need one for each strategy.",
+     "why": "Exchange rules for automated trading in India are enforced through your broker."
+    },
+    {
+     "title": "Paste the details and test",
+     "body": "Paste each value into the matching box on the next screen, then press Test connection. Nothing is saved until you choose to.",
+     "why": "Testing first means a typo shows up now, not in the middle of a trading day."
+    }
+   ],
+   "fields": {
+    "app_id": {
+     "label": "App ID",
+     "help": "From your Fyers app."
+    },
+    "access_token": {
+     "label": "Access token (today's)",
+     "help": "From today's login."
+    },
+    "token_issued_at": {
+     "label": "Token issued at",
+     "help": "When you got the token."
+    }
+   },
+   "fixes": []
+  },
+  {
+   "id": "kotakneo",
+   "name": "Kotak Neo",
+   "regions": [
+    "india"
+   ],
+   "summary": "NSE and BSE shares and NSE derivatives.",
+   "needs": [
+    "daily_login",
+    "static_ip",
+    "algo_id",
+    "oauth_outside"
+   ],
+   "maturity": "Field names beyond the documented ones are unverified. Verify with a small real order.",
+   "portal": "Kotak Neo dashboard",
+   "steps": [
+    {
+     "title": "Create the API app in the Neo dashboard",
+     "body": "Log in with your authenticator code and then your MPIN to get a trade token, a session ID and the base address the login returns.",
+     "why": "The bot is given these; it doesn't handle your passwords."
+    },
+    {
+     "title": "Log in to your broker each trading day",
+     "body": "This broker's access token expires, so you log in and paste a fresh one each trading day. The bot warns you before it expires.",
+     "why": "When a token expires the bot stops opening new positions. Stops already placed at the broker are unaffected."
+    },
+    {
+     "title": "Keep the state file safe",
+     "body": "Kotak's order interface has no reference field, so the bot keeps its own notes in a file. Keep it on durable storage.",
+     "why": "If it's lost, earlier orders show up without a reference."
+    },
+    {
+     "title": "Register this computer's address",
+     "body": "Indian exchange rules require orders from a registered static IP address. Register this computer's public address with your broker. The button on the next screen shows it.",
+     "why": "Your broker rejects orders from any other address, so the bot could not trade without it."
+    },
+    {
+     "title": "Ask your broker about an Algo-ID",
+     "body": "If your broker issues an exchange Algo-ID for automated strategies, you will need one for each strategy.",
+     "why": "Exchange rules for automated trading in India are enforced through your broker."
+    },
+    {
+     "title": "Paste the details and test",
+     "body": "Paste each value into the matching box on the next screen, then press Test connection. Nothing is saved until you choose to.",
+     "why": "Testing first means a typo shows up now, not in the middle of a trading day."
+    }
+   ],
+   "fields": {
+    "consumer_key": {
+     "label": "Consumer key",
+     "help": "From the Neo dashboard."
+    },
+    "trade_token": {
+     "label": "Trade token (today's)",
+     "help": "From today's login."
+    },
+    "sid": {
+     "label": "Session ID",
+     "help": "From today's login."
+    },
+    "base_url": {
+     "label": "Base address",
+     "help": "The address returned by the login."
+    },
+    "ucc": {
+     "label": "Client code (UCC)",
+     "help": "Your Kotak client code."
+    },
+    "state_file": {
+     "label": "State file",
+     "help": "A file on this computer where the bot keeps its notes."
+    },
+    "token_issued_at": {
+     "label": "Token issued at",
+     "help": "When you got the token."
+    }
+   },
+   "fixes": []
+  },
+  {
+   "id": "upstox",
+   "name": "Upstox",
+   "regions": [
+    "india"
+   ],
+   "summary": "NSE and BSE shares and NSE derivatives.",
+   "needs": [
+    "daily_login",
+    "static_ip",
+    "algo_id",
+    "oauth_outside"
+   ],
+   "maturity": "Documentation was only partly read; response shapes are unverified. Verify with a small real order.",
+   "portal": "Upstox developer console",
+   "steps": [
+    {
+     "title": "Create an app in the Upstox developer console",
+     "body": "Complete the login to get an access token.",
+     "why": "The bot is given the token; it doesn't handle your password."
+    },
+    {
+     "title": "Log in each trading day",
+     "body": "The token lapses daily. The bot warns you early and stops new entries once it has passed.",
+     "why": "Stops already at the broker are unaffected."
+    },
+    {
+     "title": "Register this computer's address",
+     "body": "Indian exchange rules require orders from a registered static IP address. Register this computer's public address with your broker. The button on the next screen shows it.",
+     "why": "Your broker rejects orders from any other address, so the bot could not trade without it."
+    },
+    {
+     "title": "Ask your broker about an Algo-ID",
+     "body": "If your broker issues an exchange Algo-ID for automated strategies, you will need one for each strategy.",
+     "why": "Exchange rules for automated trading in India are enforced through your broker."
+    },
+    {
+     "title": "Paste the details and test",
+     "body": "Paste each value into the matching box on the next screen, then press Test connection. Nothing is saved until you choose to.",
+     "why": "Testing first means a typo shows up now, not in the middle of a trading day."
+    }
+   ],
+   "fields": {
+    "access_token": {
+     "label": "Access token (today's)",
+     "help": "From today's login."
+    },
+    "token_issued_at": {
+     "label": "Token issued at",
+     "help": "When you got the token."
+    }
+   },
+   "fixes": []
+  }
+ ]
+}
