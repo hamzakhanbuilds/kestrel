@@ -1235,6 +1235,7 @@ def build_app(
         if store and versions
         else None
     )  # fmt: skip
+    account_registry = _account_registry(config, mode, journal, clock, license_manager)
     plane = ControlPlane(
         clock=clock, journal=journal, system=system, oms=oms, kill=kill, modes=modes, authorizer=authorizer,
         switchboard=switchboard, strategies=lambda: [(b.strategy.id, b.strategy.version) for b in runner.bindings],
@@ -1242,7 +1243,7 @@ def build_app(
         license_status=(lambda: license_manager.evaluate().message) if license_manager else None,
         save_limits=save_limits, load_limits=lambda: system.limits_source.current().customer,
         trading_active_flag=lambda: app_holder["app"].trading if "app" in app_holder else False,
-        trading_day=lambda: clock.now().date(),
+        trading_day=lambda: clock.now().date(), accounts=account_registry, baskets=baskets,
     )  # fmt: skip
 
     async def utilization() -> list[LimitUtilization]:
@@ -1350,7 +1351,6 @@ def build_app(
             ),
         )
 
-    account_registry = _account_registry(config, mode, journal, clock, license_manager)
     master = InstrumentMaster(data_dir / "instrument_master", clock=clock)
     app = TradingApp(
         config=config, mode_store=mode_store, clock=clock, journal=journal, system=system, oms=oms, runner=runner, plane=plane,

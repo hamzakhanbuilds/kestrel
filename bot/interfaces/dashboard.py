@@ -136,6 +136,22 @@ class CodeBody(_Strict):
     code: str = Field(max_length=8)
 
 
+class ScopeBody(_Strict):
+    """Which accounts a kill-switch action covers: one account, every account at one broker, or all."""
+
+    scope: Literal["account", "broker", "all"]
+    target: str | None = Field(default=None, max_length=40)
+
+
+class KillBody(ScopeBody):
+    action: Literal["freeze", "flatten"]
+    reason: str = Field(default="from the dashboard", max_length=200)
+
+
+class RearmScopeBody(ScopeBody, CodeBody):
+    pass
+
+
 class DrawdownBody(CodeBody):
     equity: str = Field(max_length=32)
     currency: str = Field(max_length=8)
@@ -747,6 +763,29 @@ def create_dashboard(
             "pending": report.pending,
             "errors": report.errors,
         }
+
+    @app.post("/api/kill")
+    async def kill(body: KillBody, s: Session = Depends(writer)) -> Any:
+        """Freeze or flatten one account, one broker or everything; the answer has one row per account."""
+        act = plane.freeze_scope if body.action == "freeze" else plane.flatten_scope
+        report = await arun(
+            lambda: act(body.scope, body.target, by=s.user, source=source(), reason=body.reason)
+        )
+        return jsonable(report)
+
+    @app.post("/api/rearm/scope")
+    async def rearm_scope(body: RearmScopeBody, s: Session = Depends(writer)) -> dict[str, bool]:
+        return {
+            "ok": run(
+                lambda: plane.rearm_scope(
+                    body.scope, body.target, user=s.user, code=body.code, source=source()
+                )
+            )
+        }
+
+    @app.get("/api/accounts")
+    async def accounts(_: Session = Depends(current)) -> Any:
+        return jsonable(await arun(plane.accounts_overview))
 
     @app.post("/api/rearm/kill-switch")
     async def rearm(body: CodeBody, s: Session = Depends(writer)) -> dict[str, bool]:

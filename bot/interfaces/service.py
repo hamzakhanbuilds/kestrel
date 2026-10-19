@@ -23,6 +23,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Any, Protocol
 
+from bot.accounts import AccountRegistry
 from bot.ai.commands import (
     ClosePosition,
     Command,
@@ -46,9 +47,10 @@ from bot.interfaces.preflight import PreflightReport
 from bot.learning.loop import AllocationBook
 from bot.learning.promotion import Candidate, PromotionPipeline, Stage
 from bot.learning.versions import VersionError
+from bot.oms.baskets import BasketManager
 from bot.oms.manager import OrderManager
 from bot.oms.recovery import accept_broker_position, reconcile_adapter
-from bot.risk.killswitch import KillSwitchController, KillSwitchReport
+from bot.risk.killswitch import KillSwitchController, KillSwitchReport, ScopeReport
 from bot.risk.limits import ProfileName, RiskLimits, limits_from_mapping, profile_limits
 from bot.risk.reporting import LimitUtilization
 from bot.risk.switch_state import KillSwitchState
@@ -247,6 +249,8 @@ class ControlPlane:
     on_stop: Callable[[], Awaitable[None]] | None = None
     trading_active_flag: Callable[[], bool] = field(default=lambda: False)
     trading_day: Callable[[], date] | None = None
+    accounts: AccountRegistry | None = None
+    baskets: BasketManager | None = None
 
     # ------------------------------------------------------------------ helpers
     def _day(self) -> date:
@@ -425,6 +429,94 @@ class ControlPlane:
 
         return PnlView(base, equity, total(day_start), total(week_start), total(None), partial, now)
 
+    async def accounts_overview(self) -> dict[str, Any]:
+        """Every account as a card, and the combined total of the verified ones (Task 9).
+
+        An account that is not verified (reconciliation flag, connection down, equity unreadable or stale FX) is shown with the
+        reason and left out of the combined figures; it is never silently dropped and never guessed.
+        """
+        registry = self.accounts
+        if registry is None:
+            raise ControlError("accounts are not set up")
+        base, day = self.system.base_currency, self._day()
+        states = {b.name: b for b in self.brokers()}
+        several = len(registry.enabled()) > 1
+        cards: list[dict[str, Any]] = []
+        combined = _ZERO
+        counted = 0
+        for account in registry.all():
+            handle = self.oms.handles.get(account.account_id)
+            link = states.get(account.account_id)
+            flag = self.system.reconciliation.reason(account.account_id)
+            card: dict[str, Any] = {
+                "account_id": account.account_id,
+                "display_name": account.display_name,
+                "broker": account.broker,
+                "color": account.color,
+                "mode": account.mode.value,
+                "status": account.status.value,
+                "connection": link.state if link else "unknown",
+                "kill_switch": self.system.kill_holder.account_state(account.account_id).value,
+                "positions": len(self.oms.positions(account.account_id)),
+                "currency": None,
+                "equity": None,
+                "equity_base": None,
+                "change_today_base": None,
+                "verified": False,
+                "reason": None,
+            }
+            try:
+                if handle is None:
+                    raise ControlError(
+                        "this account is not connected in this run (restart the bot to bring it online)"
+                    )
+                summary = await handle.call(handle.adapter.account_summary, op="account_summary")
+                card["currency"], card["equity"] = summary.equity.currency, summary.equity.amount
+                money = summary.equity
+                if money.currency != base:
+                    if self.oms.fx is None:
+                        raise ControlError(
+                            "no exchange rate to convert this account to the base currency"
+                        )
+                    money = self.oms.fx.convert(money, base)
+                card["equity_base"] = money.amount
+                board = (
+                    self.system.engine.account_breakers(account.account_id)
+                    if several
+                    else self.system.breakers
+                )
+                start = board.state(day).day_start_equity
+                if start is not None:
+                    card["change_today_base"] = money.amount - start
+            except Exception as exc:  # unreadable: shown with the reason, kept out of the total
+                card["reason"] = str(exc) or type(exc).__name__
+            if card["reason"] is None and flag:
+                card["reason"] = f"its positions don't match the broker's: {flag}"
+            if card["reason"] is None and account.status.value != "connected":
+                card["reason"] = f"status: {account.status.value.replace('_', ' ')}"
+            if card["reason"] is None and link is not None and link.state != "connected":
+                card["reason"] = link.detail or link.state.replace("_", " ")
+            card["verified"] = card["reason"] is None and card["equity_base"] is not None
+            if card["verified"]:
+                combined += card["equity_base"]
+                counted += 1
+            cards.append(card)
+        return {
+            "base_currency": base,
+            "mode": self.modes.current.value,
+            "accounts": cards,
+            "combined": {
+                "equity_base": combined if counted else None,
+                "accounts_counted": counted,
+                "accounts_total": len(cards),
+                "excluded": [c["account_id"] for c in cards if not c["verified"]],
+                "note": None
+                if counted == len(cards)
+                else "Some accounts are left out of the total until they are verified.",
+            },
+            "as_of": self.clock.now(),
+        }
+
     async def risk(self) -> dict[str, Any]:
         view = self.system.read_only_view()
         day = self._day()
@@ -539,6 +631,57 @@ class ControlPlane:
     ) -> KillSwitchReport:
         self._audit("flatten", by, source, reason=reason)
         return await self.kill.flatten(reason, f"{source}:{by}")
+
+    # ---- the same, for one account, every account at one broker, or everything (Task 9)
+    @staticmethod
+    def _scope(kind: str, target: str | None) -> tuple[str, str | None]:
+        if kind not in ("account", "broker", "all"):
+            raise ControlError(f"unknown scope {kind!r}: use account, broker or all")
+        if kind != "all" and not target:
+            raise ControlError(f"name the {kind}")
+        return kind, (None if kind == "all" else target)
+
+    async def freeze_scope(
+        self,
+        kind: str,
+        target: str | None = None,
+        *,
+        by: str,
+        source: str,
+        reason: str = "manual freeze",
+    ) -> ScopeReport:
+        kind, target = self._scope(kind, target)
+        self._audit("freeze", by, source, reason=reason, scope=kind, target=target)
+        try:
+            return await self.kill.freeze_scope(kind, target, reason, f"{source}:{by}")
+        except ValueError as exc:
+            raise ControlError(str(exc)) from exc
+
+    async def flatten_scope(
+        self,
+        kind: str,
+        target: str | None = None,
+        *,
+        by: str,
+        source: str,
+        reason: str = "manual flatten",
+    ) -> ScopeReport:
+        kind, target = self._scope(kind, target)
+        self._audit("flatten", by, source, reason=reason, scope=kind, target=target)
+        try:
+            return await self.kill.flatten_scope(kind, target, reason, f"{source}:{by}")
+        except ValueError as exc:
+            raise ControlError(str(exc)) from exc
+
+    def rearm_scope(
+        self, kind: str, target: str | None = None, *, user: str, code: str, source: str
+    ) -> bool:
+        kind, target = self._scope(kind, target)
+        self._audit("rearm_kill_switch", user, source, scope=kind, target=target)
+        try:
+            return self.kill.rearm_scope(kind, target, user, code, self.authorizer)
+        except ValueError as exc:
+            raise ControlError(str(exc)) from exc
 
     def rearm_kill_switch(self, *, user: str, code: str, source: str) -> bool:
         self._audit("rearm_kill_switch", user, source)
