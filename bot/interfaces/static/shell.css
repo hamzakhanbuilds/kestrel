@@ -179,7 +179,7 @@ body[data-ui-mode="easy"] .std-only { display: none; }
 .ask-panel { display: grid; grid-template-rows: auto auto 1fr auto auto auto; gap: var(--s-3); max-block-size: min(86vh, 720px); inline-size: min(620px, 100%); }
 .ask-head { display: flex; align-items: center; justify-content: space-between; }
 .ask-head h2 { margin: 0; }
-.ask-close { background: none; border: none; color: var(--c-muted); min-block-size: var(--target); min-inline-size: var(--target); cursor: pointer; display: grid; place-items: center; }
+.ask-close { background: none; border: none; color: var(--c-muted); inline-size: var(--target); block-size: var(--target); flex: none; padding: 0; cursor: pointer; display: grid; place-items: center; }
 .ask-sub { margin: 0; font-size: var(--t-s); }
 .ask-log { overflow-y: auto; display: grid; gap: var(--s-3); align-content: start; min-block-size: 8rem; padding-inline-end: var(--s-1); }
 .ask-you { margin: 0; justify-self: end; max-inline-size: 85%; padding: var(--s-2) var(--s-3); border-radius: var(--r-m) var(--r-m) var(--s-1) var(--r-m); background: var(--c-accent); color: var(--c-on-accent); }
@@ -189,3 +189,11 @@ body[data-ui-mode="easy"] .std-only { display: none; }
 .ask-form .k-btn-primary { inline-size: auto; margin: 0; min-block-size: var(--target); }
 .ask-note { margin: calc(-1 * var(--s-2)) 0 0 var(--s-2); }
 @media (min-width: 701px) { .ask-scrim { align-items: center; } }
+
+/* Getting started */
+.setup-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s-1); }
+.setup-item { display: flex; align-items: center; gap: var(--s-3); min-block-size: var(--target); color: var(--c-text); text-decoration: none; border-radius: var(--r-s); }
+.setup-item:hover { background: var(--c-surface-2); }
+.setup-dot { inline-size: 20px; block-size: 20px; border: 2px solid var(--c-muted); border-radius: 50%; flex: none; }
+.is-done .setup-item { color: var(--c-muted); }
+.is-done .icon { color: var(--c-ok); }

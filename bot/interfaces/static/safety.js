@@ -38,6 +38,7 @@ async function chooseProfile(name) {
   try {
     await ctx.api("/api/limits", { body: { profile: name, code: r.code } });
     toast(`Risk profile is now ${PROFILE_WORDS[name].name}.`, { tone: "done" });
+    markSetup({ profile_chosen: true });
   } catch (e) {
     toast(e.message, { tone: "attention", timeout: 9000 });
   }
@@ -93,6 +94,7 @@ async function runCheck() {
   view.checking = true; view.check = null; render();
   try {
     view.check = await ctx.api("/api/preflight", { body: {} });
+    if (view.check.passed) markSetup({ check_passed: true });
   } catch (e) {
     view.check = { error: e.message };
   }
@@ -119,6 +121,13 @@ function checklist() {
 
 // ------------------------------------------------------------------ settings
 const KINDS = [["fills", "When an order is filled"], ["breakers", "When a loss limit pauses trading"], ["broker_problems", "When a broker has a problem"], ["daily_summary", "A daily summary"]];
+
+// remembers a set-up milestone (only the ones the bot can't see for itself); never anything about trading
+export function markSetup(flags) {
+  const setup = { ...(ctx.getPrefs().setup || {}) };
+  if (Object.entries(flags).every(([k, v]) => setup[k] === v)) return Promise.resolve();
+  return ctx.savePrefs({ setup: { ...setup, ...flags } }).catch(() => {});
+}
 
 async function save(changes, fail) {
   try { await ctx.savePrefs(changes); } catch (_) { toast("Couldn't save that choice.", { tone: "attention" }); if (fail) fail(); }

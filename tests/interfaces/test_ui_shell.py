@@ -217,3 +217,49 @@ def test_every_mode_is_readable_and_fits(
         "widerThanViewport"
     ]
     assert any(h.startswith("H1") for h in found["headings"]) or mode == "easy"
+
+
+def test_the_getting_started_card_follows_real_steps_and_disappears_when_done(
+    browser: Browser, live: tuple[Site, str], plane: ControlPlane, tmp_path: Path
+) -> None:
+    from bot.interfaces.preferences import PreferencesStore
+
+    site, url = live
+    sign_in(browser, site, url)
+    browser.wait("document.querySelector('#easy-home .setup-card')")
+    labels = browser.js(
+        "[...document.querySelectorAll('#easy-home .setup-item > span:not(.setup-dot):not(.visually-hidden)')].map(n => n.textContent)"
+    )
+    assert [x for x in labels if x] == [
+        "Connect a broker",
+        "Run the start-up check",
+        "Pick a risk profile",
+        "Try practice mode",
+        "Finish your first lesson",
+    ]
+    broker_done = bool(plane.brokers())
+    assert (
+        browser.js(
+            "document.querySelector('#easy-home .setup-list li').classList.contains('is-done')"
+        )
+        is broker_done
+    )
+    assert not browser.js(
+        "document.querySelectorAll('#easy-home .setup-list li.is-done').length === 5"
+    )  # nothing else is pre-ticked
+    PreferencesStore(tmp_path / "auth").update(
+        "owner",
+        {
+            "setup": {
+                "tried_paper": True,
+                "check_passed": True,
+                "profile_chosen": True,
+                "first_lesson_done": True,
+                "lessons_done": ["kill-switch"],
+            }
+        },
+    )
+    sign_in(browser, site, url)  # a fresh page reads the saved progress
+    if broker_done:
+        browser.wait("!document.querySelector('#easy-home .setup-card')")
+        assert browser.js("!!document.querySelector('#easy-home .k-status')")

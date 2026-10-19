@@ -4,7 +4,7 @@ import { confirmSheet, toast } from "/static/components.js";
 import { initShell, hideShell, setStatus, runKill, applyTheme } from "/static/shell.js";
 import { renderHome, renderScreens, refreshFeed } from "/static/easy.js";
 import { initLearn, setAccount, setPrefsApi, setProfiles, renderLearn } from "/static/learn.js";
-import { setSafetyData, setSafetyProfiles } from "/static/safety.js";
+import { setSafetyData, setSafetyProfiles, markSetup } from "/static/safety.js";
 import { initConnect } from "/static/connect.js";
 import { openAsk } from "/static/ask.js";
 
@@ -287,6 +287,7 @@ async function refresh() {
     if (ok(data.alerts)) renderAlerts(data.alerts);
     if (ok(data.pnl) && ok(data.risk)) setAccount({ equity: data.pnl.equity, currency: data.pnl.currency, limits: data.risk.limits });
     if (ok(data.status) && ok(data.pnl) && ok(data.risk)) setSafetyData({ status: data.status, limits: data.risk.limits, equity: data.pnl.equity, currency: data.pnl.currency });
+    if (ok(data.status) && data.status.mode === "paper" && data.status.trading_active && !(prefs.setup || {}).tried_paper) markSetup({ tried_paper: true });
     renderHome(data);
     renderScreens();
     if (!learnPainted && ok(data.pnl)) { learnPainted = true; renderLearn(); }  // demos need the account once; then only on navigation

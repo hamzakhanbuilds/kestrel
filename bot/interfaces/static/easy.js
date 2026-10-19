@@ -1,7 +1,7 @@
 // Easy mode (Task 8): few screens, plain words, the same limits and checks underneath.
 // Every screen has a "See the details" link to the Standard view of the same thing.
 import { h, icon, Button, StatusCard, Meter, Private, EmptyState, ErrorState, Skeleton, Tabs, money } from "/static/components.js";
-import { seeDetails, openKillSheet, showEasyScreen } from "/static/shell.js";
+import { ctx, seeDetails, openKillSheet, showEasyScreen } from "/static/shell.js";
 import { T, renderLearn } from "/static/learn.js";
 import { renderSafety } from "/static/safety.js";
 import { openAsk } from "/static/ask.js";
@@ -66,6 +66,27 @@ function seeLink(sectionId, label = "See the details") {
   return h("a", { href: "#" + sectionId, class: "see-details", onclick: (e) => { e.preventDefault(); seeDetails(sectionId); } }, label, " ›");
 }
 
+// ------------------------------------------------------------------ the set-up checklist (milestones only; never trading results)
+export function setupItems(status, setup = {}) {
+  return [
+    { id: "broker", label: "Connect a broker", done: (status.brokers || []).length > 0, href: "#/connect" },
+    { id: "check", label: "Run the start-up check", done: !!setup.check_passed, href: "#/safety" },
+    { id: "profile", label: "Pick a risk profile", done: !!setup.profile_chosen, href: "#/safety" },
+    { id: "paper", label: "Try practice mode", done: !!setup.tried_paper, href: "#/learn/paper-vs-live" },
+    { id: "lesson", label: "Finish your first lesson", done: !!setup.first_lesson_done, href: "#/learn" },
+  ];
+}
+
+function setupCard(status) {
+  const items = setupItems(status, ctx.getPrefs().setup || {});
+  if (items.every((i) => i.done)) return null;  // the card goes away once everything is done
+  const done = items.filter((i) => i.done).length;
+  return h("section", { class: "k-card setup-card", "aria-labelledby": "setup-h" }, h("h2", { id: "setup-h" }, "Getting started"),
+    h("p", { class: "k-muted" }, `${done} of ${items.length} done. Each step takes a few minutes.`),
+    h("ul", { class: "setup-list" }, items.map((i) => h("li", { class: i.done ? "is-done" : "" },
+      h("a", { href: i.href, class: "setup-item" }, i.done ? icon("check") : h("span", { class: "setup-dot", "aria-hidden": "true" }), h("span", {}, i.label), h("span", { class: "visually-hidden" }, i.done ? " (done)" : " (to do)"))))));
+}
+
 // ------------------------------------------------------------------ Home
 export function renderHome(data) {
   const { status, pnl, risk, positions } = data;
@@ -76,6 +97,7 @@ export function renderHome(data) {
   const sentence = statusSentence(status, { checked: "just now" });
   root.replaceChildren(
     StatusCard(sentence),
+    setupCard(status),
     (status.brokers || []).length === 0
       ? h("section", { class: "k-card" }, h("h2", {}, "Connect your broker"), h("p", {}, "No broker is connected yet. It takes about five minutes, and you can start with practice money."),
           h("a", { href: "#/connect", class: "k-btn k-btn-primary connect-cta" }, "Connect a broker"))

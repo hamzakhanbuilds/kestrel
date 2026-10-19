@@ -56,6 +56,8 @@ class SetupProgress(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     tried_paper: bool = False
+    check_passed: bool = False  # the start-up check has passed at least once
+    profile_chosen: bool = False  # a risk profile was picked on purpose, not just the default
     first_lesson_done: bool = False
     lessons_done: list[str] = Field(default_factory=list, max_length=100)
 

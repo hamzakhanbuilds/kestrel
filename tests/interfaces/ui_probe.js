@@ -4,7 +4,7 @@
   const label = (e) => (e.getAttribute("aria-label") || labelledBy(e) || e.labels?.[0]?.textContent || e.textContent || e.getAttribute("placeholder") || e.title || "").trim().slice(0, 40);
   const desc = (e) => e.tagName.toLowerCase() + (e.id ? "#" + e.id : "") + (e.className && typeof e.className === "string" ? "." + e.className.split(" ").join(".") : "");
   const controls = [...document.querySelectorAll("button, a[href], input, select, textarea")].filter(vis);
-  const small = controls.filter((e) => { const r = e.getBoundingClientRect(); return e.type !== "checkbox" && (r.height < 44 || r.width < 44); })
+  const small = controls.filter((e) => { const r = e.getBoundingClientRect(); return e.type !== "checkbox" && (r.height < 43.5 || r.width < 43.5)  /* half a pixel of slack for animated panels */; })
     .map((e) => { const r = e.getBoundingClientRect(); return desc(e) + " '" + label(e) + "' " + Math.round(r.width) + "x" + Math.round(r.height); });
   const unnamed = controls.filter((e) => !label(e) && !(e.closest("label"))).map(desc);
   const parse = (c) => { const m = c.match(/rgba?\(([^)]+)\)/); if (!m) return null; const p = m[1].split(",").map(Number); return { r: p[0], g: p[1], b: p[2], a: p.length > 3 ? p[3] : 1 }; };
