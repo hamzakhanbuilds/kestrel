@@ -27,7 +27,7 @@ US_MARKETS = frozenset({"XNYS", "XNAS", "ARCX", "XASE", "BATS", "XCME", "XCBO"})
 WASH_WINDOW = timedelta(days=30)
 LONG_TERM_DAYS = 365
 COLUMNS = (
-    "lot_id", "strategy_id", "instrument", "market", "side", "quantity", "date_acquired", "date_sold", "holding_days", "term",
+    "lot_id", "account_id", "strategy_id", "instrument", "market", "side", "quantity", "date_acquired", "date_sold", "holding_days", "term",
     "entry_price", "exit_price", "realized_pnl_instrument", "instrument_currency", "realized_pnl_base", "costs_base",
     "base_currency", "wash_sale", "note",
 )  # fmt: skip
@@ -39,7 +39,8 @@ def tax_lots(trades: Sequence[TradeRecord]) -> list[dict[str, str]]:
     by_instrument: dict[str, list[TradeRecord]] = {}
     for t in trades:
         by_instrument.setdefault(t.instrument_key, []).append(t)
-    for t in sorted(trades, key=lambda x: (x.closed_at, x.trade_id)):
+    # one account after another (a per-account tax report); wash sales are looked for across all of them, as US rules do
+    for t in sorted(trades, key=lambda x: (x.account_id or "", x.closed_at, x.trade_id)):
         days = max(0, (t.closed_at.date() - t.entry_fill_ts.date()).days)
         wash = ""
         if t.market in US_MARKETS and t.pnl_instrument.amount < 0:
@@ -52,6 +53,7 @@ def tax_lots(trades: Sequence[TradeRecord]) -> list[dict[str, str]]:
         rows.append(
             {
                 "lot_id": t.trade_id,
+                "account_id": t.account_id or "",
                 "strategy_id": t.strategy_id,
                 "instrument": t.instrument_key,
                 "market": t.market,

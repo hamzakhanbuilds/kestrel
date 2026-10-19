@@ -47,10 +47,20 @@ COLUMNS = (
     "entity_type",
     "entity_id",
     "strategy_id",
+    "account_id",  # Task 9: the account each row belongs to ("" for events before accounts were recorded)
+    "basket_id",
     "phase",
     "hash",
     "payload",
 )
+
+
+def _payload_account(payload: dict[str, Any]) -> str:
+    """The account an older event recorded in its own data, when the journal column is empty."""
+    for key in ("account_id", "adapter"):
+        if isinstance(payload.get(key), str):
+            return str(payload[key])
+    return ""
 
 
 class AuditExporter:
@@ -91,6 +101,8 @@ class AuditExporter:
             "entity_type": event.entity_type or "",
             "entity_id": event.entity_id or "",
             "strategy_id": event.strategy_id or "",
+            "account_id": event.account_id or _payload_account(event.payload),
+            "basket_id": event.basket_id or "",
             "phase": event.phase.value if event.phase else "",
             "hash": event.hash,
             "payload": payload,

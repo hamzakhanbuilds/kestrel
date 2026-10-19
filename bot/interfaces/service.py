@@ -623,7 +623,30 @@ class ControlPlane:
                 for b in self.baskets_recent()
                 if any(leg["account_id"] == account_id for leg in b["legs"])
             ][:10],
+            "performance": self.performance_by_account().get(account_id),
         }
+
+    def performance_by_account(self) -> dict[str, dict[str, Any]]:
+        """Closed trades per account: count, realized result, costs and slippage in the base currency, as measured, so
+        brokers' costs can be compared.  Trades recorded before accounts existed are filed under ""."""
+        out: dict[str, dict[str, Any]] = {}
+        for t in self.journal.trades():
+            row = out.setdefault(
+                t.account_id or "",
+                {
+                    "trades": 0,
+                    "realized_base": _ZERO,
+                    "costs_base": _ZERO,
+                    "slippage_base": _ZERO,
+                    "currency": t.pnl_base.currency,
+                },
+            )
+            row["trades"] += 1
+            row["realized_base"] += t.pnl_base.amount
+            row["costs_base"] += t.costs.amount
+            if t.slippage is not None and t.slippage.currency == t.pnl_base.currency:
+                row["slippage_base"] += t.slippage.amount
+        return out
 
     def account_update(
         self,
