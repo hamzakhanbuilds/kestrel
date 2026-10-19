@@ -6,7 +6,7 @@ A basket is a *parent record* with one *independent child order per account*.  N
   its own client order id and its own protective stop (the OMS places it when the leg fills);
 * a leg that is refused or fails is reported and **never rerouted** to another account or broker;
 * legs go out in parallel by default (a slow account never delays another), or one after another in a chosen order;
-* the basket record is written **before** any leg is sent, and again at every change, so a crash can never lose a leg or send one twice.
+* the basket record is written **before** any leg is sent, and again at every change, so a restart neither forgets a leg nor sends one twice.
 
 Parent states: ``SUBMITTING`` and ``WORKING`` while legs are in flight, then ``ALL_FILLED``, ``PARTIAL`` (some filled, some not),
 ``NONE_FILLED`` or ``CANCELLED``.  A ``PARTIAL`` basket is protected first: every filled leg is checked for its stop and the customer
@@ -19,7 +19,7 @@ import asyncio
 import dataclasses
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal
 from enum import StrEnum
 from typing import Any
@@ -27,11 +27,10 @@ from typing import Any
 from bot.core.enums import Mode, OrderStatus
 from bot.core.ids import new_ulid
 from bot.core.journal import EventType, NewEvent
-from bot.core.orders import Order
+from bot.core.orders import Order, Signal
 from bot.oms.errors import OmsError
 from bot.risk.alerts import Alert, AlertLevel
 from bot.risk.decision import Decision
-from bot.strategies.base import Signal
 
 __all__ = [
     "Basket",
@@ -189,13 +188,14 @@ class BasketManager:
         evaluate: Evaluate,
         mode_of: Callable[[str], Mode],
         now: Callable[[], datetime],
-        per_account_timeout: float = 20.0,
+        per_account_timeout: timedelta = timedelta(seconds=20),
     ) -> None:
         self._oms = oms
         self._evaluate = evaluate
         self._mode_of = mode_of
         self._now = now
-        self._timeout = per_account_timeout
+        # asyncio timeouts are seconds; a time budget is not money, so this is outside the no-float rule
+        self._timeout = per_account_timeout.total_seconds()
         self._baskets: dict[str, Basket] = {}
 
     # ------------------------------------------------------------------ persistence (write-ahead)
