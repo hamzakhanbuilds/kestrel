@@ -5,6 +5,8 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
+import pytest
+
 from bot.accounts import Account, AccountRegistry, AccountStatus, Attestation
 from bot.core.enums import Mode
 from bot.risk.state import MemoryStateStore
@@ -122,3 +124,21 @@ async def test_flatten_everything_through_the_scoped_route_matches_the_old_one(
     assert res.status_code == 200 and rig.position() == 0
     assert res.json()["accounts"][ADAPTER]["status"] in ("done", "partial")
     assert authed.plane.kill.state is KillSwitchState.FLATTENED
+
+
+async def test_the_control_socket_and_cli_can_narrow_freeze_and_rearm_to_one_account(
+    rig: Rig, plane
+) -> None:  # type: ignore[no-untyped-def]
+    from bot.interfaces.ops import Caller, run_op
+    from bot.interfaces.service import ControlError
+
+    await rig.start()
+    caller = Caller("owner", "cli")
+    report = await run_op(plane, "freeze", {"account": ADAPTER}, caller)
+    assert report["scope"] == f"account:{ADAPTER}"
+    assert plane.system.kill_holder.account_state(ADAPTER) is KillSwitchState.FROZEN
+    assert plane.kill.state is KillSwitchState.ARMED
+    with pytest.raises(ControlError, match="not both"):
+        await run_op(plane, "freeze", {"account": ADAPTER, "broker": "x"}, caller)
+    rows = await run_op(plane, "positions", {"account": ADAPTER}, caller)
+    assert rows == []

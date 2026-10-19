@@ -47,11 +47,13 @@ _LOG = get_logger("interfaces.telegram")
 HELP = """Commands
 /status  mode, kill switch, strategies
 /pnl  equity and realized results
-/positions  open positions and stops
+/positions [account]  open positions and stops
+/accounts  your accounts and their status
+/use <account>  choose which account /positions shows (view only)
 /risk  breakers and limit use
 /pause <strategy>  /resume <strategy>
-/freeze  stop all new orders
-/kill  flatten: close every position
+/freeze [account|broker:name|all]  stop new orders (default: all)
+/kill [account|broker:name|all]  flatten: close every position (default: all)
 /login  broker login link (daily-token brokers)
 /ask <question>  ask about the account
 Free text such as "pause trend_following" is understood too, and always asks you to confirm first.
@@ -154,6 +156,9 @@ class TelegramBot:
         self.plane, self.api, self.allowed = plane, api, allowed_user_ids
         self.clock, self._login_links, self._new_token = clock, login_links, new_token
         self._pending: dict[str, PendingAction] = {}
+        self._viewing: dict[
+            int, str
+        ] = {}  # chat -> the account /positions shows; it only changes what is shown
         self._recent: dict[int, deque[datetime]] = defaultdict(deque)
         self._offset = 0
         self.ignored = 0
@@ -216,7 +221,7 @@ class TelegramBot:
         arg = arg.strip()
         handler = {
             "/start": self._help, "/help": self._help, "/status": self._status, "/pnl": self._pnl,
-            "/positions": self._positions, "/risk": self._risk, "/pause": self._pause, "/resume": self._resume,
+            "/positions": self._positions, "/accounts": self._accounts, "/use": self._use, "/risk": self._risk, "/pause": self._pause, "/resume": self._resume,
             "/freeze": self._freeze, "/kill": self._kill, "/login": self._login, "/ask": self._ask,
         }.get(command)  # fmt: skip
         if handler is None:
@@ -276,9 +281,10 @@ class TelegramBot:
         )
 
     async def _positions(self, chat_id: int, user: Mapping[str, Any], arg: str) -> None:
-        rows = self.plane.positions()
+        wanted = arg.strip() or self._viewing.get(chat_id)
+        rows = [p for p in self.plane.positions() if wanted is None or p.adapter == wanted]
         if not rows:
-            await self.say(chat_id, "No open positions.")
+            await self.say(chat_id, "No open positions" + (f" at {wanted}." if wanted else "."))
             return
         lines = [
             f"{p.adapter} {p.instrument_key}: {p.quantity} @ {p.avg_price}, stop "
@@ -287,6 +293,64 @@ class TelegramBot:
             for p in rows
         ]
         await self.say(chat_id, "\n".join(lines))
+
+    async def _accounts(self, chat_id: int, user: Mapping[str, Any], arg: str) -> None:
+        if self.plane.accounts is None:
+            await self.say(chat_id, "Accounts are not set up.")
+            return
+        view = await self.plane.accounts_overview()
+        lines = []
+        for a in view["accounts"]:
+            money = (
+                f"{a['equity_base']:,.2f} {view['base_currency']}"
+                if a["equity_base"] is not None
+                else "equity unknown"
+            )
+            note = "" if a["verified"] else f" - not verified: {a['reason']}"
+            hold = "" if a["kill_switch"] == "armed" else f" [{a['kill_switch']}]"
+            lines.append(
+                f"{a['account_id']} ({a['display_name']}, {a['mode'].upper()}): {a['connection']}, {money}{hold}{note}"
+            )
+        total = view["combined"]
+        if total["equity_base"] is not None:
+            lines.append(
+                f"Verified total: {total['equity_base']:,.2f} {view['base_currency']} ({total['accounts_counted']} of {total['accounts_total']})"
+            )
+        await self.say(chat_id, "\n".join(lines) or "No accounts yet.")
+
+    async def _use(self, chat_id: int, user: Mapping[str, Any], arg: str) -> None:
+        known = (
+            {a.account_id for a in self.plane.accounts.all()}
+            if self.plane.accounts
+            else set(self.plane.oms.handles)
+        )
+        if arg == "all":
+            self._viewing.pop(chat_id, None)
+            await self.say(chat_id, "Now showing all accounts.")
+        elif arg in known:
+            self._viewing[chat_id] = arg
+            await self.say(
+                chat_id,
+                f"Now showing {arg}. This only changes what you see here: every order names its own account and asks you to confirm.",
+            )
+        else:
+            await self.say(
+                chat_id, "Usage: /use <account>  (or /use all). Send /accounts to see the names."
+            )
+
+    def _scope_of(self, arg: str) -> tuple[str, str | None] | None:
+        """``''``/``all`` -> everything; ``broker:name`` -> a broker; otherwise an account id. None when it is not one."""
+        word = arg.strip()
+        if word in ("", "all"):
+            return "all", None
+        if word.startswith("broker:"):
+            return "broker", word.split(":", 1)[1]
+        known = (
+            {a.account_id for a in self.plane.accounts.all()}
+            if self.plane.accounts
+            else set(self.plane.oms.handles)
+        )
+        return ("account", word) if word in known or word in self.plane.oms.handles else None
 
     async def _risk(self, chat_id: int, user: Mapping[str, Any], arg: str) -> None:
         r = await self.plane.risk()
@@ -336,17 +400,40 @@ class TelegramBot:
         await self._ask_confirmation(chat_id, user, "resume", arg, f"Resume {arg}.")
 
     async def _freeze(self, chat_id: int, user: Mapping[str, Any], arg: str) -> None:
+        scope = self._scope_of(arg)
+        if scope is None:
+            await self.say(
+                chat_id,
+                "Usage: /freeze [account | broker:name | all]. Send /accounts for the names.",
+            )
+            return
+        what = "ALL accounts" if scope[0] == "all" else f"{scope[0]} {scope[1]}"
         await self._ask_confirmation(
             chat_id,
             user,
             "freeze",
-            "",
-            "FREEZE: cancel working orders and stop all new orders. Positions stay open with their stops.",
+            arg.strip(),
+            f"FREEZE {what}: cancel working orders and stop new orders. Positions stay open with their stops.",
         )
 
     async def _kill(self, chat_id: int, user: Mapping[str, Any], arg: str) -> None:
+        scope = self._scope_of(arg)
+        if scope is None:
+            await self.say(
+                chat_id, "Usage: /kill [account | broker:name | all]. Send /accounts for the names."
+            )
+            return
+        what = (
+            "EVERY position at ALL accounts"
+            if scope[0] == "all"
+            else f"every position at {scope[0]} {scope[1]}"
+        )
         await self._ask_confirmation(
-            chat_id, user, "kill", "", "KILL: close EVERY position at market and stop trading."
+            chat_id,
+            user,
+            "kill",
+            arg.strip(),
+            f"KILL: close {what} at market and stop trading there.",
         )
 
     async def _free_text(self, chat_id: int, user: Mapping[str, Any], text: str) -> None:
@@ -437,18 +524,19 @@ class TelegramBot:
         elif pending.kind == "resume":
             self.plane.resume(pending.argument, by=by, source="telegram")
             await self.say(chat_id, f"Resumed {pending.argument}.")
-        elif pending.kind == "freeze":
-            report = await self.plane.freeze(by=by, source="telegram", reason="telegram /freeze")
-            await self.say(
-                chat_id,
-                f"Frozen. State: {report.state.value}. Cancelled: {sum(report.cancelled.values())}.",
-            )
-        elif pending.kind == "kill":
-            report = await self.plane.flatten(by=by, source="telegram", reason="telegram /kill")
-            await self.say(
-                chat_id,
-                f"Flatten sent. State: {report.state.value}. Orders sent: {len(report.submitted)}. Positions not closable now: {len(report.pending)}. Errors: {len(report.errors)}.",
-            )
+        elif pending.kind in ("freeze", "kill"):
+            scope = self._scope_of(pending.argument)
+            if scope is None:
+                await self.say(chat_id, "That account is no longer known; nothing was done.")
+                return
+            act = self.plane.freeze_scope if pending.kind == "freeze" else self.plane.flatten_scope
+            report = await act(*scope, by=by, source="telegram", reason=f"telegram /{pending.kind}")
+            rows = [
+                f"{a}: {o.status}" + (f" ({'; '.join(o.reasons)})" if o.reasons else "")
+                for a, o in sorted(report.accounts.items())
+            ]
+            verb = "Frozen" if pending.kind == "freeze" else "Flatten sent"
+            await self.say(chat_id, f"{verb} - {report.scope}.\n" + "\n".join(rows))
         elif pending.kind == "ai":
             await self.say(chat_id, await self.plane.confirm_command(pending.token, user=by))
 

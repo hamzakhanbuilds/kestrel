@@ -49,7 +49,10 @@ CODE = _a("--code", help="current authenticator code (prompted for if omitted)")
 COMMANDS: dict[str, Command] = {
     "status": Command("status", "mode, kill switch, strategies, breakers"),
     "pnl": Command("pnl", "equity and realized results"),
-    "positions": Command("positions", "open positions with stops"),
+    "positions": Command(
+        "positions", "open positions with stops", (_a("--account", help="only this account"),)
+    ),
+    "accounts": Command("accounts", "your accounts, their status and the verified total"),
     "risk": Command("risk", "limits, breakers, ramp-up and limit use"),
     "strategies": Command("strategies", "strategies with pause state and size"),
     "journal": Command(
@@ -77,18 +80,33 @@ COMMANDS: dict[str, Command] = {
     ),
     "freeze": Command(
         "freeze",
-        "stop all new orders and cancel working ones",
-        (_a("--reason", default="manual freeze"),),
+        "stop new orders and cancel working ones (all accounts unless --account or --broker)",
+        (
+            _a("--reason", default="manual freeze"),
+            _a("--account", help="only this account"),
+            _a("--broker", help="every account at this broker"),
+        ),
     ),
     "flatten": Command(
         "flatten",
-        "close every position and stop trading",
+        "close every position and stop trading (all accounts unless --account or --broker)",
         (
             _a("--reason", default="manual flatten"),
+            _a("--account", help="only this account"),
+            _a("--broker", help="every account at this broker"),
             _a("--yes", action="store_true", help="do not ask"),
         ),
     ),
-    "rearm": Command("rearm_kill_switch", "re-arm after a freeze or flatten", (CODE,), True),
+    "rearm": Command(
+        "rearm_kill_switch",
+        "re-arm after a freeze or flatten (--account or --broker for just those)",
+        (
+            CODE,
+            _a("--account", help="only this account"),
+            _a("--broker", help="every account at this broker"),
+        ),
+        True,
+    ),
     "rearm-drawdown": Command(
         "rearm_drawdown",
         "re-arm after a drawdown halt",

@@ -256,6 +256,35 @@ async def test_freeze_and_kill_work_from_telegram_after_confirm(
     assert audit[0]["source"] == "telegram"
 
 
+async def test_freeze_one_account_from_telegram_names_it_and_leaves_the_rest(
+    rig: Rig, bot: TelegramBot, api: FakeApi, plane: ControlPlane
+) -> None:
+    await rig.start()
+    await bot.handle_update(msg(f"/freeze {ADAPTER}"))
+    assert f"account {ADAPTER}" in api.sent[-1][1] and plane.system.kill_holder.holds == {}
+    await bot.handle_update(press(api.last_buttons[0][1]))
+    assert plane.system.kill_holder.account_state(ADAPTER) is KillSwitchState.FROZEN
+    assert plane.kill.state is KillSwitchState.ARMED and ADAPTER in api.last
+    await bot.handle_update(msg("/freeze nonsense"))
+    assert "Usage" in api.last
+
+
+async def test_use_only_changes_what_is_shown_and_positions_follow_it(
+    rig: Rig, bot: TelegramBot, api: FakeApi, plane: ControlPlane
+) -> None:
+    await rig.start()
+    await rig.manager.submit(rig.approve(), adapter=ADAPTER)
+    await bot.handle_update(msg(f"/use {ADAPTER}"))
+    assert "only changes what you see" in api.last
+    await bot.handle_update(msg("/positions"))
+    assert ADAPTER in api.last
+    await bot.handle_update(msg("/use nobody"))
+    assert "Usage" in api.last
+    assert (
+        plane.system.kill_holder.holds == {} and rig.position() != 0
+    )  # nothing was done by choosing a view
+
+
 # ------------------------------------------------------------------------- the AI through Telegram
 async def test_free_text_becomes_a_confirmable_command_never_an_action(
     bot: TelegramBot, api: FakeApi, plane: ControlPlane

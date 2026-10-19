@@ -102,7 +102,8 @@ async def _pnl(p: ControlPlane, a: Mapping[str, Any], c: Caller) -> Any:
 
 @_op("positions", "open positions with stops")
 async def _positions(p: ControlPlane, a: Mapping[str, Any], c: Caller) -> Any:
-    return jsonable(p.positions())
+    wanted = _text(a, "account", required=False)
+    return jsonable([v for v in p.positions() if not wanted or v.adapter == wanted])
 
 
 @_op("risk", "limits, breakers, ramp-up and limit use")
@@ -180,8 +181,39 @@ async def _report_pdf(p: ControlPlane, a: Mapping[str, Any], c: Caller) -> Any:
 
 
 # --------------------------------------------------------------------------- the kill switch
-@_op("freeze", "stop all new orders and cancel working ones", writes=True)
+def _scope(a: Mapping[str, Any]) -> tuple[str, str | None] | None:
+    """``--account X`` or ``--broker Y`` narrows a kill-switch action; neither means everything (the old behaviour)."""
+    account = _text(a, "account", required=False)
+    broker = _text(a, "broker", required=False)
+    if account and broker:
+        raise ControlError("choose an account or a broker, not both")
+    if account:
+        return "account", account
+    if broker:
+        return "broker", broker
+    return None
+
+
+@_op("accounts", "your accounts: status, equity and the verified total")
+async def _accounts(p: ControlPlane, a: Mapping[str, Any], c: Caller) -> Any:
+    return jsonable(await p.accounts_overview())
+
+
+@_op(
+    "freeze",
+    "stop all new orders and cancel working ones (--account or --broker to narrow it)",
+    writes=True,
+)
 async def _freeze(p: ControlPlane, a: Mapping[str, Any], c: Caller) -> Any:
+    scope = _scope(a)
+    if scope is not None:
+        report = await p.freeze_scope(
+            *scope,
+            by=c.user,
+            source=c.source,
+            reason=_text(a, "reason", required=False, default="manual freeze"),
+        )
+        return jsonable(report)
     r = await p.freeze(
         by=c.user,
         source=c.source,
@@ -195,8 +227,21 @@ async def _freeze(p: ControlPlane, a: Mapping[str, Any], c: Caller) -> Any:
     }
 
 
-@_op("flatten", "close every position and stop trading", writes=True)
+@_op(
+    "flatten",
+    "close every position and stop trading (--account or --broker to narrow it)",
+    writes=True,
+)
 async def _flatten(p: ControlPlane, a: Mapping[str, Any], c: Caller) -> Any:
+    scope = _scope(a)
+    if scope is not None:
+        report = await p.flatten_scope(
+            *scope,
+            by=c.user,
+            source=c.source,
+            reason=_text(a, "reason", required=False, default="manual flatten"),
+        )
+        return jsonable(report)
     r = await p.flatten(
         by=c.user,
         source=c.source,
@@ -213,6 +258,9 @@ async def _flatten(p: ControlPlane, a: Mapping[str, Any], c: Caller) -> Any:
 
 @_op("rearm_kill_switch", "re-arm after a freeze or flatten (2FA)", writes=True)
 async def _rearm(p: ControlPlane, a: Mapping[str, Any], c: Caller) -> Any:
+    scope = _scope(a)
+    if scope is not None:
+        return {"ok": p.rearm_scope(*scope, user=c.user, code=_text(a, "code"), source=c.source)}
     return {"ok": p.rearm_kill_switch(user=c.user, code=_text(a, "code"), source=c.source)}
 
 
@@ -396,6 +444,7 @@ PARITY: dict[str, tuple[str, str]] = {
     "status": ("GET /api/status", "status"),
     "pnl": ("GET /api/pnl", "pnl"),
     "positions": ("GET /api/positions", "positions"),
+    "accounts": ("GET /api/accounts", "accounts"),
     "risk": ("GET /api/risk", "risk"),
     "strategies": ("GET /api/strategies", "strategies"),
     "journal": ("GET /api/journal", "journal"),
