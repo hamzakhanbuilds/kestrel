@@ -388,11 +388,34 @@ export function GateView({ items = [], state = "ready" } = {}) {
     h("figcaption", { class: "visually-hidden" }, `${lane("approved").length} passed, ${lane("rejected").length} stopped, ${lane("pending").length} waiting.`));
 }
 
+// ------------------------------------------------------------------ Mascot: the kestrel guide as a small inline vector
+// It blinks now and then and can hop once when something good for set-up happens. Both stop under prefers-reduced-motion
+// (components.css). Colours come from the tokens, so it follows the theme.
+export function Mascot({ size = 56 } = {}) {
+  const svg = s("svg", { viewBox: "0 0 100 100", class: "k-mascot", width: size, height: size, "aria-hidden": "true", focusable: "false" },
+    s("ellipse", { cx: 50, cy: 91, rx: 22, ry: 4, class: "m-shadow" }),
+    s("path", { d: "M42 14 L45 24 M50 11 L50 23 M58 14 L55 24", class: "m-crest" }),
+    s("g", { class: "m-body" },
+      s("ellipse", { cx: 50, cy: 58, rx: 34, ry: 31, class: "m-fur" }),
+      s("path", { d: "M18 46 Q50 14 82 46 Q50 34 18 46Z", class: "m-cap" }),
+      s("ellipse", { cx: 50, cy: 64, rx: 22, ry: 22, class: "m-belly" }),
+      s("ellipse", { cx: 19, cy: 62, rx: 8, ry: 15, class: "m-wing m-wing-l" }),
+      s("ellipse", { cx: 81, cy: 62, rx: 8, ry: 15, class: "m-wing m-wing-r" }),
+      s("g", { class: "m-eyes" },
+        s("circle", { cx: 38, cy: 54, r: 7, class: "m-eye" }), s("circle", { cx: 62, cy: 54, r: 7, class: "m-eye" }),
+        s("circle", { cx: 40, cy: 52, r: 2, class: "m-glint" }), s("circle", { cx: 64, cy: 52, r: 2, class: "m-glint" }),
+        s("rect", { x: 29, y: 45, width: 18, height: 18, rx: 9, class: "m-lid m-lid-l" }), s("rect", { x: 53, y: 45, width: 18, height: 18, rx: 9, class: "m-lid m-lid-r" })),
+      s("path", { d: "M46 62 L54 62 L50 69Z", class: "m-beak" })),
+    s("path", { d: "M40 88 l-3 6 M46 89 l-1 6 M60 88 l3 6 M54 89 l1 6", class: "m-feet" }));
+  svg.hop = () => { svg.classList.remove("is-hopping"); void svg.getBoundingClientRect(); svg.classList.add("is-hopping"); };
+  return svg;
+}
+
 // ------------------------------------------------------------------ GuideBubble: the kestrel guide speaks (hideable, never blocks)
 export function GuideBubble({ text, basedOn = [], onHide, firstOfSession = false, tone = "calm" } = {}) {
   const hide = onHide ? h("button", { type: "button", class: "k-guide-hide", "aria-label": "Hide the guide", onclick: onHide }, icon("close")) : null;
   return h("aside", { class: `k-guide k-guide-${tone}`, "aria-label": "Guide" },
-    h("img", { class: "k-guide-face", src: "/static/mascot.png", alt: "", width: "56", height: "56" }),
+    Mascot({ size: 56 }),
     h("div", { class: "k-guide-body" },
       h("p", {}, text),
       basedOn.length ? h("p", { class: "k-guide-source" }, "based on: ", basedOn.map((b, i) => [i ? ", " : "", b.href ? h("a", { href: b.href }, b.label) : b.label])) : null,

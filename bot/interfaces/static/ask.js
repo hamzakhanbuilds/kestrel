@@ -61,6 +61,7 @@ export function openAsk({ eventSeq = null, prefill = "" } = {}) {
     const first = !seenFooter; seenFooter = true;
     const bubble = GuideBubble({ text: reply.answer, basedOn: (reply.based_on || []).map((b) => ({ label: b.label, href: b.href })), firstOfSession: first });
     log.append(bubble);
+    bubble.querySelector(".k-mascot")?.hop?.();  // a small reaction to an answer arriving (stops under reduced motion)
     if (reply.note) log.append(h("p", { class: "note small ask-note" }, reply.note));
     if (reply.needs_native_review) log.append(h("p", { class: "note small ask-note" }, "Draft translation: needs native review. Risk wording is not final."));
     log.lastElementChild.scrollIntoView({ block: "nearest" });

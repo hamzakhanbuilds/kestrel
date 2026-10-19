@@ -188,7 +188,30 @@
 
 /* GuideBubble */
 .k-guide { display: grid; grid-template-columns: 56px 1fr auto; gap: var(--s-3); align-items: start; padding: var(--s-3) var(--s-4); border-radius: var(--r-l); background: var(--c-surface); border: 1px solid var(--c-line); box-shadow: var(--e-1); }
-.k-guide-face { border-radius: 50%; background: var(--c-mascot-bg); }
+.k-mascot { inline-size: 56px; block-size: 56px; flex: none; overflow: visible; }
+.k-mascot .m-shadow { fill: var(--c-ink); opacity: .12; }
+.k-mascot .m-fur { fill: var(--c-accent); }
+.k-mascot .m-cap { fill: var(--c-muted); }
+.k-mascot .m-belly { fill: var(--c-mascot-bg); }
+.k-mascot .m-wing { fill: var(--c-accent); stroke: var(--c-ink); stroke-opacity: .18; transform-box: fill-box; transform-origin: 50% 20%; }
+.k-mascot .m-eye { fill: var(--c-ink); }
+.k-mascot .m-glint { fill: var(--c-on-ink); }
+.k-mascot .m-lid { fill: var(--c-accent); transform-box: fill-box; transform-origin: 50% 0; transform: scaleY(0); }
+.k-mascot .m-beak { fill: var(--c-freeze); }
+.k-mascot .m-crest, .k-mascot .m-feet { fill: none; stroke: var(--c-muted); stroke-width: 3; stroke-linecap: round; }
+.k-mascot .m-feet { stroke: var(--c-freeze); }
+.k-mascot .m-body { transform-box: fill-box; transform-origin: 50% 100%; }
+@media (prefers-reduced-motion: no-preference) {
+  .k-mascot .m-lid { animation: k-blink 5.5s infinite; }
+  .k-mascot .m-lid-r { animation-delay: .02s; }
+  .k-mascot.is-hopping .m-body { animation: k-hop 700ms var(--ease-settle); }
+  .k-mascot.is-hopping .m-wing-l { animation: k-flap-l 700ms ease-in-out; }
+  .k-mascot.is-hopping .m-wing-r { animation: k-flap-r 700ms ease-in-out; }
+}
+@keyframes k-blink { 0%, 92%, 100% { transform: scaleY(0); } 95%, 97% { transform: scaleY(1); } }
+@keyframes k-hop { 0%, 100% { transform: translateY(0); } 35% { transform: translateY(-14px); } 70% { transform: translateY(0); } }
+@keyframes k-flap-l { 0%, 100% { transform: rotate(0); } 40% { transform: rotate(28deg); } }
+@keyframes k-flap-r { 0%, 100% { transform: rotate(0); } 40% { transform: rotate(-28deg); } }
 .k-guide-body p { margin: 0 0 var(--s-1); }
 .k-guide-body > p:first-child { font-size: var(--t-m); }
 .k-guide-source, .k-guide-note { font-size: var(--t-xs); color: var(--c-muted); }

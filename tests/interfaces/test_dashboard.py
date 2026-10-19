@@ -165,6 +165,8 @@ def test_the_static_front_end_never_writes_data_as_markup() -> None:
         "safety.js",
         "connect.js",
         "ask.js",
+        "gate.js",
+        "moments.js",
     ],
 )
 def test_the_component_modules_never_write_data_as_markup(name: str) -> None:
@@ -623,3 +625,22 @@ def test_bug_054_money_and_prices_are_rounded_for_display(site: Site) -> None:
         "price(p.stop_price)",
     ):
         assert formatted in js, formatted
+
+
+def test_every_script_and_stylesheet_the_pages_load_is_actually_served(site: Site) -> None:
+    """A module that the server doesn't list answers 404 and silently stops the whole page from starting."""
+    import re
+
+    static = Path(__file__).resolve().parents[2] / "bot/interfaces/static"
+    wanted: set[str] = set()
+    for page in ("index.html", "design.html", "offline.html"):
+        text = (static / page).read_text(encoding="utf-8")
+        wanted |= set(re.findall(r'(?:src|href)="/static/([\w.-]+)"', text))
+    for module in static.glob("*.js"):
+        wanted |= set(re.findall(r'from "/static/([\w.-]+)"', module.read_text(encoding="utf-8")))
+        wanted |= set(re.findall(r'fetch\("/static/([\w.-]+)"', module.read_text(encoding="utf-8")))
+    assert wanted, "nothing found: the pattern needs updating"
+    for name in sorted(wanted):
+        assert site.client.get(f"/static/{name}").status_code == 200, (
+            f"/static/{name} is loaded by the pages but not served"
+        )

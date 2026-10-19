@@ -4,6 +4,7 @@
 import { h, icon, Button, Toggle, StatusCard, EmptyState, ErrorState, Skeleton, confirmSheet, toast, money, fmt, setPrivacy } from "/static/components.js";
 import { ctx, openKillSheet, seeDetails, applyTheme } from "/static/shell.js";
 import { T } from "/static/learn.js";
+import { celebrate } from "/static/moments.js";
 
 const $ = (id) => document.getElementById(id);
 const view = { status: null, limits: null, equity: null, currency: "", profiles: null, check: null, checking: false, painted: false };
@@ -94,7 +95,10 @@ async function runCheck() {
   view.checking = true; view.check = null; render();
   try {
     view.check = await ctx.api("/api/preflight", { body: {} });
-    if (view.check.passed) markSetup({ check_passed: true });
+    if (view.check.passed) {
+      if (!(ctx.getPrefs().setup || {}).check_passed) celebrate("check");
+      markSetup({ check_passed: true });
+    }
   } catch (e) {
     view.check = { error: e.message };
   }
@@ -143,6 +147,11 @@ function settings() {
     h("h3", {}, "Messages you want"),
     h("div", { class: "toggle-group" }, notes),
     h("p", { class: "note small" }, "Critical alerts, such as a drawdown stop, are always sent. A kind is switched off only when everyone who signs in to this dashboard has switched it off."),
+    h("h3", {}, "The guide and sounds"),
+    Toggle({ label: "Show the guide", description: "The little kestrel with tips and notes on Home and in lessons", checked: prefs.guide_visible !== false,
+      onChange: (on) => save({ guide_visible: on }) }),
+    Toggle({ label: "Quiet sounds", description: "Three soft tones: a connection made, an order filled, a warning. Off by default", checked: !!prefs.sound,
+      onChange: (on) => save({ sound: on }) }),
     h("h3", {}, "How it looks"),
     h("label", { class: "k-field" }, "Colour theme", theme),
     Toggle({ label: "Hide amounts when the page opens", description: "Blurs balances until you tap Hide amounts", checked: !!prefs.privacy_default,

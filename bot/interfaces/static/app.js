@@ -7,6 +7,7 @@ import { initLearn, setAccount, setPrefsApi, setProfiles, renderLearn } from "/s
 import { setSafetyData, setSafetyProfiles, markSetup } from "/static/safety.js";
 import { initConnect } from "/static/connect.js";
 import { openAsk } from "/static/ask.js";
+import { initGate } from "/static/gate.js";
 
 let csrf = null;
 let pendingToken = null;
@@ -69,6 +70,7 @@ async function showApp(session) {
   setPrefsApi({ get: () => prefs, save: savePrefs });
   initLearn();
   initConnect();
+  initGate();
   api("/api/profiles").then((p) => { setProfiles(p); setSafetyProfiles(p); }).catch(() => {});
   refresh();
   loadExportKinds();

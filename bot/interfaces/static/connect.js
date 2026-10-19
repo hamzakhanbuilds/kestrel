@@ -3,6 +3,7 @@
 // test, never put in the address bar, local storage or a cookie, and never sent anywhere but this bot.
 import { h, icon, Button, StepCard, EmptyState, ErrorState, Skeleton, confirmSheet, toast } from "/static/components.js";
 import { ctx } from "/static/shell.js";
+import { celebrate } from "/static/moments.js";
 
 const $ = (id) => document.getElementById(id);
 const REGIONS = [["all", "All"], ["india", "India"], ["us", "United States"], ["global", "Global"], ["forex", "Forex"], ["crypto", "Crypto"]];
@@ -95,7 +96,7 @@ async function save(b) {
   try {
     st.saved = await ctx.api("/api/brokers/connect", { body: { pending: st.test.pending, instruments } });
     st.test = null; wipe();
-    toast("Broker connected.", { tone: "done" });
+    celebrate("broker");
   } catch (e) { toast(e.message, { tone: "attention", timeout: 9000 }); }
   ctx.refresh(); render();
 }

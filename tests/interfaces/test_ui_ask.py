@@ -31,11 +31,11 @@ def open_panel(browser: Browser) -> None:
 
 
 def say(browser: Browser, text: str) -> None:
-    n = browser.js("document.querySelectorAll('.k-guide').length")
+    n = browser.js("document.querySelectorAll('.ask-log .k-guide').length")
     browser.js(
         f"(() => {{ document.querySelector('.ask-input').value = {json.dumps(text)}; document.querySelector('.ask-form .k-btn').click(); }})()"
     )
-    browser.wait(f"document.querySelectorAll('.k-guide').length === {n + 1}")
+    browser.wait(f"document.querySelectorAll('.ask-log .k-guide').length === {n + 1}")
 
 
 def test_the_panel_opens_from_every_screen_and_mode_with_suggestions_that_fit(
@@ -74,20 +74,20 @@ def test_a_question_gets_an_answer_with_its_sources_and_the_ai_off_note(
         open_panel(browser)
         say(browser, "what does drawdown mean?")
         assert "highest value" in browser.js(
-            "document.querySelector('.k-guide-body p').textContent"
+            "document.querySelector('.ask-log .k-guide-body p').textContent"
         )
         assert "Glossary: Drawdown" in browser.js(
-            "document.querySelector('.k-guide-source').textContent"
+            "document.querySelector('.ask-log .k-guide-source').textContent"
         )
         assert "not investment advice" in browser.js(
-            "document.querySelector('.k-guide-note').textContent"
+            "document.querySelector('.ask-log .k-guide-note').textContent"
         )  # first answer of the visit
         say(browser, "how is my account doing?")
         assert "AI is off, showing the standard explanation." in browser.js(
             "document.querySelector('.ask-log').textContent"
         )
         assert (
-            browser.js("document.querySelectorAll('.k-guide-note').length") == 1
+            browser.js("document.querySelectorAll('.ask-log .k-guide-note').length") == 1
         )  # the footer isn't repeated
         found = browser.probe()
         assert (

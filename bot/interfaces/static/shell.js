@@ -81,7 +81,7 @@ async function chooseMode(mode) {
 
 // ------------------------------------------------------------------ Easy screens and the section bar
 export function currentEasyScreen() {
-  const m = location.hash.match(/^#\/(home|activity|learn|safety|connect)/);
+  const m = location.hash.match(/^#\/(home|activity|learn|safety|connect|gate)/);
   return m ? m[1] : "home";
 }
 export function showEasyScreen(name) {

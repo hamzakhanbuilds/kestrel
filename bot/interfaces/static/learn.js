@@ -1,8 +1,9 @@
 // Learn (Task 8, Phase 4.5): short lessons with demos that use the customer's own settings, plus a searchable glossary.
 // Lessons and the glossary are data files (lessons.json, glossary.json) so the seller can edit them. The same glossary powers
 // every Term tooltip in the interface. Demos show limits the customer already has; they never predict a result.
-import { seeDetails } from "/static/shell.js";
-import { h, s, icon, Button, Term, EmptyState, ErrorState, Skeleton, toast, money, fmt } from "/static/components.js";
+import { ctx, seeDetails } from "/static/shell.js";
+import { celebrate } from "/static/moments.js";
+import { h, s, icon, Button, GuideBubble, Term, EmptyState, ErrorState, Skeleton, toast, money, fmt } from "/static/components.js";
 
 const $ = (id) => document.getElementById(id);
 const content = { lessons: [], terms: new Map(), ready: false, failed: false };
@@ -117,7 +118,7 @@ async function markDone(lesson) {
   try {
     await prefsApi.save({ setup });
     // a setup milestone may be acknowledged (never a trading result): one short, calm line
-    toast(first ? "First lesson finished. Nice and steady." : "Lesson marked as done.", { tone: "done" });
+    if (first) celebrate("lesson"); else toast("Lesson marked as done.", { tone: "done" });
   } catch (_) {
     toast("Couldn't save your progress.", { tone: "attention" });
   }
@@ -138,6 +139,7 @@ function lessonView(l) {
     h("a", { href: "#/learn", class: "see-details back" }, "‹ All lessons"),
     h("h2", { id: "lesson-h", class: "lesson-title" }, l.title),
     h("p", { class: "k-muted" }, `About ${l.minutes} minutes`),
+    ctx.getPrefs().guide_visible === false ? null : GuideBubble({ text: `Here's a two-minute lesson. ${l.summary}`, tone: "calm" }),
     l.steps.map((st) => h("div", { class: "lesson-step" }, h("h3", {}, st.heading), h("p", {}, st.body))),
     l.demo && DEMOS[l.demo] ? DEMOS[l.demo]() : null,
     l.terms.length ? h("p", { class: "lesson-terms" }, h("strong", {}, "Words in this lesson: "), l.terms.flatMap((id, i) => [i ? ", " : "", T(id)])) : null,

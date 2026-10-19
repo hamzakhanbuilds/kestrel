@@ -1,7 +1,8 @@
 // Easy mode (Task 8): few screens, plain words, the same limits and checks underneath.
 // Every screen has a "See the details" link to the Standard view of the same thing.
-import { h, icon, Button, StatusCard, Meter, Private, EmptyState, ErrorState, Skeleton, Tabs, money } from "/static/components.js";
+import { h, icon, Button, GuideBubble, StatusCard, Meter, Private, EmptyState, ErrorState, Skeleton, Tabs, money } from "/static/components.js";
 import { ctx, seeDetails, openKillSheet, showEasyScreen } from "/static/shell.js";
+import { soundForActivity } from "/static/moments.js";
 import { T, renderLearn } from "/static/learn.js";
 import { renderSafety } from "/static/safety.js";
 import { openAsk } from "/static/ask.js";
@@ -77,6 +78,29 @@ export function setupItems(status, setup = {}) {
   ];
 }
 
+// The guide on Home: a set-up tip, or a note on what just happened. It never speaks over a warning, never covers anything, and can
+// be hidden here or in Safety.
+const TIPS = {
+  broker: "Let's connect your broker first. It takes about five minutes, and you can start with practice money.",
+  check: "Next, run the start-up check so we know everything is in order.",
+  profile: "Choose how much risk feels right for you. You can change it any time.",
+  paper: "Practice mode is the gentle way to watch the bot work before any real money is involved.",
+  lesson: "A two-minute lesson shows how the bot thinks about risk.",
+};
+export function guideNote(status, sentence) {
+  if (ctx.getPrefs().guide_visible === false) return null;
+  if (sentence.tone === "attention" || sentence.tone === "stopped") return null;  // never over a warning
+  const next = setupItems(status, ctx.getPrefs().setup || {}).find((i) => !i.done);
+  if (next) return { text: TIPS[next.id], basedOn: [{ label: next.label, href: next.href }] };
+  const latest = feed.items.find((i) => i.category === "trade" || i.category === "safety");
+  return latest ? { text: `Here's what just happened: ${latest.summary}`, basedOn: [{ label: `Journal event ${latest.seq}`, href: "#/activity" }] } : null;
+}
+function guideCard(status, sentence) {
+  const note = guideNote(status, sentence);
+  if (!note) return null;
+  return GuideBubble({ ...note, onHide: async () => { try { await ctx.savePrefs({ guide_visible: false }); } catch (_) { /* stays visible */ } ctx.refresh(); } });
+}
+
 function setupCard(status) {
   const items = setupItems(status, ctx.getPrefs().setup || {});
   if (items.every((i) => i.done)) return null;  // the card goes away once everything is done
@@ -96,7 +120,9 @@ export function renderHome(data) {
   const daily = risk && risk.utilization ? risk.utilization.find((u) => u.name === "daily_loss") : null;
   const sentence = statusSentence(status, { checked: "just now" });
   root.replaceChildren(
+    ...[
     StatusCard(sentence),
+    guideCard(status, sentence),
     setupCard(status),
     (status.brokers || []).length === 0
       ? h("section", { class: "k-card" }, h("h2", {}, "Connect your broker"), h("p", {}, "No broker is connected yet. It takes about five minutes, and you can start with practice money."),
@@ -121,6 +147,7 @@ export function renderHome(data) {
       h("p", {}, profileSentence(risk && risk.limits)),
       daily ? Meter({ label: "Today's loss limit used", value: daily.current, max: daily.limit, unit: "%" }) : Meter({ label: "Today's loss limit used", state: "error" }),
       h("div", { class: "row" }, Button({ label: "Stop trading", sub: "freeze or flatten", variant: "danger", icon: "power", onClick: openKillSheet }), seeLink("sec-risk"))),
+    ].filter(Boolean),  // an absent optional card is left out, never written as the word null
   );
 }
 
@@ -162,6 +189,7 @@ export async function refreshFeed(api) {
   try {
     const data = await api("/api/activity?limit=60" + (feed.category ? "&category=" + feed.category : ""));
     feed.items = data.items; feed.currency = data.currency; feed.error = false; feed.more = data.items.length >= 60;
+    soundForActivity(data.items);
   } catch (e) {
     if (e.message === "signed out") return;
     feed.error = true;
@@ -193,7 +221,8 @@ export function renderActivity() {
     onclick: () => { feed.category = f.id; feed.loaded = false; renderActivity(); refreshFeed(feed.api); },
   }, f.label)));
   root.replaceChildren(h("section", { class: "k-card" }, h("h2", {}, "What happened"), filters, body,
-    h("p", { class: "note small" }, "Routine bookkeeping is hidden. Standard and Pro show everything. "), seeLinkNode("sec-activity")));
+    h("p", { class: "note small" }, "Routine bookkeeping is hidden. Standard and Pro show everything. "),
+    h("a", { href: "#/gate", class: "learn-link" }, "Watch the gate", " ›"), seeLinkNode("sec-activity")));
 }
 function seeLinkNode(sectionId) { return seeLink(sectionId); }
 

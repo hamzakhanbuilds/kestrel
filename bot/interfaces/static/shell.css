@@ -197,3 +197,10 @@ body[data-ui-mode="easy"] .std-only { display: none; }
 .setup-dot { inline-size: 20px; block-size: 20px; border: 2px solid var(--c-muted); border-radius: 50%; flex: none; }
 .is-done .setup-item { color: var(--c-muted); }
 .is-done .icon { color: var(--c-ok); }
+
+/* The gate, live */
+.gate-live .k-gate-inner { position: relative; }
+.gate-traveller { position: absolute; inset: 0 auto auto 0; inline-size: 28px; block-size: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--c-surface); border: 2px solid var(--c-ember); color: var(--c-ok); box-shadow: var(--e-1); pointer-events: none; z-index: 2; }
+.gate-traveller.is-stop { color: var(--c-warn); }
+.gate-traveller .icon { inline-size: 16px; block-size: 16px; }
+.gate-card .check-summary { margin-block-start: var(--s-3); }

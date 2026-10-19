@@ -4,6 +4,7 @@ mode at phone and desktop width; a mode switch that sends nothing but the displa
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -263,3 +264,19 @@ def test_the_getting_started_card_follows_real_steps_and_disappears_when_done(
     if broker_done:
         browser.wait("!document.querySelector('#easy-home .setup-card')")
         assert browser.js("!!document.querySelector('#easy-home .k-status')")
+
+
+def test_no_screen_ever_shows_a_stray_null_or_undefined(
+    browser: Browser, live: tuple[Site, str]
+) -> None:
+    site, url = live
+    sign_in(browser, site, url)
+    for screen in [*EASY_SCREENS, "gate", "connect"]:
+        browser.js(f"location.hash = '#/{screen}'")
+        browser.js("new Promise(r => setTimeout(r, 400))")
+        text = browser.js("document.querySelector('main').innerText")
+        assert not re.search(r"(^|\s)(null|undefined|NaN)(\s|$)", text), f"{screen}: {text[:200]!r}"
+    choose_mode(browser, "standard")
+    assert not re.search(
+        r"(^|\s)(null|undefined|NaN)(\s|$)", browser.js("document.querySelector('main').innerText")
+    )

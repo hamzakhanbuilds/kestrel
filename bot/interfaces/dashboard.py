@@ -74,6 +74,8 @@ CONTENT_TYPES = {
     "safety.js": "text/javascript; charset=utf-8",
     "connect.js": "text/javascript; charset=utf-8",
     "ask.js": "text/javascript; charset=utf-8",
+    "gate.js": "text/javascript; charset=utf-8",
+    "moments.js": "text/javascript; charset=utf-8",
     "brokers.json": "application/json",
     "lessons.json": "application/json",
     "glossary.json": "application/json",
