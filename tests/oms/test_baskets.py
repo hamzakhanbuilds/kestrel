@@ -32,10 +32,13 @@ class Two:
         self.mgr = BasketManager(
             rig.manager,
             evaluate=self.evaluate,
-            mode_of=lambda a: self.mode_of(a),
+            mode_of=self._mode_of,
             now=rig.h.clock.now,
         )
         self.set_market()
+
+    def _mode_of(self, account: str) -> Mode:
+        return self.mode_of(account)
 
     def set_market(self) -> None:
         q = self.rig.set_market("189.25", "189.30")

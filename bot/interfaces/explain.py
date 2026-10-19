@@ -118,6 +118,12 @@ CHECKS: dict[str, tuple[str, str, str, str | None]] = {
         "Nothing is needed. It clears within a minute.",
         "why-orders-get-rejected",
     ),
+    "account": (
+        "the order named a different account from the one it was checked for",
+        "Every order belongs to exactly one account, and its approval only works there. This is a safety check and should never show up in normal use.",
+        "Nothing is needed. If you see it often, tell support.",
+        "why-orders-get-rejected",
+    ),
     "duplicate": (
         "it matched an order that was already sent",
         "The bot never sends the same order twice. This protects against double trades after a reconnect.",
