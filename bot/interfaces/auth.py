@@ -252,7 +252,7 @@ class AuthConfig:
     lockout: timedelta = timedelta(minutes=15)
     ip_allowlist: tuple[str, ...] = ()  # addresses or CIDR networks; empty = anywhere
     trusted_proxies: tuple[str, ...] = ()  # only these may set X-Forwarded-For
-    issuer: str = "Trading Bot"
+    issuer: str = "Kestrel"
 
     def __post_init__(self) -> None:
         for entry in (*self.ip_allowlist, *self.trusted_proxies):

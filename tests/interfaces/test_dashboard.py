@@ -449,6 +449,35 @@ def test_the_product_name_from_the_license_branding_is_the_app_title(
         site.client.close()
 
 
+def test_the_page_carries_the_product_name_and_the_brand_files_are_served(
+    plane: ControlPlane, tmp_path: Path
+) -> None:
+    site = build(plane, tmp_path, product_name="Acme <Algo> Desk")
+    try:
+        page = site.client.get("/").text
+        assert "<title>Acme &lt;Algo&gt; Desk</title>" in page and "{{product_name}}" not in page
+        assert "<Algo>" not in page  # the name is escaped, never written as markup
+        for name, kind in (
+            ("logo.svg", "image/svg+xml"),
+            ("favicon.svg", "image/svg+xml"),
+            ("mascot.png", "image/png"),
+        ):
+            res = site.client.get(f"/static/{name}")
+            assert res.status_code == 200 and res.headers["content-type"].startswith(kind)
+    finally:
+        site.client.close()
+
+
+def test_the_default_product_name_is_kestrel(plane: ControlPlane, tmp_path: Path) -> None:
+    site = build(plane, tmp_path)
+    try:
+        assert "<title>Kestrel</title>" in site.client.get("/").text
+        manifest = site.client.get("/manifest.webmanifest").json()
+        assert manifest["name"] == "Kestrel" and manifest["theme_color"] == "#10202B"
+    finally:
+        site.client.close()
+
+
 # ------------------------------------------------------------------ Prometheus metrics (G-01)
 def _metrics_site(plane: ControlPlane, tmp_path: Path, token: str | None) -> Site:
     return build(plane, tmp_path, metrics_token=token)

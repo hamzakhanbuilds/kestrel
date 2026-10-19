@@ -113,7 +113,7 @@ def run_setup(
     keys = limits_keys or stores.limits_keys
     limits_path = data_dir / "risk_limits.yaml"
 
-    out.write("Trading Bot setup\n=================\n")
+    out.write("Kestrel setup\n=============\n")
     live = (
         ask(
             "Connect a LIVE account (real money) or start with PAPER (no real money)? [live/paper]: "

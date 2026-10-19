@@ -1,39 +1,76 @@
-"""Draw the phone-app icons (pure Python, no imaging library): a white K on dark blue, teal accent.
+"""Draw the phone-app icons (pure Python): the Kestrel wing mark on ink, with an ember eye.
 
     python tools/gen_pwa_icons.py            # rewrites bot/interfaces/static/*.png
 
 ``icon-maskable-512.png`` keeps the mark inside the middle 72 % so Android's adaptive-icon masks
-never cut it.
+never cut it. The mark is the one in ``static/logo.svg``: two wing curves, a body line and an eye,
+drawn here as thick polylines.
 """
 
 from __future__ import annotations
 
+import itertools
 import math
 import struct
 import zlib
 from pathlib import Path
 
 OUT = Path(__file__).resolve().parents[1] / "bot" / "interfaces" / "static"
-BG, WHITE, TEAL = (11, 18, 32), (244, 247, 251), (45, 212, 191)
-
-# the K as strokes in a unit square: (x1, y1, x2, y2, colour)
-STROKES = [
-    (0.30, 0.22, 0.30, 0.78, WHITE),
-    (0.34, 0.50, 0.70, 0.22, WHITE),
-    (0.34, 0.50, 0.70, 0.78, TEAL),
-]
+BG, CREAM, EMBER = (16, 32, 43), (244, 237, 227), (219, 132, 72)
+HALF_WIDTH = 4.5 / 100  # stroke width 9 in the 100-unit mark
+EYE, EYE_RADIUS = (0.50, 0.30), 0.065
 
 
-def _distance(point: tuple[float, float], x1: float, y1: float, x2: float, y2: float) -> float:
+def _curve(
+    p0: tuple[float, float], p1: tuple[float, float], p2: tuple[float, float], steps: int = 18
+) -> list[tuple[float, float]]:
+    points = []
+    for i in range(steps + 1):
+        t = i / steps
+        points.append(
+            (
+                (1 - t) ** 2 * p0[0] + 2 * (1 - t) * t * p1[0] + t**2 * p2[0],
+                (1 - t) ** 2 * p0[1] + 2 * (1 - t) * t * p1[1] + t**2 * p2[1],
+            )
+        )
+    return points
+
+
+def _segments() -> list[tuple[float, float, float, float]]:
+    wing = (
+        _curve((0.12, 0.40), (0.34, 0.22), (0.50, 0.46))
+        + _curve((0.50, 0.46), (0.66, 0.22), (0.88, 0.40))[1:]
+    )
+    lines = [*itertools.pairwise(wing), ((0.50, 0.46), (0.50, 0.78))]
+    return [(a[0], a[1], b[0], b[1]) for a, b in lines]
+
+
+SEGMENTS = _segments()
+
+
+def _distance(point: tuple[float, float], segment: tuple[float, float, float, float]) -> float:
     px, py = point
+    x1, y1, x2, y2 = segment
     dx, dy = x2 - x1, y2 - y1
     t = max(0.0, min(1.0, ((px - x1) * dx + (py - y1) * dy) / (dx * dx + dy * dy)))
     return math.hypot(px - (x1 + t * dx), py - (y1 + t * dy))
 
 
+def _colour_at(gx: float, gy: float) -> tuple[int, int, int]:
+    if math.hypot(gx - EYE[0], gy - EYE[1]) <= EYE_RADIUS:
+        return EMBER
+    if 0.0 <= gx <= 1.0 and 0.1 <= gy <= 0.9:  # quick reject far from the mark
+        for segment in SEGMENTS:
+            x1, y1, x2, y2 = segment
+            near_x = min(x1, x2) - HALF_WIDTH <= gx <= max(x1, x2) + HALF_WIDTH
+            near_y = min(y1, y2) - HALF_WIDTH <= gy <= max(y1, y2) + HALF_WIDTH
+            if near_x and near_y and _distance((gx, gy), segment) <= HALF_WIDTH:
+                return CREAM
+    return BG
+
+
 def render(size: int, scale: float) -> bytes:
     """RGB rows for a ``size`` square; ``scale`` is how much of it the mark may use (centred)."""
-    half_width = 0.062 * scale
     rows = []
     offsets = [(0.25, 0.25), (0.75, 0.25), (0.25, 0.75), (0.75, 0.75)]  # 2x2 anti-aliasing
     for y in range(size):
@@ -41,16 +78,9 @@ def render(size: int, scale: float) -> bytes:
         for x in range(size):
             acc = [0.0, 0.0, 0.0]
             for ox, oy in offsets:
-                ux = (x + ox) / size
-                uy = (y + oy) / size
-                gx, gy = (
-                    (ux - 0.5) / scale + 0.5,
-                    (uy - 0.5) / scale + 0.5,
-                )  # into the mark's own square
-                colour = BG
-                for x1, y1, x2, y2, c in STROKES:
-                    if _distance((gx, gy), x1, y1, x2, y2) <= half_width / scale:
-                        colour = c
+                gx = ((x + ox) / size - 0.5) / scale + 0.5
+                gy = ((y + oy) / size - 0.5) / scale + 0.5
+                colour = _colour_at(gx, gy)
                 for i in range(3):
                     acc[i] += colour[i]
             row.extend(int(a / len(offsets)) for a in acc)
@@ -65,7 +95,7 @@ def png(size: int, scale: float) -> bytes:
             struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body) & 0xFFFFFFFF)
         )
 
-    header = struct.pack(">IIBBBBB", size, size, 8, 2, 0, 0, 0)  # 8-bit RGB
+    header = struct.pack(">IIBBBBB", size, size, 8, 2, 0, 0, 0)
     return (
         b"\x89PNG\r\n\x1a\n"
         + chunk(b"IHDR", header)
@@ -74,14 +104,16 @@ def png(size: int, scale: float) -> bytes:
     )
 
 
-FILES = {
-    "icon-192.png": (192, 1.0),
-    "icon-512.png": (512, 1.0),
-    "icon-maskable-512.png": (512, 0.72),
-    "apple-touch-icon.png": (180, 1.0),
-}
+def main() -> None:
+    for name, size, scale in (
+        ("icon-192.png", 192, 0.84),
+        ("icon-512.png", 512, 0.84),
+        ("icon-maskable-512.png", 512, 0.62),  # inside the 72 % safe zone
+        ("apple-touch-icon.png", 180, 0.84),
+    ):
+        (OUT / name).write_bytes(png(size, scale))
+        print("wrote", OUT / name)
+
 
 if __name__ == "__main__":
-    for name, (size, scale) in FILES.items():
-        (OUT / name).write_bytes(png(size, scale))
-        print(f"wrote {OUT / name} ({size}x{size})")
+    main()

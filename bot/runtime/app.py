@@ -1307,7 +1307,7 @@ def build_app(
             dashboard_auth,
             config=DashboardConfig(
                 require_https=not config.dashboard.allow_insecure_loopback,
-                product_name=_branding.product_name if _branding else "Trading Bot",
+                product_name=_branding.product_name if _branding else "Kestrel",
                 metrics_token=(m.reveal() if (m := secrets.get("metrics_token")) else None),
             ),
         )

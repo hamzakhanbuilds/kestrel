@@ -20,6 +20,7 @@ API and the usual hardening headers.  Error messages never include stack traces.
 from __future__ import annotations
 
 import contextlib
+import html
 import ipaddress
 import secrets
 from collections.abc import Awaitable, Callable
@@ -62,6 +63,9 @@ CONTENT_TYPES = {
     "icon-512.png": "image/png",
     "icon-maskable-512.png": "image/png",
     "apple-touch-icon.png": "image/png",
+    "logo.svg": "image/svg+xml",
+    "favicon.svg": "image/svg+xml",
+    "mascot.png": "image/png",
 }
 CSP = (
     "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; "
@@ -76,7 +80,7 @@ class DashboardConfig:
     max_body_bytes: int = 64 * 1024
     requests_per_minute: int = 60  # G-19: per-IP request rate limit; 0 disables
     metrics_token: str | None = None  # G-01: bearer token for /metrics; None disables the endpoint
-    product_name: str = "Trading Bot"  # G-20: white-label: shown in the page title
+    product_name: str = "Kestrel"  # G-20: white-label: shown in the page title and header
 
 
 class _Strict(BaseModel):
@@ -189,6 +193,9 @@ def create_dashboard(
     )
     app = FastAPI(title=cfg.product_name, docs_url=None, redoc_url=None, openapi_url=None)
     pages = {name: (STATIC / name).read_bytes() for name in CONTENT_TYPES}
+    pages["index.html"] = pages["index.html"].replace(
+        b"{{product_name}}", html.escape(cfg.product_name).encode()
+    )
 
     def client_ip(request: Request) -> str:
         peer = request.client.host if request.client else "unknown"
@@ -267,13 +274,13 @@ def create_dashboard(
         document = {
             "name": name,
             "short_name": name[:12],
-            "description": "Remote control for your trading bot: status, positions, risk and the kill switch.",
+            "description": "Your rules, kept: status, positions, risk limits and the kill switch for your trading bot.",
             "start_url": "/",
             "scope": "/",
             "display": "standalone",
             "orientation": "portrait",
-            "background_color": "#0b1220",
-            "theme_color": "#0b1220",
+            "background_color": "#10202B",
+            "theme_color": "#10202B",
             "icons": [
                 {
                     "src": "/static/icon-192.png",

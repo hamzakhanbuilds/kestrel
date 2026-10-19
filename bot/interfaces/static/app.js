@@ -40,6 +40,7 @@ function showLogin() {
   $("login-card").classList.remove("hidden");
   $("app").classList.add("hidden");
   $("logout").classList.add("hidden");
+  $("tabbar").classList.add("hidden");
   $("user-label").textContent = "";
 }
 
@@ -48,6 +49,7 @@ function showApp(session) {
   $("login-card").classList.add("hidden");
   $("app").classList.remove("hidden");
   $("logout").classList.remove("hidden");
+  $("tabbar").classList.remove("hidden");
   $("user-label").textContent = session.user;
   refresh();
   clearInterval(timer);
@@ -88,7 +90,8 @@ function renderStatus(s) {
       if (!confirm("Roll " + st.strategy_id + " back to its last good version?")) return;
       const r = await api("/api/strategies/" + encodeURIComponent(st.strategy_id) + "/rollback", { body: {} });
       alert("Rolled back to " + r.version); refresh(); }) }, "Roll back");
-    body.append(el("tr", {}, el("td", {}, st.strategy_id), el("td", {}, st.version), el("td", {}, st.allocation_multiplier ?? "—"), el("td", {}, state), el("td", {}, action, rollback)));
+    body.append(el("tr", {}, el("td", { "data-label": "Strategy" }, st.strategy_id), el("td", { "data-label": "Version" }, st.version),
+      el("td", { "data-label": "Size" }, st.allocation_multiplier ?? "—"), el("td", { "data-label": "State" }, state), el("td", { class: "actions" }, action, rollback)));
     select.append(el("option", { value: st.strategy_id }, st.strategy_id));
   }
   if (chosen) select.value = chosen;
@@ -125,21 +128,61 @@ function qty(v) {
   return Number.isFinite(n) ? n.toLocaleString("en-US", { maximumFractionDigits: 8 }) : String(v);
 }
 
+function signClass(v) {
+  const n = Number(v);
+  return Number.isFinite(n) && n !== 0 ? (n > 0 ? "pos" : "neg") : "";
+}
+
 function renderPositions(rows) {
   const body = $("positions").querySelector("tbody");
   body.replaceChildren();
+  if (!rows.length) body.append(el("tr", {}, el("td", { colspan: "8" }, "No open positions.")));
   for (const p of rows) {
     const close = el("button", { onclick: (e) => guarded(e.target, async () => {
       if (!confirm("Close the whole position in " + p.instrument_key + "?")) return;
       await api("/api/close-position", { body: { adapter: p.adapter, instrument_key: p.instrument_key, fraction: "1" } }); refresh(); }) }, "Close");
-    body.append(el("tr", {}, el("td", {}, p.adapter), el("td", {}, p.instrument_key), el("td", {}, qty(p.quantity)), el("td", {}, price(p.avg_price)),
-      el("td", {}, p.stop_price ? price(p.stop_price) + " (" + p.stop_kind + ")" : "NO STOP"), el("td", {}, price(p.mark_price)), el("td", {}, money(p.unrealized_pnl)), el("td", {}, close)));
+    body.append(el("tr", {}, el("td", { "data-label": "Broker" }, p.adapter), el("td", { "data-label": "Instrument" }, p.instrument_key),
+      el("td", { "data-label": "Qty" }, qty(p.quantity)), el("td", { "data-label": "Avg" }, price(p.avg_price)),
+      el("td", { "data-label": "Stop", class: p.stop_price ? "" : "nostop" }, p.stop_price ? price(p.stop_price) + " (" + p.stop_kind + ")" : "NO STOP"),
+      el("td", { "data-label": "Mark" }, price(p.mark_price)), el("td", { "data-label": "P&L", class: signClass(p.unrealized_pnl) }, money(p.unrealized_pnl)),
+      el("td", { class: "actions" }, close)));
   }
 }
 
-function renderPnl(p) {
-  kv($("pnl"), [["Equity (" + p.currency + ")", p.equity ? money(p.equity) + (p.partial ? " (incomplete)" : "") : "—"],
-    ["Realized today", money(p.realized_today)], ["Realized this week", money(p.realized_week)], ["Realized total", money(p.realized_total)]]);
+const equityTrail = [];  // equity readings since this page opened (kept in memory only)
+
+function tile(label, value, sub, extra) {
+  return el("div", { class: "tile" + (extra && extra.hero ? " hero" : "") },
+    el("div", { class: "label" }, label), el("div", { class: "value " + ((extra && extra.sign) || "") }, value), el("div", { class: "sub" }, sub || "\u00a0"));
+}
+
+function drawTrail() {
+  const svg = $("spark");
+  svg.replaceChildren();
+  if (equityTrail.length < 8) return;  // a line through a couple of points says nothing
+  const lo = Math.min(...equityTrail), hi = Math.max(...equityTrail), span = hi - lo || 1;
+  const pts = equityTrail.map((v, i) => [(i / (equityTrail.length - 1)) * 300, 44 - ((v - lo) / span) * 40]);
+  const line = pts.map(([x, y], i) => (i ? "L" : "M") + x.toFixed(1) + "," + y.toFixed(1)).join(" ");
+  const NS = svg.namespaceURI;
+  const area = document.createElementNS(NS, "path"); area.setAttribute("class", "area"); area.setAttribute("d", line + " L300,48 L0,48 Z");
+  const stroke = document.createElementNS(NS, "path"); stroke.setAttribute("class", "line"); stroke.setAttribute("d", line);
+  svg.append(area, stroke);
+}
+
+function renderPnl(p, openCount) {
+  const equity = Number(p.equity);
+  if (p.equity && Number.isFinite(equity) && equityTrail[equityTrail.length - 1] !== equity) {
+    equityTrail.push(equity);
+    if (equityTrail.length > 240) equityTrail.shift();
+  }
+  $("pnl").replaceChildren(
+    tile("Equity (" + p.currency + ")", p.equity ? money(p.equity) : "\u2014", p.partial ? "incomplete: a broker did not answer" : "account value", { hero: true }),
+    tile("Realized today", money(p.realized_today), "closed trades", { sign: signClass(p.realized_today) }),
+    tile("Realized this week", money(p.realized_week), "since Monday", { sign: signClass(p.realized_week) }),
+    tile("Realized total", money(p.realized_total), "all time here", { sign: signClass(p.realized_total) }),
+    tile("Open positions", String(openCount ?? 0), "each with its own stop"));
+  drawTrail();
+  $("updated").textContent = "Updated " + new Date().toLocaleTimeString();
 }
 
 function renderRisk(r) {
@@ -163,7 +206,7 @@ function renderCandidates(rows) {
   const body = $("candidates").querySelector("tbody");
   body.replaceChildren();
   for (const c of rows) {
-    const cells = el("td", {});
+    const cells = el("td", { class: "actions" });
     if (c.stage === "awaiting_approval") {
       cells.append(el("button", { onclick: (e) => guarded(e.target, async () => {
         await api("/api/candidates/" + c.candidate_id + "/approve", { body: { code: $("approve-code").value } });
@@ -174,7 +217,8 @@ function renderCandidates(rows) {
         const reason = prompt("Why reject this candidate?"); if (!reason) return;
         await api("/api/candidates/" + c.candidate_id + "/reject", { body: { reason } }); refresh(); }) }, "Reject"));
     }
-    body.append(el("tr", {}, el("td", {}, c.strategy_id), el("td", {}, c.version_tag), el("td", {}, c.stage), el("td", { class: "wrap" }, c.summary), cells));
+    body.append(el("tr", {}, el("td", { "data-label": "Strategy" }, c.strategy_id), el("td", { "data-label": "Version" }, c.version_tag),
+      el("td", { "data-label": "Stage" }, c.stage), el("td", { class: "wrap", "data-label": "Summary" }, c.summary), cells));
   }
   if (!rows.length) body.append(el("tr", {}, el("td", { colspan: "5" }, "No candidates.")));
 }
@@ -201,7 +245,7 @@ async function refresh() {
     const [status, pnl, positions, risk, candidates, alerts] = await Promise.all([
       api("/api/status"), api("/api/pnl"), api("/api/positions"), api("/api/risk"),
       api("/api/candidates").catch(() => []), api("/api/alerts")]);
-    renderStatus(status); renderPnl(pnl); renderPositions(positions); renderRisk(risk); renderCandidates(candidates); renderAlerts(alerts);
+    renderStatus(status); renderPnl(pnl, positions.length); renderPositions(positions); renderRisk(risk); renderCandidates(candidates); renderAlerts(alerts);
   } catch (e) { if (e.message !== "signed out") msg("kill-msg", e.message); }
 }
 

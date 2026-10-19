@@ -19,6 +19,19 @@ authenticator app; dangerous actions (re-arming, going live, changing limits) as
 - The phone never holds your broker password, API keys or licence. They stay on the machine the bot runs on.
 - Nothing is cached except the app's own screens. Balances, positions and the kill-switch state always come live from your bot.
 
+## Quick start: your phone on the same Wi-Fi
+
+If the bot runs on a computer at home, you can open the dashboard from a phone on the same Wi-Fi without installing anything:
+
+1. Set `dashboard.host: 0.0.0.0` and an `ip_allowlist` of your private networks (`192.168.0.0/16`, `10.0.0.0/8`, `172.16.0.0/12`,
+   `127.0.0.0/8`) in `config.yaml`, then restart the bot. Devices outside those ranges are refused before they see anything.
+2. On the computer, find its address (macOS: `ipconfig getifaddr en0`) and open `https://<that address>:8443` on the phone.
+3. The built-in certificate is self-signed, so the phone warns you once. Tap *Advanced*, then *Continue*, and sign in with your
+   password and authenticator code.
+
+The page is laid out for phones: the account value first, a large kill switch, one card per position and a bar of section shortcuts at
+the bottom. To install it as an app (home-screen icon, full screen), use one of the trusted-certificate routes below.
+
 ## Install it
 
 You need the bot running (see [install](install.md)) and a way for the phone to reach its dashboard over **HTTPS with a certificate your
