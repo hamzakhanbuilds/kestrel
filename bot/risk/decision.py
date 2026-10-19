@@ -6,6 +6,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
 
+from bot.core.money import Money
+from bot.core.orders import OrderRequest
 from bot.risk.sizing import SizingResult
 from bot.risk.tokens import ApprovalKind, ApprovedOrder
 
@@ -42,6 +44,10 @@ class Decision:
     approved_orders: tuple[ApprovedOrder, ...] = ()
     limits_sha256: str | None = None
     shadow_would_approve: bool | None = None
+    preview_request: OrderRequest | None = (
+        None  # a preview only: the order that would have been sent
+    )
+    preview_notional: Money | None = None
 
     @property
     def approved_order(self) -> ApprovedOrder | None:

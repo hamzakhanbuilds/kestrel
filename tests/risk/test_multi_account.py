@@ -98,3 +98,19 @@ def test_the_portfolio_breaker_halts_every_account(h: Harness) -> None:
             h.signal(strategy_id=f"s-{adapter}"), h.ctx(adapter=adapter, accounts=low)
         )
         assert not d.approved and "breaker" in d.reason
+
+
+def test_a_preview_runs_the_real_checks_but_approves_and_records_nothing(h: Harness) -> None:
+    ctx = h.ctx(accounts=two_accounts(h))
+    first = h.engine.preview(h.signal(), ctx)
+    again = h.engine.preview(h.signal(), ctx)  # a real approval would make this a duplicate
+    assert first.shadow_would_approve and again.shadow_would_approve
+    assert first.approved_order is None and not first.approved
+    assert first.preview_request is not None and first.preview_request.account_id == ADAPTER
+    assert first.preview_request.quantity == D(55) and first.sizing is not None
+    assert h.engine.evaluate(h.signal(), ctx).approved  # still free to approve for real afterwards
+    assert not h.engine.evaluate(h.signal(), ctx).approved  # ... and then it IS a duplicate
+    rejected = h.engine.preview(
+        h.signal(), h.ctx(accounts=(h.account("100000", reconciled=False),))
+    )
+    assert rejected.shadow_would_approve is False and "not reconciled" in rejected.reason

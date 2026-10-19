@@ -200,7 +200,17 @@ class RiskEngine:
     def evaluate(self, signal: Signal, context: RiskContext) -> Decision:
         """Decide on a new entry.  Runs every pre-trade check in SPEC order."""
         work = _Work(ApprovalKind.ENTRY, ctx=context, signal=signal)
-        checks = [
+        return self._run(work, self._entry_checks())
+
+    def preview(self, signal: Signal, context: RiskContext) -> Decision:
+        """Run the real entry checks and report what would happen without approving anything: no
+        token, and nothing recorded (no rate, duplicate or ramp-up count, no journal row).  This is the
+        trade ticket's per-account preview."""
+        work = _Work(ApprovalKind.ENTRY, ctx=context, signal=signal)
+        return self._run(work, self._entry_checks(), preview=True)
+
+    def _entry_checks(self) -> list[tuple[str, Callable[[_Work], str | None]]]:
+        return [
             ("inputs", self._c_inputs),
             ("mode_and_state", self._c_mode_and_state),
             ("instrument", self._c_instrument),
@@ -217,7 +227,6 @@ class RiskEngine:
             ("correlation", self._c_correlation),
             ("options", self._c_options),
         ]
-        return self._run(work, checks)
 
     def evaluate_exit(self, request: OrderRequest, context: RiskContext) -> Decision:
         """Decide on an order that only reduces/closes an existing position.
@@ -326,7 +335,11 @@ class RiskEngine:
 
     # ================================================================== runner
     def _run(
-        self, work: _Work, checks: Sequence[tuple[str, Callable[[_Work], str | None]]]
+        self,
+        work: _Work,
+        checks: Sequence[tuple[str, Callable[[_Work], str | None]]],
+        *,
+        preview: bool = False,
     ) -> Decision:
         with self._lock:
             decision_id = self._new_decision_id()
@@ -360,7 +373,9 @@ class RiskEngine:
 
             approved_orders: tuple[ApprovedOrder, ...] = ()
             shadow: bool | None = None
-            if failure is None and self.mode is Mode.SHADOW:
+            if preview:
+                shadow = failure is None  # "would approve": reported, never issued
+            elif failure is None and self.mode is Mode.SHADOW:
                 shadow = True
             elif failure is None:
                 try:
@@ -381,7 +396,9 @@ class RiskEngine:
                 kind=work.kind,
                 approved=failure is None and bool(approved_orders),
                 reason=(
-                    "shadow mode: would approve, no order sent"
+                    "preview: would be approved, nothing was sent"
+                    if preview and shadow
+                    else "shadow mode: would approve, no order sent"
                     if shadow
                     else (failure.reason if failure else "approved")
                 ),
@@ -393,7 +410,11 @@ class RiskEngine:
                 approved_orders=approved_orders,
                 limits_sha256=work.snapshot.content_sha256 if work.snapshot else None,
                 shadow_would_approve=shadow,
+                preview_request=work.request if preview else None,
+                preview_notional=work.notional_base if preview else None,
             )
+            if preview:
+                return decision  # a preview leaves no trace: no journal row, no counters, no alert
             decision = self._journal_decision(work, decision)
             if decision.approved:
                 self._commit(work, now)
