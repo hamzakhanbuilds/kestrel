@@ -312,3 +312,10 @@ how to reverse it.
     nothing suitable was available locally and downloading one needs the owner's approval. The font tokens make the switch one line.
 104. **Colour lives only in `tokens.css`.** Every other stylesheet uses tokens; a test fails on a hex colour anywhere else and re-measures the
     contrast of every declared text/background pair in both themes.
+
+## Task 9 (multiple broker accounts)
+
+105. **An account is a configured connection; its `account_id` is the existing adapter-handle name.** The OMS, stop registry, risk context,
+    reconciliation, heartbeats and kill switch are already keyed by that name, so every per-adapter structure becomes per-account without
+    a rename. The `Account` model, registry, modes, colours, attestation, assignments and routing are added on top. Task 8 was done before
+    Task 9, so the screens in Phase 6 use Task 8's components and the reserved `#account-switcher-slot`.
