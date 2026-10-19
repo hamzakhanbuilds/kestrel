@@ -461,3 +461,34 @@ def test_the_public_address_is_only_looked_up_when_asked(
         assert site.client.get("/api/public-ip").json() == {"ip": "203.0.113.9"}
     finally:
         site.client.close()
+
+
+# ------------------------------------------------------------------ accounts (Task 9)
+class _Sink:
+    def __init__(self, refuse: str | None = None) -> None:
+        self.refuse, self.added = refuse, []
+
+    def check(self, label: str, adapter: str, live: bool) -> str | None:
+        return self.refuse
+
+    def add(self, label: str, adapter: str, live: bool, user: str, at: Any) -> None:
+        self.added.append((label, adapter, live, user, at))
+
+
+def test_connecting_a_live_account_records_who_owns_it_and_when(kit: Rig) -> None:
+    sink = _Sink()
+    kit.connector._accounts = sink  # type: ignore[assignment]  # noqa: SLF001
+    kit.adapter = FakeAdapter(paper=False)
+    pending = kit.test(live=True)["pending"]
+    with pytest.raises(ConnectError, match="this account is yours"):
+        kit.connector.save(user="owner", pending=pending, instruments=[])
+    assert not sink.added and not kit.written  # nothing stored, nothing recorded
+    out = kit.connector.save(user="owner", pending=pending, instruments=[], owner_attested=True)
+    assert out["saved"] and sink.added == [("alpaca", "alpaca", True, "owner", kit.now)]
+
+
+def test_the_licence_is_checked_before_any_detail_is_stored(kit: Rig) -> None:
+    kit.connector._accounts = _Sink(refuse="your license allows 1 account; upgrade to add another")  # type: ignore[assignment]  # noqa: SLF001
+    with pytest.raises(ConnectError, match="upgrade"):
+        kit.connector.save(user="owner", pending=kit.test()["pending"], instruments=[])
+    assert not kit.written and not kit.config.exists()

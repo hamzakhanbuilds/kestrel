@@ -89,6 +89,10 @@ class AccountRegistry:
         """``(account_id, broker)`` for the license check: disabled accounts do not count, they hold no connection."""
         return [(a.account_id, a.broker) for a in self.enabled()]
 
+    def license_refusal(self, entries: Sequence[tuple[str, str]]) -> str | None:
+        """Why these accounts could not all exist under the licence (``None`` when they can)."""
+        return self._license_check(entries)
+
     # ------------------------------------------------------------------ changing
     def _save(self) -> None:
         self._store.save(_KEY, {"accounts": [a.model_dump(mode="json") for a in self.all()]})

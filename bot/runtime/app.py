@@ -35,6 +35,7 @@ from typing import Any
 import httpx
 
 from bot.accounts import AccountRegistry
+from bot.accounts.models import ACCOUNT_COLORS
 from bot.ai.client import LlmClient
 from bot.ai.config import AiConfig
 from bot.ai.service import AiService, build_ai_service
@@ -1381,6 +1382,7 @@ def build_app(
             specs_of=credential_specs, name_secret=secret_name, now=clock.now,
             journal=journal, public_ip=_public_ip,
             license_problem=license_manager.check_adapter if license_manager else None,
+            accounts=_AccountSink(account_registry, mode),
         )  # fmt: skip
         dashboard = create_dashboard(
             plane,
@@ -1423,6 +1425,36 @@ def _create_adapter(
     if setting.paper is not None:
         kwargs["paper"] = setting.paper
     return reg.create_for_mode(setting.adapter, mode, **kwargs)
+
+
+class _AccountSink:
+    """Records a freshly connected broker as one of the customer's accounts, after the licence agrees."""
+
+    def __init__(self, registry: AccountRegistry, mode: Mode) -> None:
+        self._registry, self._mode = registry, mode
+
+    def check(self, label: str, adapter: str, live: bool) -> str | None:
+        if label in self._registry:
+            return None  # replacing the details of an account that exists
+        return self._registry.license_refusal([*self._registry.entries(), (label, adapter)])
+
+    def add(self, label: str, adapter: str, live: bool, user: str, at: datetime) -> None:
+        if label in self._registry:
+            return
+        from bot.accounts import Account, Attestation  # noqa: PLC0415
+
+        attestation = Attestation(who=user, at=at) if self._mode is Mode.LIVE else None
+        self._registry.add(
+            Account(
+                account_id=label,
+                broker=adapter,
+                display_name=label,
+                color=ACCOUNT_COLORS[len(self._registry) % len(ACCOUNT_COLORS)],  # type: ignore[arg-type]
+                mode=self._mode,
+                owner_attestation=attestation,
+                created_at=at,
+            )
+        )
 
 
 def _account_registry(

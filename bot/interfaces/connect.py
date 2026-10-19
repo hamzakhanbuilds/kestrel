@@ -28,7 +28,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 import yaml
 
@@ -75,6 +75,16 @@ GENERIC_FIXES: list[tuple[str, str]] = [
     ),
 ]
 FALLBACK_FIX = "The broker answered with something unexpected. If it happens again, check the broker's status page or ask the seller."
+
+
+class AccountSink(Protocol):
+    """Where a newly connected broker is recorded as one of the customer's accounts (the licence is checked first)."""
+
+    def check(self, label: str, adapter: str, live: bool) -> str | None:
+        """Why another account cannot be added (``None`` when it can)."""
+        ...
+
+    def add(self, label: str, adapter: str, live: bool, user: str, at: datetime) -> None: ...
 
 
 class ConnectError(RuntimeError):
@@ -132,7 +142,9 @@ class BrokerConnector:
         license_problem: Callable[[str], str | None] | None = None,
         public_ip: Callable[[], Awaitable[str | None]] | None = None,
         timeout: float = 25.0,
+        accounts: AccountSink | None = None,
     ) -> None:
+        self._accounts = accounts
         self.registry, self.config_path, self._write_secret, self._now = (
             registry,
             Path(config_path),
@@ -371,11 +383,21 @@ class BrokerConnector:
             self._pending.pop(key).credentials.clear()
 
     # ------------------------------------------------------------------ step 2: save (only after a passing test)
-    def save(self, *, user: str, pending: str, instruments: list[str]) -> dict[str, Any]:
+    def save(
+        self, *, user: str, pending: str, instruments: list[str], owner_attested: bool = False
+    ) -> dict[str, Any]:
         self._sweep()
         p = self._pending.get(pending)
         if p is None or p.user != user:
             raise ConnectError("That test has expired. Test the connection again, then save.")
+        if self._accounts is not None:
+            if p.live and not owner_attested:
+                raise ConnectError(
+                    "Please confirm that this account is yours and that you are trading your own money."
+                )
+            refusal = self._accounts.check(p.label, p.adapter, p.live)
+            if refusal:
+                raise ConnectError(refusal)  # nothing has been stored yet
         cleaned = [i.strip() for i in instruments if i.strip()]
         if len(cleaned) > 200 or any(
             len(i) > 64 or not all(c.isalnum() or c in ":-._/" for c in i) for i in cleaned
@@ -401,10 +423,13 @@ class BrokerConnector:
             },
             practice=not p.live,
         )
+        if self._accounts is not None:
+            self._accounts.add(p.label, p.adapter, p.live, user, self._now())
         if self.journal is not None:
             self.journal.append(
                 NewEvent(
                     event_type=EventType.CONFIG_CHANGE,
+                    account_id=p.label,
                     payload={
                         "broker_connected": {
                             "label": p.label,

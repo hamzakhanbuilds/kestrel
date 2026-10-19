@@ -219,6 +219,7 @@ class BrokerTestBody(CodeBody):
 
 class BrokerConnectBody(_Strict):
     pending: str = Field(max_length=64)
+    owner_attested: bool = False
     instruments: list[str] = Field(default_factory=list, max_length=200)
 
 
@@ -619,7 +620,12 @@ def create_dashboard(
         """Save a connection that just passed its test: details to the keychain or secrets file, the broker into config.yaml."""
         conn = need_connector()
         try:
-            result = conn.save(user=s.user, pending=body.pending, instruments=body.instruments)
+            result = conn.save(
+                user=s.user,
+                pending=body.pending,
+                instruments=body.instruments,
+                owner_attested=body.owner_attested,
+            )
         except ConnectError as exc:
             raise HTTPException(400, str(exc)) from None
         record("broker_saved", user=s.user, label=result["label"])
