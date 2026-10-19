@@ -16,7 +16,7 @@ dashboard route and CLI command and fails when one is missing.  Rules:
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from enum import Enum
@@ -40,6 +40,7 @@ from bot.core.clock import Clock
 from bot.core.enums import Mode
 from bot.core.journal import EventType, Journal, NewEvent
 from bot.core.money import Money
+from bot.interfaces.explain import explain_event
 from bot.interfaces.modes import ModeController, OpenPositionInfo, SwitchResult
 from bot.interfaces.preflight import PreflightReport
 from bot.learning.loop import AllocationBook
@@ -453,6 +454,46 @@ class ControlPlane:
             {"seq": e.seq, "ts": e.ts, "type": e.event_type.value, "payload": e.payload}
             for e in events
         ]
+
+    def activity(
+        self,
+        *,
+        limit: int = 40,
+        category: str | None = None,
+        include_hidden: bool = False,
+        before_seq: int | None = None,
+    ) -> dict[str, Any]:
+        """The journal as plain sentences, newest first (Task 8). Each entry is a deterministic explanation of one
+        event: what happened, why, and what the customer can do, with a link back to the event it came from."""
+        window = 600  # the most recent events scanned; the journal is append-only with contiguous sequence numbers
+        last = self.journal.count_events()
+        since = max(0, (before_seq - 1 if before_seq else last) - window)
+        stored = self.journal.events(since_seq=since, limit=window)
+        out: list[dict[str, Any]] = []
+        for e in reversed(stored):
+            if before_seq and e.seq >= before_seq:
+                continue
+            x = explain_event(
+                {
+                    "seq": e.seq,
+                    "ts": e.ts.isoformat(),
+                    "type": e.event_type.value,
+                    "phase": e.phase.value if e.phase else None,
+                    "entity_type": e.entity_type,
+                    "payload": e.payload,
+                },
+                currency=self.system.base_currency,
+            )
+            if (x.hidden and not include_hidden) or (category and x.category != category):
+                continue
+            out.append(asdict(x))
+            if len(out) >= max(1, min(limit, 200)):
+                break
+        return {
+            "items": out,
+            "currency": self.system.base_currency,
+            "as_of": self.clock.now().isoformat(),
+        }
 
     def allocation(self) -> dict[str, Any]:
         if self.allocations is None:

@@ -1,0 +1,1441 @@
+[
+ {
+  "seq": 1,
+  "ts": "2026-10-19T06:35:06.279052+00:00",
+  "type": "system",
+  "phase": null,
+  "entity_type": "oms",
+  "strategy_id": null,
+  "payload": {
+   "failed_adapters": {},
+   "ready": true,
+   "rebuilt": [],
+   "resolved_intents": 0
+  }
+ },
+ {
+  "seq": 2,
+  "ts": "2026-10-19T06:35:13.715224+00:00",
+  "type": "state_change",
+  "phase": null,
+  "entity_type": "state",
+  "strategy_id": null,
+  "payload": {
+   "value": {
+    "currency": "USDT",
+    "day": "2026-10-19",
+    "day_start": "25000",
+    "hwm": "25000",
+    "strategies": {},
+    "week": "2026-W43",
+    "week_start": "25000"
+   },
+   "version": 1
+  }
+ },
+ {
+  "seq": 3,
+  "ts": "2026-10-19T06:35:13.701232+00:00",
+  "type": "risk_decision",
+  "phase": null,
+  "entity_type": "decision",
+  "strategy_id": "demo_strategy",
+  "payload": {
+   "checks": [
+    {
+     "details": {},
+     "fault": false,
+     "name": "inputs",
+     "outcome": "pass",
+     "reason": ""
+    },
+    {
+     "details": {
+      "equity": "25000",
+      "kill_switch": "armed"
+     },
+     "fault": false,
+     "name": "mode_and_state",
+     "outcome": "pass",
+     "reason": ""
+    },
+    {
+     "details": {},
+     "fault": false,
+     "name": "instrument",
+     "outcome": "pass",
+     "reason": ""
+    },
+    {
+     "details": {},
+     "fault": false,
+     "name": "market_rules",
+     "outcome": "pass",
+     "reason": ""
+    },
+    {
+     "details": {
+      "distance": "2074.07",
+      "entry": "63329.13",
+      "stop": "61255.06"
+     },
+     "fault": false,
+     "name": "stop",
+     "outcome": "pass",
+     "reason": ""
+    },
+    {
+     "details": {
+      "effective_risk_pct": "0.5",
+      "equity": "25000",
+      "limited_by": "risk_budget",
+      "multipliers": "ramp=1 vol=1 alloc=1",
+      "note": "no ramp-up in paper mode; normal volatility",
+      "per_unit_risk_base": "2074.07",
+      "quantity": "0.0602",
+      "raw_quantity": "0.0602679755263804982474072716928551109653965391717733731262686",
+      "requires_slicing": "False",
+      "risk_at_stop": "124.859014",
+      "risk_budget": "125.0",
+      "risk_pct_limit": "0.5",
+      "stop_distance": "2074.07"
+     },
+     "fault": false,
+     "name": "sizing",
+     "outcome": "pass",
+     "reason": ""
+    },
+    {
+     "details": {},
+     "fault": false,
+     "name": "exposure",
+     "outcome": "fail",
+     "reason": "CRYPTO:BTC-USDT exposure would be 15.25% of equity (limit 15%)"
+    },
+    {
+     "details": {},
+     "fault": false,
+     "name": "margin",
+     "outcome": "not_run",
+     "reason": ""
+    },
+    {
+     "details": {},
+     "fault": false,
+     "name": "cash_settlement",
+     "outcome": "not_run",
+     "reason": ""
+    },
+    {
+     "details": {},
+     "fault": false,
+     "name": "fat_finger",
+     "outcome": "not_run",
+     "reason": ""
+    },
+    {
+     "details": {},
+     "fault": false,
+     "name": "order_rate",
+     "outcome": "not_run",
+     "reason": ""
+    },
+    {
+     "details": {},
+     "fault": false,
+     "name": "duplicate",
+     "outcome": "not_run",
+     "reason": ""
+    },
+    {
+     "details": {},
+     "fault": false,
+     "name": "event_blackout",
+     "outcome": "not_run",
+     "reason": ""
+    },
+    {
+     "details": {},
+     "fault": false,
+     "name": "correlation",
+     "outcome": "not_run",
+     "reason": ""
+    },
+    {
+     "details": {},
+     "fault": false,
+     "name": "options",
+     "outcome": "not_run",
+     "reason": ""
+    }
+   ],
+   "decision": {
+    "approved": false,
+    "fault": false,
+    "kind": "entry",
+    "orders": [],
+    "reason": "CRYPTO:BTC-USDT exposure would be 15.25% of equity (limit 15%)",
+    "rejected_by": "exposure",
+    "shadow_would_approve": null
+   },
+   "inputs": {
+    "context": {
+     "adapter": "paper",
+     "adv": "200000",
+     "allocator_weight": "1",
+     "atr": "877.6837494874800612351865486",
+     "circuit_lock": "none",
+     "equity_base": "25000",
+     "freshness": "fresh",
+     "halted": false,
+     "instrument": "CRYPTO:BTC-USDT",
+     "mode": "paper",
+     "now": "2026-10-19T06:35:13.701232+00:00",
+     "pending_orders": [],
+     "positions": {},
+     "product": "CASH",
+     "quote": {
+      "ask": "63265.85841485497533905477713",
+      "ask_size": null,
+      "bid": "63202.62417356076746765142403",
+      "bid_size": null,
+      "exchange_ts": "2026-10-19T06:35:13.605107Z",
+      "instrument_key": "CRYPTO:BTC-USDT",
+      "last": "63234.24129420787140335310058",
+      "last_size": null,
+      "receive_ts": "2026-10-19T06:35:13.605107Z",
+      "volume": null
+     },
+     "trading_day": "2026-10-19",
+     "volatility_percentile": "9.243697478991596638655462185"
+    },
+    "request": {
+     "client_order_id": "P-01M59DY4XN2G9YBKJWJ0BYCKAP",
+     "created_at": "2026-10-19T06:35:13.701232Z",
+     "expire_at": null,
+     "instrument": {
+      "asset_class": "CRYPTO",
+      "currency": "USDT",
+      "exchange": "CRYPTO",
+      "expiry": null,
+      "option_type": null,
+      "strike": null,
+      "symbol": "BTC-USDT",
+      "underlying": null
+     },
+     "limit_price": "63329.13",
+     "mode": "paper",
+     "order_type": "LIMIT",
+     "parent_client_order_id": null,
+     "product": "CASH",
+     "quantity": "0.0602",
+     "reduce_only": false,
+     "side": "BUY",
+     "signal_id": "01M59DY4X03ACR7HHNG2NWFVHJ",
+     "stop_price": null,
+     "strategy_id": "demo_strategy",
+     "strategy_version": "1.0",
+     "time_in_force": "DAY",
+     "trail_amount": null
+    },
+    "signal": {
+     "confidence": null,
+     "created_at": "2026-10-19T06:35:13.696676Z",
+     "entry_price": "63329.13",
+     "entry_type": "LIMIT",
+     "expires_at": null,
+     "instrument": {
+      "asset_class": "CRYPTO",
+      "currency": "USDT",
+      "exchange": "CRYPTO",
+      "expiry": null,
+      "option_type": null,
+      "strike": null,
+      "symbol": "BTC-USDT",
+      "underlying": null
+     },
+     "reason": "soak entry",
+     "side": "BUY",
+     "signal_id": "01M59DY4X03ACR7HHNG2NWFVHJ",
+     "stop_price": "61255.06",
+     "strategy_id": "demo_strategy",
+     "strategy_version": "1.0",
+     "target_price": null,
+     "timeframe": null
+    },
+    "spread": null
+   },
+   "limits_profile": "balanced",
+   "limits_sha256": "77a24c0ead8161156e3519fa8d759b8af905630b2ae15cfa416c3bdb0c1a830f",
+   "sizing": {
+    "effective_risk_pct": "0.5",
+    "equity": "25000",
+    "limited_by": "risk_budget",
+    "multipliers": "ramp=1 vol=1 alloc=1",
+    "per_unit_risk_base": "2074.07",
+    "quantity": "0.0602",
+    "raw_quantity": "0.0602679755263804982474072716928551109653965391717733731262686",
+    "risk_at_stop": "124.859014",
+    "risk_budget": "125.0",
+    "risk_pct_limit": "0.5",
+    "stop_distance": "2074.07"
+   }
+  }
+ },
+ {
+  "seq": 4,
+  "ts": "2026-10-19T06:35:13.721940+00:00",
+  "type": "risk_decision",
+  "phase": null,
+  "entity_type": "decision",
+  "strategy_id": "demo_strategy",
+  "payload": {
+   "checks": [
+    {
+     "details": {},
+     "fault": false,
+     "name": "inputs",
+     "outcome": "pass",
+     "reason": ""
+    },
+    {
+     "details": {
+      "equity": "25000",
+      "kill_switch": "armed"
+     },
+     "fault": false,
+     "name": "mode_and_state",
+     "outcome": "pass",
+     "reason": ""
+    },
+    {
+     "details": {},
+     "fault": false,
+     "name": "instrument",
+     "outcome": "pass",
+     "reason": ""
+    },
+    {
+     "details": {},
+     "fault": false,
+     "name": "market_rules",
+     "outcome": "pass",
+     "reason": ""
+    },
+    {
+     "details": {
+      "distance": "151.69",
+      "entry": "3056.02",
+      "stop": "2904.33"
+     },
+     "fault": false,
+     "name": "stop",
+     "outcome": "pass",
+     "reason": ""
+    },
+    {
+     "details": {
+      "effective_risk_pct": "0.5",
+      "equity": "25000",
+      "limited_by": "risk_budget",
+      "multipliers": "ramp=1 vol=1 alloc=1",
+      "note": "no ramp-up in paper mode; normal volatility",
+      "per_unit_risk_base": "151.69",
+      "quantity": "0.8240",
+      "raw_quantity": "0.824049047399301206407805392576966181027094732678489023666688",
+      "requires_slicing": "False",
+      "risk_at_stop": "124.992560",
+      "risk_budget": "125.0",
+      "risk_pct_limit": "0.5",
+      "stop_distance": "151.69"
+     },
+     "fault": false,
+     "name": "sizing",
+     "outcome": "pass",
+     "reason": ""
+    },
+    {
+     "details": {
+      "gross_x": "0.1007",
+      "instrument_pct": "10.0726",
+      "leverage_x": "0.0000",
+      "net_x": "0.1007",
+      "open_positions": "1"
+     },
+     "fault": false,
+     "name": "exposure",
+     "outcome": "pass",
+     "reason": ""
+    },
+    {
+     "details": {},
+     "fault": false,
+     "name": "margin",
+     "outcome": "skipped",
+     "reason": "skipped"
+    },
+    {
+     "details": {
+      "available_cash": "25000.00",
+      "required_cash": "2543.34"
+     },
+     "fault": false,
+     "name": "cash_settlement",
+     "outcome": "pass",
+     "reason": ""
+    },
+    {
+     "details": {},
+     "fault": false,
+     "name": "fat_finger",
+     "outcome": "pass",
+     "reason": ""
+    },
+    {
+     "details": {},
+     "fault": false,
+     "name": "order_rate",
+     "outcome": "pass",
+     "reason": ""
+    },
+    {
+     "details": {},
+     "fault": false,
+     "name": "duplicate",
+     "outcome": "pass",
+     "reason": ""
+    },
+    {
+     "details": {},
+     "fault": false,
+     "name": "event_blackout",
+     "outcome": "pass",
+     "reason": ""
+    },
+    {
+     "details": {},
+     "fault": false,
+     "name": "correlation",
+     "outcome": "pass",
+     "reason": ""
+    },
+    {
+     "details": {},
+     "fault": false,
+     "name": "options",
+     "outcome": "skipped",
+     "reason": "skipped"
+    }
+   ],
+   "decision": {
+    "approved": true,
+    "fault": false,
+    "kind": "entry",
+    "orders": [
+     {
+      "client_order_id": "P-01M59DY4XZSV6Q9YQX0DWQGXZ6",
+      "quantity": "0.8240",
+      "requires_slicing": false,
+      "token_expires": "2026-10-19T06:35:43.721940+00:00"
+     }
+    ],
+    "reason": "approved",
+    "rejected_by": null,
+    "shadow_would_approve": null
+   },
+   "inputs": {
+    "context": {
+     "adapter": "paper",
+     "adv": "200000",
+     "allocator_weight": "1",
+     "atr": "43.45837028610363070531238101",
+     "circuit_lock": "none",
+     "equity_base": "25000",
+     "freshness": "fresh",
+     "halted": false,
+     "instrument": "CRYPTO:ETH-USDT",
+     "mode": "paper",
+     "now": "2026-10-19T06:35:13.721940+00:00",
+     "pending_orders": [],
+     "positions": {},
+     "product": "CASH",
+     "quote": {
+      "ask": "3052.964745073052591514735472",
+      "ask_size": null,
+      "bid": "3049.913306047492319059448380",
+      "bid_size": null,
+      "exchange_ts": "2026-10-19T06:35:13.605107Z",
+      "instrument_key": "CRYPTO:ETH-USDT",
+      "last": "3051.439025560272455287091926",
+      "last_size": null,
+      "receive_ts": "2026-10-19T06:35:13.605107Z",
+      "volume": null
+     },
+     "trading_day": "2026-10-19",
+     "volatility_percentile": "16.80672268907563025210084034"
+    },
+    "request": {
+     "client_order_id": "P-01M59DY4XZSV6Q9YQX0DWQGXZ6",
+     "created_at": "2026-10-19T06:35:13.721940Z",
+     "expire_at": null,
+     "instrument": {
+      "asset_class": "CRYPTO",
+      "currency": "USDT",
+      "exchange": "CRYPTO",
+      "expiry": null,
+      "option_type": null,
+      "strike": null,
+      "symbol": "ETH-USDT",
+      "underlying": null
+     },
+     "limit_price": "3056.02",
+     "mode": "paper",
+     "order_type": "LIMIT",
+     "parent_client_order_id": null,
+     "product": "CASH",
+     "quantity": "0.8240",
+     "reduce_only": false,
+     "side": "BUY",
+     "signal_id": "01M59DY4XS4G2QSFYP6WCPX5PQ",
+     "stop_price": null,
+     "strategy_id": "demo_strategy",
+     "strategy_version": "1.0",
+     "time_in_force": "DAY",
+     "trail_amount": null
+    },
+    "signal": {
+     "confidence": null,
+     "created_at": "2026-10-19T06:35:13.721044Z",
+     "entry_price": "3056.02",
+     "entry_type": "LIMIT",
+     "expires_at": null,
+     "instrument": {
+      "asset_class": "CRYPTO",
+      "currency": "USDT",
+      "exchange": "CRYPTO",
+      "expiry": null,
+      "option_type": null,
+      "strike": null,
+      "symbol": "ETH-USDT",
+      "underlying": null
+     },
+     "reason": "soak entry",
+     "side": "BUY",
+     "signal_id": "01M59DY4XS4G2QSFYP6WCPX5PQ",
+     "stop_price": "2904.33",
+     "strategy_id": "demo_strategy",
+     "strategy_version": "1.0",
+     "target_price": null,
+     "timeframe": null
+    },
+    "spread": null
+   },
+   "limits_profile": "balanced",
+   "limits_sha256": "77a24c0ead8161156e3519fa8d759b8af905630b2ae15cfa416c3bdb0c1a830f",
+   "sizing": {
+    "effective_risk_pct": "0.5",
+    "equity": "25000",
+    "limited_by": "risk_budget",
+    "multipliers": "ramp=1 vol=1 alloc=1",
+    "per_unit_risk_base": "151.69",
+    "quantity": "0.8240",
+    "raw_quantity": "0.824049047399301206407805392576966181027094732678489023666688",
+    "risk_at_stop": "124.992560",
+    "risk_budget": "125.0",
+    "risk_pct_limit": "0.5",
+    "stop_distance": "151.69"
+   }
+  }
+ },
+ {
+  "seq": 5,
+  "ts": "2026-10-19T06:35:13.738855+00:00",
+  "type": "order_submit",
+  "phase": "intent",
+  "entity_type": "order",
+  "strategy_id": "demo_strategy",
+  "payload": {
+   "adapter": "paper",
+   "client_order_id": "P-01M59DY4XZSV6Q9YQX0DWQGXZ6",
+   "compliance": {},
+   "instrument": "CRYPTO:ETH-USDT",
+   "kind": "entry",
+   "order_type": "LIMIT",
+   "quantity": "0.8240",
+   "side": "BUY"
+  }
+ },
+ {
+  "seq": 6,
+  "ts": "2026-10-19T06:35:13.740780+00:00",
+  "type": "order_submit",
+  "phase": "done",
+  "entity_type": "order",
+  "strategy_id": "demo_strategy",
+  "payload": {
+   "broker_order_id": "paper-1",
+   "status": "ACKNOWLEDGED"
+  }
+ },
+ {
+  "seq": 7,
+  "ts": "2026-10-19T06:35:13.752413+00:00",
+  "type": "order_submit",
+  "phase": "intent",
+  "entity_type": "order",
+  "strategy_id": "demo_strategy",
+  "payload": {
+   "adapter": "paper",
+   "client_order_id": "P-01M59DY4YPD92EK258YG9WFDVF",
+   "compliance": {},
+   "instrument": "CRYPTO:ETH-USDT",
+   "kind": "stop",
+   "order_type": "STOP",
+   "quantity": "0.8240",
+   "side": "SELL"
+  }
+ },
+ {
+  "seq": 19,
+  "ts": "2026-10-19T06:35:16.880928+00:00",
+  "type": "risk_decision",
+  "phase": null,
+  "entity_type": "decision",
+  "strategy_id": "demo_strategy",
+  "payload": {
+   "checks": [
+    {
+     "details": {},
+     "fault": false,
+     "name": "inputs",
+     "outcome": "pass",
+     "reason": ""
+    },
+    {
+     "details": {},
+     "fault": false,
+     "name": "exit_state",
+     "outcome": "pass",
+     "reason": ""
+    },
+    {
+     "details": {},
+     "fault": false,
+     "name": "exit_integrity",
+     "outcome": "pass",
+     "reason": ""
+    },
+    {
+     "details": {},
+     "fault": false,
+     "name": "market_rules",
+     "outcome": "pass",
+     "reason": ""
+    },
+    {
+     "details": {},
+     "fault": false,
+     "name": "fat_finger",
+     "outcome": "pass",
+     "reason": ""
+    },
+    {
+     "details": {},
+     "fault": false,
+     "name": "order_rate",
+     "outcome": "pass",
+     "reason": ""
+    }
+   ],
+   "decision": {
+    "approved": true,
+    "fault": false,
+    "kind": "exit",
+    "orders": [
+     {
+      "client_order_id": "P-01M59DY80GVNJ49YVAVK4VWRPQ",
+      "quantity": "0.8240",
+      "requires_slicing": false,
+      "token_expires": "2026-10-19T06:35:46.880928+00:00"
+     }
+    ],
+    "reason": "approved",
+    "rejected_by": null,
+    "shadow_would_approve": null
+   },
+   "inputs": {
+    "context": {
+     "adapter": "paper",
+     "adv": "200000",
+     "allocator_weight": "1",
+     "atr": "43.58181658265278981725577718",
+     "circuit_lock": "none",
+     "equity_base": null,
+     "freshness": "fresh",
+     "halted": false,
+     "instrument": "CRYPTO:ETH-USDT",
+     "mode": "paper",
+     "now": "2026-10-19T06:35:16.880928+00:00",
+     "pending_orders": [],
+     "positions": {
+      "CRYPTO:ETH-USDT": "0.8240",
+      "CRYPTO:LINK-USDT": "227.2727",
+      "CRYPTO:SOL-USDT": "17.9856"
+     },
+     "product": "CASH",
+     "quote": {
+      "ask": "3059.332242143786250410765865",
+      "ask_size": null,
+      "bid": "3056.274438803312700935092935",
+      "bid_size": null,
+      "exchange_ts": "2026-10-19T06:35:16.833155Z",
+      "instrument_key": "CRYPTO:ETH-USDT",
+      "last": "3057.803340473549475672929400",
+      "last_size": null,
+      "receive_ts": "2026-10-19T06:35:16.833155Z",
+      "volume": null
+     },
+     "trading_day": "2026-10-19",
+     "volatility_percentile": "46.21848739495798319327731092"
+    },
+    "request": {
+     "client_order_id": "P-01M59DY80GVNJ49YVAVK4VWRPQ",
+     "created_at": "2026-10-19T06:35:16.880869Z",
+     "expire_at": null,
+     "instrument": {
+      "asset_class": "CRYPTO",
+      "currency": "USDT",
+      "exchange": "CRYPTO",
+      "expiry": null,
+      "option_type": null,
+      "strike": null,
+      "symbol": "ETH-USDT",
+      "underlying": null
+     },
+     "limit_price": null,
+     "mode": "paper",
+     "order_type": "MARKET",
+     "parent_client_order_id": null,
+     "product": "CASH",
+     "quantity": "0.8240",
+     "reduce_only": true,
+     "side": "SELL",
+     "signal_id": null,
+     "stop_price": null,
+     "strategy_id": "demo_strategy",
+     "strategy_version": "exit",
+     "time_in_force": "DAY",
+     "trail_amount": null
+    },
+    "signal": null,
+    "spread": null
+   },
+   "limits_profile": "balanced",
+   "limits_sha256": "77a24c0ead8161156e3519fa8d759b8af905630b2ae15cfa416c3bdb0c1a830f",
+   "sizing": null
+  }
+ },
+ {
+  "seq": 20,
+  "ts": "2026-10-19T06:35:16.893552+00:00",
+  "type": "system",
+  "phase": null,
+  "entity_type": "exit",
+  "strategy_id": null,
+  "payload": {
+   "instrument": "CRYPTO:ETH-USDT",
+   "quantity": "0.8240",
+   "reason": "soak cycle exit"
+  }
+ },
+ {
+  "seq": 21,
+  "ts": "2026-10-19T06:35:16.899086+00:00",
+  "type": "order_submit",
+  "phase": "intent",
+  "entity_type": "order",
+  "strategy_id": "demo_strategy",
+  "payload": {
+   "adapter": "paper",
+   "client_order_id": "P-01M59DY80GVNJ49YVAVK4VWRPQ",
+   "compliance": {},
+   "instrument": "CRYPTO:ETH-USDT",
+   "kind": "exit",
+   "order_type": "MARKET",
+   "quantity": "0.8240",
+   "side": "SELL"
+  }
+ },
+ {
+  "seq": 23,
+  "ts": "2026-10-19T06:35:16.913659+00:00",
+  "type": "system",
+  "phase": null,
+  "entity_type": "trade",
+  "strategy_id": "demo_strategy",
+  "payload": {
+   "kind": "trade_closed",
+   "pnl_base": {
+    "amount": "2.727187633734330162374549512",
+    "currency": "USDT"
+   }
+  }
+ },
+ {
+  "seq": 341,
+  "ts": "2026-10-19T06:36:02.457088+00:00",
+  "type": "risk_decision",
+  "phase": null,
+  "entity_type": "decision",
+  "strategy_id": "demo_strategy",
+  "payload": {
+   "checks": [
+    {
+     "details": {},
+     "fault": false,
+     "name": "inputs",
+     "outcome": "pass",
+     "reason": ""
+    },
+    {
+     "details": {},
+     "fault": false,
+     "name": "exit_state",
+     "outcome": "pass",
+     "reason": ""
+    },
+    {
+     "details": {},
+     "fault": false,
+     "name": "exit_integrity",
+     "outcome": "pass",
+     "reason": ""
+    },
+    {
+     "details": {},
+     "fault": false,
+     "name": "market_rules",
+     "outcome": "pass",
+     "reason": ""
+    },
+    {
+     "details": {},
+     "fault": false,
+     "name": "fat_finger",
+     "outcome": "pass",
+     "reason": ""
+    },
+    {
+     "details": {},
+     "fault": false,
+     "name": "order_rate",
+     "outcome": "fail",
+     "reason": "order rate limit: 60 orders per minute reached"
+    }
+   ],
+   "decision": {
+    "approved": false,
+    "fault": false,
+    "kind": "exit",
+    "orders": [],
+    "reason": "order rate limit: 60 orders per minute reached",
+    "rejected_by": "order_rate",
+    "shadow_would_approve": null
+   },
+   "inputs": {
+    "context": {
+     "adapter": "paper",
+     "adv": "200000",
+     "allocator_weight": "1",
+     "atr": "43.51985779305751243161019304",
+     "circuit_lock": "none",
+     "equity_base": null,
+     "freshness": "fresh",
+     "halted": false,
+     "instrument": "CRYPTO:ETH-USDT",
+     "mode": "paper",
+     "now": "2026-10-19T06:36:02.457088+00:00",
+     "pending_orders": [],
+     "positions": {
+      "CRYPTO:ETH-USDT": "0.9039",
+      "CRYPTO:LINK-USDT": "211.4723",
+      "CRYPTO:SOL-USDT": "11.0414"
+     },
+     "product": "CASH",
+     "quote": {
+      "ask": "3134.475548122996855762762210",
+      "ask_size": null,
+      "bid": "3131.342639029420647011375142",
+      "bid_size": null,
+      "exchange_ts": "2026-10-19T06:36:02.409129Z",
+      "instrument_key": "CRYPTO:ETH-USDT",
+      "last": "3132.909093576208751387068676",
+      "last_size": null,
+      "receive_ts": "2026-10-19T06:36:02.409129Z",
+      "volume": null
+     },
+     "trading_day": "2026-10-19",
+     "volatility_percentile": "57.98319327731092436974789916"
+    },
+    "request": {
+     "client_order_id": "P-01M59DZMGRP2R58EZEAHWTMCA0",
+     "created_at": "2026-10-19T06:36:02.456955Z",
+     "expire_at": null,
+     "instrument": {
+      "asset_class": "CRYPTO",
+      "currency": "USDT",
+      "exchange": "CRYPTO",
+      "expiry": null,
+      "option_type": null,
+      "strike": null,
+      "symbol": "ETH-USDT",
+      "underlying": null
+     },
+     "limit_price": null,
+     "mode": "paper",
+     "order_type": "MARKET",
+     "parent_client_order_id": null,
+     "product": "CASH",
+     "quantity": "0.9039",
+     "reduce_only": true,
+     "side": "SELL",
+     "signal_id": null,
+     "stop_price": null,
+     "strategy_id": "demo_strategy",
+     "strategy_version": "exit",
+     "time_in_force": "DAY",
+     "trail_amount": null
+    },
+    "signal": null,
+    "spread": null
+   },
+   "limits_profile": "balanced",
+   "limits_sha256": "77a24c0ead8161156e3519fa8d759b8af905630b2ae15cfa416c3bdb0c1a830f",
+   "sizing": null
+  }
+ },
+ {
+  "seq": 344,
+  "ts": "2026-10-19T06:36:04.551380+00:00",
+  "type": "risk_decision",
+  "phase": null,
+  "entity_type": "decision",
+  "strategy_id": "demo_strategy",
+  "payload": {
+   "checks": [
+    {
+     "details": {},
+     "fault": false,
+     "name": "inputs",
+     "outcome": "pass",
+     "reason": ""
+    },
+    {
+     "details": {
+      "equity": "24953.73518568338101543913756",
+      "kill_switch": "armed"
+     },
+     "fault": false,
+     "name": "mode_and_state",
+     "outcome": "pass",
+     "reason": ""
+    },
+    {
+     "details": {},
+     "fault": false,
+     "name": "instrument",
+     "outcome": "pass",
+     "reason": ""
+    },
+    {
+     "details": {},
+     "fault": false,
+     "name": "market_rules",
+     "outcome": "pass",
+     "reason": ""
+    },
+    {
+     "details": {
+      "distance": "2691.73",
+      "entry": "65711.16",
+      "stop": "63019.43"
+     },
+     "fault": false,
+     "name": "stop",
+     "outcome": "pass",
+     "reason": ""
+    },
+    {
+     "details": {
+      "effective_risk_pct": "0.25",
+      "equity": "24953.73518568338101543913756",
+      "limited_by": "risk_budget",
+      "multipliers": "ramp=1 vol=0.5 alloc=1",
+      "note": "no ramp-up in paper mode; volatility breaker (95.79831932773109243697478992th pct)",
+      "per_unit_risk_base": "2691.73",
+      "quantity": "0.0231",
+      "raw_quantity": "0.0231762985010415058488770582116334104832208282405739060009733",
+      "requires_slicing": "False",
+      "risk_at_stop": "62.178963",
+      "risk_budget": "62.3843379642084525385978439",
+      "risk_pct_limit": "0.5",
+      "stop_distance": "2691.73"
+     },
+     "fault": false,
+     "name": "sizing",
+     "outcome": "pass",
+     "reason": ""
+    },
+    {
+     "details": {
+      "gross_x": "0.3548",
+      "instrument_pct": "6.0830",
+      "leverage_x": "0.0000",
+      "net_x": "0.3548",
+      "open_positions": "4"
+     },
+     "fault": false,
+     "name": "exposure",
+     "outcome": "pass",
+     "reason": ""
+    },
+    {
+     "details": {},
+     "fault": false,
+     "name": "margin",
+     "outcome": "skipped",
+     "reason": "skipped"
+    },
+    {
+     "details": {
+      "available_cash": "17668.25",
+      "required_cash": "1533.11"
+     },
+     "fault": false,
+     "name": "cash_settlement",
+     "outcome": "pass",
+     "reason": ""
+    },
+    {
+     "details": {},
+     "fault": false,
+     "name": "fat_finger",
+     "outcome": "pass",
+     "reason": ""
+    },
+    {
+     "details": {},
+     "fault": false,
+     "name": "order_rate",
+     "outcome": "fail",
+     "reason": "order rate limit: 60 orders per minute reached"
+    },
+    {
+     "details": {},
+     "fault": false,
+     "name": "duplicate",
+     "outcome": "not_run",
+     "reason": ""
+    },
+    {
+     "details": {},
+     "fault": false,
+     "name": "event_blackout",
+     "outcome": "not_run",
+     "reason": ""
+    },
+    {
+     "details": {},
+     "fault": false,
+     "name": "correlation",
+     "outcome": "not_run",
+     "reason": ""
+    },
+    {
+     "details": {},
+     "fault": false,
+     "name": "options",
+     "outcome": "not_run",
+     "reason": ""
+    }
+   ],
+   "decision": {
+    "approved": false,
+    "fault": false,
+    "kind": "entry",
+    "orders": [],
+    "reason": "order rate limit: 60 orders per minute reached",
+    "rejected_by": "order_rate",
+    "shadow_would_approve": null
+   },
+   "inputs": {
+    "context": {
+     "adapter": "paper",
+     "adv": "200000",
+     "allocator_weight": "1",
+     "atr": "946.7773050680639965195601386",
+     "circuit_lock": "none",
+     "equity_base": "24953.73518568338101543913756",
+     "freshness": "fresh",
+     "halted": false,
+     "instrument": "CRYPTO:BTC-USDT",
+     "mode": "paper",
+     "now": "2026-10-19T06:36:04.551380+00:00",
+     "pending_orders": [],
+     "positions": {
+      "CRYPTO:ETH-USDT": "0.9039",
+      "CRYPTO:LINK-USDT": "211.4723",
+      "CRYPTO:SOL-USDT": "11.0414"
+     },
+     "product": "CASH",
+     "quote": {
+      "ask": "65645.50653922481987466342980",
+      "ask_size": null,
+      "bid": "65579.89383903568961991614002",
+      "bid_size": null,
+      "exchange_ts": "2026-10-19T06:36:04.431126Z",
+      "instrument_key": "CRYPTO:BTC-USDT",
+      "last": "65612.70018913025474728978491",
+      "last_size": null,
+      "receive_ts": "2026-10-19T06:36:04.431126Z",
+      "volume": null
+     },
+     "trading_day": "2026-10-19",
+     "volatility_percentile": "95.79831932773109243697478992"
+    },
+    "request": {
+     "client_order_id": "P-01M59DZPJNBNMWA5ZSS4JYRCD9",
+     "created_at": "2026-10-19T06:36:04.551380Z",
+     "expire_at": null,
+     "instrument": {
+      "asset_class": "CRYPTO",
+      "currency": "USDT",
+      "exchange": "CRYPTO",
+      "expiry": null,
+      "option_type": null,
+      "strike": null,
+      "symbol": "BTC-USDT",
+      "underlying": null
+     },
+     "limit_price": "65711.16",
+     "mode": "paper",
+     "order_type": "LIMIT",
+     "parent_client_order_id": null,
+     "product": "CASH",
+     "quantity": "0.0231",
+     "reduce_only": false,
+     "side": "BUY",
+     "signal_id": "01M59DZPJ3QTT2X8R9RD5GS39A",
+     "stop_price": null,
+     "strategy_id": "demo_strategy",
+     "strategy_version": "1.0",
+     "time_in_force": "DAY",
+     "trail_amount": null
+    },
+    "signal": {
+     "confidence": null,
+     "created_at": "2026-10-19T06:36:04.547807Z",
+     "entry_price": "65711.16",
+     "entry_type": "LIMIT",
+     "expires_at": null,
+     "instrument": {
+      "asset_class": "CRYPTO",
+      "currency": "USDT",
+      "exchange": "CRYPTO",
+      "expiry": null,
+      "option_type": null,
+      "strike": null,
+      "symbol": "BTC-USDT",
+      "underlying": null
+     },
+     "reason": "soak entry",
+     "side": "BUY",
+     "signal_id": "01M59DZPJ3QTT2X8R9RD5GS39A",
+     "stop_price": "63019.43",
+     "strategy_id": "demo_strategy",
+     "strategy_version": "1.0",
+     "target_price": null,
+     "timeframe": null
+    },
+    "spread": null
+   },
+   "limits_profile": "balanced",
+   "limits_sha256": "77a24c0ead8161156e3519fa8d759b8af905630b2ae15cfa416c3bdb0c1a830f",
+   "sizing": {
+    "effective_risk_pct": "0.25",
+    "equity": "24953.73518568338101543913756",
+    "limited_by": "risk_budget",
+    "multipliers": "ramp=1 vol=0.5 alloc=1",
+    "per_unit_risk_base": "2691.73",
+    "quantity": "0.0231",
+    "raw_quantity": "0.0231762985010415058488770582116334104832208282405739060009733",
+    "risk_at_stop": "62.178963",
+    "risk_budget": "62.3843379642084525385978439",
+    "risk_pct_limit": "0.5",
+    "stop_distance": "2691.73"
+   }
+  }
+ },
+ {
+  "seq": 454,
+  "ts": "2026-10-19T06:36:25.339303+00:00",
+  "type": "risk_decision",
+  "phase": null,
+  "entity_type": "decision",
+  "strategy_id": "demo_strategy",
+  "payload": {
+   "checks": [
+    {
+     "details": {},
+     "fault": false,
+     "name": "inputs",
+     "outcome": "pass",
+     "reason": ""
+    },
+    {
+     "details": {
+      "equity": "24941.48945301192368677896510",
+      "kill_switch": "armed"
+     },
+     "fault": false,
+     "name": "mode_and_state",
+     "outcome": "pass",
+     "reason": ""
+    },
+    {
+     "details": {},
+     "fault": false,
+     "name": "instrument",
+     "outcome": "pass",
+     "reason": ""
+    },
+    {
+     "details": {},
+     "fault": false,
+     "name": "market_rules",
+     "outcome": "pass",
+     "reason": ""
+    },
+    {
+     "details": {
+      "distance": "0.58",
+      "entry": "13.87",
+      "stop": "13.29"
+     },
+     "fault": false,
+     "name": "stop",
+     "outcome": "pass",
+     "reason": ""
+    },
+    {
+     "details": {
+      "effective_risk_pct": "0.5",
+      "equity": "24941.48945301192368677896510",
+      "limited_by": "risk_budget",
+      "multipliers": "ramp=1 vol=1 alloc=1",
+      "note": "no ramp-up in paper mode; normal volatility",
+      "per_unit_risk_base": "0.58",
+      "quantity": "215.0128",
+      "raw_quantity": "215.012840112171755920508319827586206896551724137931034482758",
+      "requires_slicing": "False",
+      "risk_at_stop": "124.707424",
+      "risk_budget": "124.7074472650596184338948255",
+      "risk_pct_limit": "0.5",
+      "stop_distance": "0.58"
+     },
+     "fault": false,
+     "name": "sizing",
+     "outcome": "pass",
+     "reason": ""
+    },
+    {
+     "details": {
+      "gross_x": "0.4813",
+      "instrument_pct": "11.9569",
+      "leverage_x": "0.0000",
+      "net_x": "0.4813",
+      "open_positions": "4"
+     },
+     "fault": false,
+     "name": "exposure",
+     "outcome": "pass",
+     "reason": ""
+    },
+    {
+     "details": {},
+     "fault": false,
+     "name": "margin",
+     "outcome": "skipped",
+     "reason": "skipped"
+    },
+    {
+     "details": {
+      "available_cash": "15783.11",
+      "required_cash": "3012.05"
+     },
+     "fault": false,
+     "name": "cash_settlement",
+     "outcome": "pass",
+     "reason": ""
+    },
+    {
+     "details": {},
+     "fault": false,
+     "name": "fat_finger",
+     "outcome": "pass",
+     "reason": ""
+    },
+    {
+     "details": {},
+     "fault": false,
+     "name": "order_rate",
+     "outcome": "pass",
+     "reason": ""
+    },
+    {
+     "details": {},
+     "fault": false,
+     "name": "duplicate",
+     "outcome": "fail",
+     "reason": "duplicate order: same instrument, side, quantity and strategy approved 0:00:05.290384 ago (window 0:00:10)"
+    },
+    {
+     "details": {},
+     "fault": false,
+     "name": "event_blackout",
+     "outcome": "not_run",
+     "reason": ""
+    },
+    {
+     "details": {},
+     "fault": false,
+     "name": "correlation",
+     "outcome": "not_run",
+     "reason": ""
+    },
+    {
+     "details": {},
+     "fault": false,
+     "name": "options",
+     "outcome": "not_run",
+     "reason": ""
+    }
+   ],
+   "decision": {
+    "approved": false,
+    "fault": false,
+    "kind": "entry",
+    "orders": [],
+    "reason": "duplicate order: same instrument, side, quantity and strategy approved 0:00:05.290384 ago (window 0:00:10)",
+    "rejected_by": "duplicate",
+    "shadow_would_approve": null
+   },
+   "inputs": {
+    "context": {
+     "adapter": "paper",
+     "adv": "200000",
+     "allocator_weight": "1",
+     "atr": "0.1777181189768274603147755316",
+     "circuit_lock": "none",
+     "equity_base": "24941.48945301192368677896510",
+     "freshness": "fresh",
+     "halted": false,
+     "instrument": "CRYPTO:LINK-USDT",
+     "mode": "paper",
+     "now": "2026-10-19T06:36:25.339303+00:00",
+     "pending_orders": [],
+     "positions": {
+      "CRYPTO:BTC-USDT": "0.0478",
+      "CRYPTO:ETH-USDT": "0.9749",
+      "CRYPTO:SOL-USDT": "20.5448"
+     },
+     "product": "CASH",
+     "quote": {
+      "ask": "13.84852605843334215946350819",
+      "ask_size": null,
+      "bid": "13.83468445317753672002376455",
+      "bid_size": null,
+      "exchange_ts": "2026-10-19T06:36:25.168114Z",
+      "instrument_key": "CRYPTO:LINK-USDT",
+      "last": "13.84160525580543943974363637",
+      "last_size": null,
+      "receive_ts": "2026-10-19T06:36:25.168114Z",
+      "volume": null
+     },
+     "trading_day": "2026-10-19",
+     "volatility_percentile": "5.882352941176470588235294118"
+    },
+    "request": {
+     "client_order_id": "P-01M59E0AVZSA6S2JJ3N12AFBXN",
+     "created_at": "2026-10-19T06:36:25.339303Z",
+     "expire_at": null,
+     "instrument": {
+      "asset_class": "CRYPTO",
+      "currency": "USDT",
+      "exchange": "CRYPTO",
+      "expiry": null,
+      "option_type": null,
+      "strike": null,
+      "symbol": "LINK-USDT",
+      "underlying": null
+     },
+     "limit_price": "13.87",
+     "mode": "paper",
+     "order_type": "LIMIT",
+     "parent_client_order_id": null,
+     "product": "CASH",
+     "quantity": "215.0128",
+     "reduce_only": false,
+     "side": "BUY",
+     "signal_id": "01M59E0AVTYBHHWCJ7NCKTSXHT",
+     "stop_price": null,
+     "strategy_id": "demo_strategy",
+     "strategy_version": "1.0",
+     "time_in_force": "DAY",
+     "trail_amount": null
+    },
+    "signal": {
+     "confidence": null,
+     "created_at": "2026-10-19T06:36:25.338947Z",
+     "entry_price": "13.87",
+     "entry_type": "LIMIT",
+     "expires_at": null,
+     "instrument": {
+      "asset_class": "CRYPTO",
+      "currency": "USDT",
+      "exchange": "CRYPTO",
+      "expiry": null,
+      "option_type": null,
+      "strike": null,
+      "symbol": "LINK-USDT",
+      "underlying": null
+     },
+     "reason": "soak entry",
+     "side": "BUY",
+     "signal_id": "01M59E0AVTYBHHWCJ7NCKTSXHT",
+     "stop_price": "13.29",
+     "strategy_id": "demo_strategy",
+     "strategy_version": "1.0",
+     "target_price": null,
+     "timeframe": null
+    },
+    "spread": null
+   },
+   "limits_profile": "balanced",
+   "limits_sha256": "77a24c0ead8161156e3519fa8d759b8af905630b2ae15cfa416c3bdb0c1a830f",
+   "sizing": {
+    "effective_risk_pct": "0.5",
+    "equity": "24941.48945301192368677896510",
+    "limited_by": "risk_budget",
+    "multipliers": "ramp=1 vol=1 alloc=1",
+    "per_unit_risk_base": "0.58",
+    "quantity": "215.0128",
+    "raw_quantity": "215.012840112171755920508319827586206896551724137931034482758",
+    "risk_at_stop": "124.707424",
+    "risk_budget": "124.7074472650596184338948255",
+    "risk_pct_limit": "0.5",
+    "stop_distance": "0.58"
+   }
+  }
+ }
+]

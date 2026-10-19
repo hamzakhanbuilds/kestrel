@@ -1,6 +1,6 @@
 // Easy mode (Task 8): few screens, plain words, the same limits and checks underneath.
 // Every screen has a "See the details" link to the Standard view of the same thing.
-import { h, Button, StatusCard, Meter, Private, EmptyState, Term, money } from "/static/components.js";
+import { h, icon, Button, StatusCard, Meter, Private, EmptyState, ErrorState, Skeleton, Tabs, Term, money } from "/static/components.js";
 import { seeDetails, openKillSheet, showEasyScreen } from "/static/shell.js";
 
 const $ = (id) => document.getElementById(id);
@@ -83,6 +83,10 @@ export function renderHome(data) {
         h("div", {}, h("dt", {}, Term({ term: "Open positions", definition: "Things the bot holds right now. Each one has a protective stop that limits how much it can lose." })),
           h("dd", {}, String(positions && !positions.unavailable ? positions.length : status.open_positions ?? "—")))),
       seeLink("sec-overview")),
+    h("section", { class: "k-card easy-feed", "aria-labelledby": "easy-feed-h" },
+      h("h2", { id: "easy-feed-h" }, "What I've been doing"),
+      h("div", { id: "home-feed" }, homeFeedNode()),
+      h("a", { href: "#/activity", class: "see-details" }, "See everything that happened", " ›")),
     h("section", { class: "k-card easy-safety", "aria-labelledby": "easy-safe-h" },
       h("h2", { id: "easy-safe-h" }, "Safety"),
       h("p", {}, profileSentence(risk && risk.limits)),
@@ -90,6 +94,78 @@ export function renderHome(data) {
       h("div", { class: "row" }, Button({ label: "Stop trading", sub: "freeze or flatten", variant: "danger", icon: "power", onClick: openKillSheet }), seeLink("sec-risk"))),
   );
 }
+
+// ------------------------------------------------------------------ the feed: one plain sentence per event, "Why?" on demand
+const feed = { items: [], currency: "", loaded: false, error: false, category: "", more: false, api: null };
+
+function homeFeedNode() {
+  if (feed.error && !feed.items.length) return ErrorState({ what: "The latest activity couldn't load.", fix: "This retries by itself." });
+  if (!feed.loaded) return Skeleton({ lines: 3 });
+  if (!feed.items.length) return EmptyState({ title: "Nothing has happened yet today", body: "When the bot considers a trade, you'll see what it did and why." });
+  return h("ul", { class: "feed-list feed-compact" }, feed.items.slice(0, 5).map((i) => feedItem(i, { compact: true })));
+}
+
+const TONE_ICON = { ok: "check", attention: "attention", info: "info" };
+
+function timeOf(ts) {
+  const d = new Date(ts);
+  return Number.isNaN(d.getTime()) ? "" : d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
+export function feedItem(i, { compact = false } = {}) {
+  const facts = (i.facts || []).length
+    ? h("dl", { class: "feed-facts" }, i.facts.flatMap(([k, v]) => [h("dt", {}, k), h("dd", {}, v)])) : null;
+  const lesson = i.lesson ? h("a", { href: "#/learn/" + i.lesson, class: "see-details", onclick: (e) => { e.preventDefault(); location.hash = "#/learn/" + i.lesson; } }, "Learn more", " ›") : null;
+  const why = h("details", { class: "feed-why" },
+    h("summary", {}, "Why?"),
+    h("div", { class: "feed-why-body" },
+      h("p", {}, i.why), h("p", {}, h("strong", {}, "What you can do: "), i.what_to_do), facts, lesson,
+      h("p", { class: "feed-source" }, "Based on: journal event ", String(i.source.seq), " (", String(i.source.type).replace(/_/g, " "), ")")));
+  return h("li", { class: `feed-item feed-${i.tone}`, dataset: { seq: String(i.seq) } },
+    h("time", { datetime: i.ts, class: "feed-time" }, timeOf(i.ts)),
+    h("span", { class: "feed-icon" }, icon(TONE_ICON[i.tone] || "info"), h("span", { class: "visually-hidden" }, i.tone === "ok" ? "Went through." : i.tone === "attention" ? "Needs a look." : "For your information.")),
+    h("div", { class: "feed-main" }, h("p", { class: "feed-summary" }, i.summary), compact ? null : why));
+}
+
+export async function refreshFeed(api) {
+  feed.api = api;
+  try {
+    const data = await api("/api/activity?limit=60" + (feed.category ? "&category=" + feed.category : ""));
+    feed.items = data.items; feed.currency = data.currency; feed.error = false; feed.more = data.items.length >= 60;
+  } catch (e) {
+    if (e.message === "signed out") return;
+    feed.error = true;
+  }
+  feed.loaded = true;
+  const slot = $("home-feed");
+  if (slot) slot.replaceChildren(homeFeedNode());
+  renderActivity();
+}
+
+const FILTERS = [
+  { id: "", label: "All" }, { id: "trade", label: "Trades" }, { id: "safety", label: "Safety" }, { id: "system", label: "System" }, { id: "settings", label: "Settings" },
+];
+
+export function renderActivity() {
+  const root = $("easy-activity");
+  const open = new Set([...root.querySelectorAll("details[open]")].map((d) => d.closest("li")?.dataset.seq));
+  let body;
+  if (feed.error && !feed.items.length) body = ErrorState({ what: "The activity feed couldn't load.", fix: "Check the connection at the top of the page. This retries by itself.", retry: () => refreshFeed(feed.api) });
+  else if (!feed.loaded) body = Skeleton({ lines: 5 });
+  else if (!feed.items.length) body = EmptyState({ title: feed.category ? "Nothing in this group yet" : "Nothing has happened yet", body: "When the bot considers a trade, you'll see what it did and why." });
+  else {
+    const list = h("ul", { class: "feed-list" }, feed.items.map((i) => feedItem(i)));
+    for (const li of list.querySelectorAll("li")) if (open.has(li.dataset.seq)) li.querySelector("details")?.setAttribute("open", "");
+    body = list;
+  }
+  const filters = h("div", { class: "feed-filters", role: "group", "aria-label": "Show" }, FILTERS.map((f) => h("button", {
+    type: "button", class: "feed-filter", "aria-pressed": String(feed.category === f.id),
+    onclick: () => { feed.category = f.id; feed.loaded = false; renderActivity(); refreshFeed(feed.api); },
+  }, f.label)));
+  root.replaceChildren(h("section", { class: "k-card" }, h("h2", {}, "What happened"), filters, body,
+    h("p", { class: "note small" }, "Routine bookkeeping is hidden. Standard and Pro show everything. "), seeLinkNode("sec-activity")));
+}
+function seeLinkNode(sectionId) { return seeLink(sectionId); }
 
 // ------------------------------------------------------------------ the other screens (filled in by Phase 4)
 export function renderScreens() {
@@ -99,7 +175,7 @@ export function renderScreens() {
     root.dataset.ready = "1";
     root.replaceChildren(h("section", { class: "k-card" }, h("h2", {}, title), EmptyState({ title: body }), seeLink(section)));
   };
-  placeholder("easy-activity", "What happened", "A plain-language feed of what the bot did and why.", "sec-activity");
+  if (!$("easy-activity").dataset.ready) { $("easy-activity").dataset.ready = "1"; renderActivity(); }
   placeholder("easy-learn", "Learn", "Short lessons and a glossary, using your own settings.", "sec-overview");
   placeholder("easy-safety", "Safety", "Your risk profile, pause and resume, and the kill switch.", "sec-risk");
 }

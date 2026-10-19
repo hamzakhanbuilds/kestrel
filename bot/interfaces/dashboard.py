@@ -470,6 +470,26 @@ def create_dashboard(
             await collect(name, read)
         return parts
 
+    @app.get("/api/activity")
+    async def activity(
+        limit: int = 40,
+        category: str | None = None,
+        include_hidden: bool = False,
+        before_seq: int | None = None,
+        _: Session = Depends(current),
+    ) -> Any:
+        """What happened, in plain sentences (Task 8). Read only."""
+        return jsonable(
+            run(
+                lambda: plane.activity(
+                    limit=limit,
+                    category=category,
+                    include_hidden=include_hidden,
+                    before_seq=before_seq,
+                )
+            )
+        )
+
     @app.get("/api/me/preferences")
     async def my_preferences(s: Session = Depends(current)) -> Any:
         return prefs.get(s.user).model_dump()

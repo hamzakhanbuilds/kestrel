@@ -2,7 +2,7 @@
 // from the journal, a broker or an AI reply can inject markup; the page's CSP also forbids inline scripts and styles.
 import { confirmSheet, toast } from "/static/components.js";
 import { initShell, hideShell, setStatus, runKill, seeDetails } from "/static/shell.js";
-import { renderHome, renderScreens } from "/static/easy.js";
+import { renderHome, renderScreens, refreshFeed } from "/static/easy.js";
 
 let csrf = null;
 let pendingToken = null;
@@ -285,6 +285,7 @@ async function refresh() {
     if (ok(data.alerts)) renderAlerts(data.alerts);
     renderHome(data);
     renderScreens();
+    if (document.body.dataset.uiMode === "easy") refreshFeed(api);
     if (document.body.dataset.uiMode === "pro") renderCandidates(await api("/api/candidates").catch(() => []));
   } catch (e) { if (e.message !== "signed out") msg("kill-msg", e.message); }
 }
