@@ -241,3 +241,46 @@ def test_property_high_precision_inputs_never_exceed_the_limit(
         ctx.prec = 200
         realized = result.quantity * abs(entry - stop) * multiplier * fx
         assert realized <= equity * risk / D(100) * ramp
+
+
+account_equity = st.decimals(min_value=D(100), max_value=D("1e9"), places=2, allow_nan=False)
+
+
+@pytest.mark.slow
+@settings(
+    max_examples=100_000, deadline=None, suppress_health_check=list(HealthCheck), derandomize=True
+)
+@given(
+    equities=st.lists(account_equity, min_size=2, max_size=5),
+    fxs=st.lists(
+        st.decimals(min_value=D("0.001"), max_value=D(500), places=6, allow_nan=False),
+        min_size=5,
+        max_size=5,
+    ),
+    steps_=st.lists(steps, min_size=5, max_size=5),
+    risk=st.decimals(min_value=D("0.01"), max_value=D(3), places=2, allow_nan=False),
+    entry=prices,
+    stop=prices,
+)
+def test_property_a_basket_never_risks_more_than_any_account_or_the_total_allows(
+    equities: list[D], fxs: list[D], steps_: list[D], risk: D, entry: D, stop: D
+) -> None:
+    """Task 9: each account sizes from its own equity, so no account and no total can exceed the effective limit."""
+    if entry == stop:
+        return
+    total_risk = D(0)
+    for i, equity in enumerate(equities):
+        result = size_position(
+            SizingInputs(
+                equity=Money(amount=equity, currency="USD"), risk_pct=risk, entry=entry, stop=stop,
+                multiplier=D(1), price_divisor=D(1), fx_to_base=fxs[i], quantity_step=steps_[i],
+            )
+        )  # fmt: skip
+        with localcontext() as ctx:
+            ctx.prec = 80
+            limit = equity * risk / 100
+            assert result.risk_at_stop.amount <= limit  # this account never borrows from another
+            total_risk += result.risk_at_stop.amount
+    with localcontext() as ctx:
+        ctx.prec = 80
+        assert total_risk <= sum(equities) * risk / 100

@@ -3,6 +3,8 @@ protected; a restart never loses or repeats a leg."""
 
 from __future__ import annotations
 
+import contextlib
+
 from dataclasses import replace
 from decimal import Decimal as D
 from typing import Any
@@ -184,3 +186,44 @@ async def test_cancel_stops_unsent_legs_and_leaves_filled_ones_protected(two: Tw
     basket = await two.mgr.submit(two.signal(), [ADAPTER])
     cancelled = await two.mgr.cancel(basket.basket_id)
     assert cancelled.cancelled and two.rig.live_stops()  # the fill stays, and so does its stop
+
+
+@pytest.mark.parametrize("crash_at", range(1, 9))
+async def test_a_crash_at_any_basket_step_leaves_no_duplicate_and_every_fill_protected(
+    rig: Rig, crash_at: int
+) -> None:
+    two = Two(rig)
+    await rig.start()
+    calls = {"n": 0}
+    original = two.mgr._save  # noqa: SLF001
+
+    def crashing_save(basket: Any) -> None:
+        calls["n"] += 1
+        original(basket)
+        if calls["n"] == crash_at:
+            raise RuntimeError("the process died here")
+
+    two.mgr._save = crashing_save  # type: ignore[method-assign]  # noqa: SLF001
+    with contextlib.suppress(RuntimeError):
+        await two.mgr.submit(two.signal(), [ADAPTER, OTHER])
+    # a new process over the same journal and the same brokers
+    rig.manager = rig.new_manager(adapters=[rig.broker, two.b2])
+    await rig.manager.start()
+    fresh = BasketManager(
+        rig.manager, evaluate=two.evaluate, mode_of=lambda _a: Mode.LIVE, now=rig.h.clock.now
+    )
+    fresh.recover()
+    await fresh.refresh()
+    entries = [
+        r.request.client_order_id
+        for broker in (rig.broker, two.b2)
+        for r in broker._orders.values()  # noqa: SLF001
+        if not r.request.reduce_only
+    ]
+    assert len(entries) == len(set(entries)) <= 2  # never a second order for a leg
+    for account in (ADAPTER, OTHER):
+        position = rig.manager.store.position(account, rig.spec.key)
+        if position is not None and position.quantity != 0:
+            assert (
+                rig.manager.store.protection(account, rig.spec.key) is not None
+            )  # every fill protected

@@ -149,3 +149,36 @@ async def test_a_two_account_ticket_with_one_ineligible_account(
         browser.screenshot(SHOTS / f"ticket-result-{width}.png") if width == 1440 else None
         assert browser.js("document.documentElement.scrollWidth <= window.innerWidth + 1")
         assert not browser.errors, browser.errors
+
+
+async def test_freeze_one_account_from_its_page_leaves_the_others(
+    browser: Browser, env: Env, tmp_path: Path
+) -> None:
+    from bot.risk.switch_state import KillSwitchState
+
+    env.site = build(env.plane, tmp_path, require_https=False, requests_per_minute=0)  # type: ignore[attr-defined]
+    with serve(env.site.client.app) as url:  # type: ignore[attr-defined]
+        sign_in(browser, env.site, url, width=1440)  # type: ignore[attr-defined]
+        browser.js(f"location.hash = '#/account/{OTHER}'")
+        browser.wait("document.getElementById('acct-one-h')", timeout=15)
+        browser.js(
+            "[...document.querySelectorAll('#acct-body button')].find(b => b.textContent.includes('Freeze this account')).click()"
+        )
+        browser.wait("document.querySelector('.k-sheet h2')")
+        assert "Other accounts are not touched" in browser.js(
+            "document.querySelector('.k-sheet').textContent"
+        )
+        browser.js(
+            "[...document.querySelectorAll('.k-sheet button')].find(b => b.textContent.includes('Freeze now')).click()"
+        )
+        browser.wait(
+            "[...document.querySelectorAll('#acct-body button')].some(b => b.textContent.includes('Re-arm this account'))",
+            timeout=15,
+        )
+        holder = env.plane.system.kill_holder
+        assert holder.account_state(OTHER) is KillSwitchState.FROZEN
+        assert (
+            holder.account_state(ADAPTER) is KillSwitchState.ARMED
+            and holder.state is KillSwitchState.ARMED
+        )
+        assert not browser.errors, browser.errors
