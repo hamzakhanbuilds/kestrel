@@ -446,6 +446,8 @@ class RiskEngine:
                     event_type=EventType.RISK_DECISION,
                     entity_type="decision",
                     entity_id=decision.decision_id,
+                    account_id=self._account_of(work) or None,
+                    basket_id=work.ctx.basket_id if work.ctx is not None else None,
                     strategy_id=self._strategy_of(work),
                     ts=decision.evaluated_at,
                     payload=self._payload(work, decision),

@@ -181,7 +181,7 @@ export function feedItem(i, { compact = false } = {}) {
   return h("li", { class: `feed-item feed-${i.tone}`, dataset: { seq: String(i.seq) } },
     h("time", { datetime: i.ts, class: "feed-time" }, timeOf(i.ts)),
     h("span", { class: "feed-icon" }, icon(TONE_ICON[i.tone] || "info"), h("span", { class: "visually-hidden" }, i.tone === "ok" ? "Went through." : i.tone === "attention" ? "Needs a look." : "For your information.")),
-    h("div", { class: "feed-main" }, h("p", { class: "feed-summary" }, i.summary), compact ? null : why));
+    h("div", { class: "feed-main" }, h("p", { class: "feed-summary" }, i.summary, i.account ? h("span", { class: "feed-account" }, " · " + i.account) : null), compact ? null : why));
 }
 
 export async function refreshFeed(api) {

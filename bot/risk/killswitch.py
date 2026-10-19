@@ -281,9 +281,11 @@ class KillSwitchController:
                     self._oms.cancel_all_orders(adapter), timeout=self._timeout_s
                 )
             except TimeoutError:
-                report.errors[f"cancel:{adapter}"] = (
-                    f"cancellation exceeded the {self._budget} budget"
-                )
+                late = f"cancellation exceeded the {self._budget} budget"
+                report.errors[f"cancel:{adapter}"] = late
+                report.errors.setdefault(
+                    "cancel", late
+                )  # the overall report says the budget was missed
             except Exception as exc:
                 report.errors[f"cancel:{adapter}"] = f"{type(exc).__name__}: {exc}"
 
@@ -432,7 +434,7 @@ class KillSwitchController:
             whole = await self.freeze(reason, source)
             for account in accounts:
                 outcome = AccountOutcome(account, cancelled=whole.cancelled.get(account, 0))
-                problem = whole.errors.get(f"cancel:{account}") or whole.errors.get("cancel")
+                problem = whole.errors.get(f"cancel:{account}")
                 if problem:
                     outcome.status, outcome.reasons = "failed", [problem]
                 report.accounts[account] = outcome

@@ -50,6 +50,7 @@ nav:
           - Paper only: quickstart/paper.md
   - Using the bot:
       - Risk guide: guides/risk-guide.md
+      - Several broker accounts: multi-account.md
       - Strategy guides:
           - Overview: strategies/README.md
           - Trend following: strategies/trend_following.md

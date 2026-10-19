@@ -27,6 +27,12 @@
       only with its warning (`docs/transparency/`).
 - [ ] Incident plan: how you tell customers about a serious defect, how you ship a hotfix, how customers roll back.
 
+- [ ] **Several accounts are for one customer's own money.** The multi-account feature (Task 9) is built for a customer's own
+      accounts: it records an ownership confirmation per live account and never pools money or copies trades to other people.
+      Selling it for managing other people's accounts (advisers, family offices, "copy trading") is regulated activity in most
+      jurisdictions: get your own legal review in each one first. The licence tiers (Standard 1 broker, Pro several brokers,
+      Enterprise several accounts at one broker) are enforced in code; decide the default portfolio limits you ship.
+
 ## 2. India
 - [ ] Understand the current SEBI retail algorithmic-trading framework and exchange circulars as they apply on the day you sell:
       who must register, which order-rate threshold applies, and who is responsible for what (broker, exchange, you, the customer).

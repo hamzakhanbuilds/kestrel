@@ -86,6 +86,20 @@ RAMP_DISABLE_TEXT = (
 )
 
 
+def _account_of(account_id: str | None, payload: Mapping[str, Any]) -> str | None:
+    """The account an event belongs to: the journal column, else what the event itself recorded."""
+    if account_id:
+        return account_id
+    for key in ("account_id", "adapter"):
+        value = payload.get(key)
+        if isinstance(value, str) and value:
+            return value
+    inputs = payload.get("inputs")
+    if isinstance(inputs, Mapping) and isinstance(inputs.get("adapter"), str):
+        return str(inputs["adapter"])
+    return None
+
+
 class ControlError(RuntimeError):
     """The operation was refused; the message says why and what to do."""
 
@@ -815,7 +829,12 @@ class ControlPlane:
             )
             if (x.hidden and not include_hidden) or (category and x.category != category):
                 continue
-            out.append(asdict(x))
+            item = asdict(x)
+            item["account"] = _account_of(
+                e.account_id, e.payload
+            )  # every entry names its account, when it has one
+            item["basket_id"] = e.basket_id
+            out.append(item)
             if len(out) >= max(1, min(limit, 200)):
                 break
         return {

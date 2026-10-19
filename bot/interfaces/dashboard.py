@@ -912,6 +912,10 @@ def create_dashboard(
 
     @app.get("/api/accounts")
     async def accounts(_: Session = Depends(current)) -> Any:
+        if (
+            plane.accounts is None
+        ):  # an installation without accounts set up: nothing to show, not an error
+            return {"available": False, "accounts": []}
         return jsonable(await arun(plane.accounts_overview))
 
     @app.post("/api/rearm/kill-switch")

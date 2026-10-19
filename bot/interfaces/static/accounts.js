@@ -14,7 +14,9 @@ const st = { data: null, error: null, loading: false, detail: null, ticket: null
 async function load() {
   st.loading = true;
   try {
-    st.data = await ctx.api("/api/accounts");
+    const data = await ctx.api("/api/accounts");
+    st.unavailable = Boolean(data && data.available === false);
+    st.data = st.unavailable ? null : data;
     st.error = null;
   } catch (e) {
     if (e.message === "signed out") return;
@@ -155,6 +157,10 @@ function show(on) {
 
 function paintAll() {
   const root = $("acct-body");
+  if (!st.data && st.unavailable) {
+    root.replaceChildren(EmptyState({ title: "Accounts aren't set up in this installation", body: "Connect a broker to get started." }));
+    return;
+  }
   if (!st.data) {
     root.replaceChildren(st.error
       ? ErrorState({ what: "Your accounts couldn't load.", fix: st.error, retry: async () => { await load(); paintAll(); } })

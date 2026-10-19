@@ -63,14 +63,14 @@ def references(covered_by: str) -> list[tuple[str, list[str]]]:
     return refs
 
 
-def test_the_matrix_has_thirty_rows_all_done() -> None:
+def test_the_matrix_has_every_row_done() -> None:
     table = rows()
-    assert sorted(table) == list(range(1, 31))
+    assert sorted(table) == list(range(1, 35))  # SPEC §15's thirty, plus four for several accounts (Task 9)
     not_done = {n: cells[2] for n, cells in table.items() if cells[2] != "done"}
     assert not_done == {}, f"rows that are not done: {not_done}"
 
 
-@pytest.mark.parametrize("number", range(1, 31))
+@pytest.mark.parametrize("number", range(1, 35))
 def test_every_row_names_tests_that_exist(number: int) -> None:
     cells = rows()[number]
     covered_by = cells[3]

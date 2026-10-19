@@ -68,7 +68,7 @@ async def test_the_overview_lists_every_account_and_totals_only_the_verified(
 
 async def test_without_a_registry_the_overview_says_so(rig: Rig, authed: Site) -> None:
     res = authed.client.get("/api/accounts")
-    assert res.status_code >= 400
+    assert res.status_code == 200 and res.json() == {"available": False, "accounts": []}
 
 
 async def test_freeze_one_account_from_the_page_is_audited_and_reported_per_account(
@@ -199,3 +199,11 @@ async def test_disconnecting_with_open_positions_needs_confirmation_and_keeps_th
     assert authed.plane.system.kill_holder.account_state(ADAPTER) is KillSwitchState.FROZEN
     back = authed.post(f"/api/accounts/{ADAPTER}/enable", {}).json()
     assert back["status"] == "connected" and "re-arm" in back["note"]
+
+
+async def test_every_activity_item_names_its_account(rig: Rig, authed: Site) -> None:
+    await rig.start()
+    await rig.manager.submit(rig.approve(), adapter=ADAPTER)
+    items = authed.client.get("/api/activity?limit=60&include_hidden=true").json()["items"]
+    decisions = [i for i in items if i["event_type"] == "risk_decision"]
+    assert decisions and all(i["account"] == ADAPTER for i in decisions)

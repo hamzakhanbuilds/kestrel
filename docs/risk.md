@@ -154,6 +154,22 @@ market orders, a marketable limit at the price-band edge. Each flatten order is 
 Risk Engine. The new state is persisted **before** any side effect; triggering twice is safe; the target
 is under 5 s across all adapters. Re-arming requires 2FA (TOTP, RFC 6238, codes single-use).
 
+## 5a. Several accounts (Task 9)
+
+* **One order, one account.** `OrderRequest.account_id` is part of the signed approval; the OMS refuses an approval used on a
+  different account (`oms.account_mismatch`), and the engine's `account` check refuses exits and flattens named for another one.
+* **Per account and portfolio.** Sizing, the fat-finger notional limit, exposure (instrument, sector, currency, gross, net,
+  leverage, open positions) and the correlated-cluster cap use the order's own account equity and positions. With several
+  accounts the exposure and correlation limits run again over every account against total equity (messages end with
+  `[all accounts together]`). Equity, FX and freshness are checked for every account: any stale or unreconciled account refuses.
+* **Breakers.** The portfolio board (`breakers`) sees total equity and stops new entries everywhere. Each account has its own
+  board (`breakers.<account>`) for its own daily, weekly and drawdown limits.
+* **Counters.** Order-rate windows and the duplicate guard are per account (India's order rate per account and exchange in the
+  compliance gate, never pooled).
+* **Preview.** `RiskEngine.preview()` runs the real entry checks and records nothing. The trade ticket shows this.
+* **Kill switch.** Account and broker holds (`kill_switch.accounts`) sit beside the global state; each account runs in parallel
+  within its own budget. See `docs/multi-account.md`.
+
 ## 6. Approval tokens (for the OMS)
 
 ```

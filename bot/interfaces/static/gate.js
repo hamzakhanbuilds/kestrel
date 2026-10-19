@@ -24,7 +24,7 @@ function chip(i) {
   const ok = outcome(i) === "approved";
   return h("li", { class: `k-gate-item k-gate-${ok ? "approved" : "rejected"}`, dataset: { seq: String(i.seq) } },
     icon(ok ? "check" : "stopped"), h("span", {}, ok ? i.summary.replace(/\.$/, "") : i.summary.replace(/:.*$/, "")),
-    h("small", {}, ok ? "passed every check" : "Stopped at the gate: " + reason(i)));
+    h("small", {}, (i.account ? i.account + " · " : "") + (ok ? "passed every check" : "Stopped at the gate: " + reason(i))));
 }
 
 function skeleton() {

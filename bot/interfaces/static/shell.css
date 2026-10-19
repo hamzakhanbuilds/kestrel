@@ -89,6 +89,7 @@ body[data-ui-mode="easy"] .std-only { display: none; }
 .feed-ok .feed-icon { color: var(--c-ok); }
 .feed-attention .feed-icon { color: var(--c-warn); }
 .feed-summary { margin: 0; }
+.feed-account { color: var(--c-muted); font-weight: 400; font-size: var(--t-s); }
 .feed-attention .feed-summary { font-weight: 600; }
 .feed-why summary { display: inline-flex; align-items: center; min-block-size: var(--target); color: var(--c-accent-text); font-weight: 600; cursor: pointer; }
 .feed-why-body { background: var(--c-surface-2); border-radius: var(--r-m); padding: var(--s-3) var(--s-4); margin-block-end: var(--s-2); }
