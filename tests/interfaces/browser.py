@@ -95,6 +95,7 @@ class Browser:
         self.ws = connect(url, max_size=2**27)
         self.ids = itertools.count(1)
         self.errors: list[str] = []
+        self.network: list[dict[str, Any]] = []  # Network.* events, for the performance tests
         self.call("Page.enable")
         self.call("Runtime.enable")
         self.call("Log.enable")
@@ -112,6 +113,8 @@ class Browser:
 
     def _event(self, msg: dict[str, Any]) -> None:
         method = msg.get("method")
+        if method and method.startswith("Network."):
+            self.network.append(msg)
         if method == "Runtime.exceptionThrown":
             self.errors.append(
                 msg["params"]["exceptionDetails"].get("exception", {}).get("description")

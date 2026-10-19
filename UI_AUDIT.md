@@ -125,3 +125,24 @@ reports screen, no learn/glossary content, no per-user preferences.
 * A real screen reader (VoiceOver, TalkBack), real phones, and an axe-core run (not installed; the probe covers contrast, names, targets, overflow and headings only).
 * Performance numbers (to be recorded in Phase 7).
 * Live-broker screens (no live account was connected).
+
+## 10. Performance (measured in Task 8, Phase 7.3)
+
+Profile: signed-in first visit to Easy Home, a 390 px window, CPU 4x slower than the test machine, about 1.6 Mbps with 150 ms latency
+(`tests/interfaces/test_ui_performance.py`, budgets enforced on every run). Fonts: the system faces are used, so there is nothing to bundle or subset.
+
+| | Before | After |
+|---|---|---|
+| Transferred, cold cache | 168,521 bytes (26 requests) | **26,935 bytes** (25 requests) |
+| Transferred, repeat visit | 152,211 bytes | **10,625 bytes** (conditional requests, mostly 304) |
+| Layout shift (CLS) | **0.290** (the top bar grew a row once its tools arrived) | **0.033** |
+| First contentful paint | 80 ms | 60 ms |
+| Largest contentful paint | 948 ms | 844 ms |
+| DOMContentLoaded / load | 338 ms / 1,101 ms | 279 ms / 284 ms |
+
+What changed: static files are gzip-compressed once at start-up and carry an `ETag` (API answers are never compressed, to avoid BREACH-style
+guessing); the 141 KB sign-in picture loads only when the sign-in card is shown; Connect, the Gate and the Ask panel load the first time they
+are opened; the top bar's height is reserved from the first paint (a local, secret-free "was signed in" hint) so the page no longer jumps.
+Budgets asserted: cold ≤ 45,000 bytes, repeat ≤ 20,000, ≤ 30 requests, CLS ≤ 0.1, LCP ≤ 4 s on this profile.
+
+Not measured: a real mid-range phone and a real network; the numbers above are an emulation on one laptop.

@@ -43,10 +43,12 @@
   <button id="logout" class="link hidden" type="button">Sign out</button>
 </header>
 
+<div id="offline-bar" class="offline-bar hidden" role="status" aria-live="polite"></div>
+
 <main id="main" tabindex="-1">
   <section id="login-card" class="login hidden">
     <div class="login-art">
-      <img class="mascot" src="/static/mascot.png" alt="" width="220" height="220">
+      <img class="mascot" src="/static/mascot.png" alt="" width="220" height="220" loading="lazy" decoding="async">
     </div>
     <div class="login-body">
       <h1>{{product_name}}</h1>

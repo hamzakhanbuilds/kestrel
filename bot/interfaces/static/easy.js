@@ -5,7 +5,6 @@ import { ctx, seeDetails, openKillSheet, showEasyScreen } from "/static/shell.js
 import { soundForActivity } from "/static/moments.js";
 import { T, renderLearn } from "/static/learn.js";
 import { renderSafety } from "/static/safety.js";
-import { openAsk } from "/static/ask.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -176,7 +175,7 @@ export function feedItem(i, { compact = false } = {}) {
     h("summary", {}, "Why?"),
     h("div", { class: "feed-why-body" },
       h("p", {}, i.why), h("p", {}, h("strong", {}, "What you can do: "), i.what_to_do), facts, lesson,
-      h("button", { type: "button", class: "k-btn k-btn-quiet", onclick: () => openAsk({ eventSeq: i.seq }) }, icon("ask"), "Ask the guide about this"),
+      h("button", { type: "button", class: "k-btn k-btn-quiet", onclick: async () => (await import("/static/ask.js")).openAsk({ eventSeq: i.seq }) }, icon("ask"), "Ask the guide about this"),
       h("p", { class: "feed-source" }, "Based on: journal event ", String(i.source.seq), " (", String(i.source.type).replace(/_/g, " "), ")")));
   return h("li", { class: `feed-item feed-${i.tone}`, dataset: { seq: String(i.seq) } },
     h("time", { datetime: i.ts, class: "feed-time" }, timeOf(i.ts)),

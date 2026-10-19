@@ -5,15 +5,20 @@ import { initShell, hideShell, setStatus, runKill, applyTheme } from "/static/sh
 import { renderHome, renderScreens, refreshFeed } from "/static/easy.js";
 import { initLearn, setAccount, setPrefsApi, setProfiles, renderLearn } from "/static/learn.js";
 import { setSafetyData, setSafetyProfiles, markSetup } from "/static/safety.js";
-import { initConnect } from "/static/connect.js";
-import { openAsk } from "/static/ask.js";
-import { initGate } from "/static/gate.js";
 
 let csrf = null;
 let pendingToken = null;
 let timer = null;
 let prefs = null;
 let learnPainted = false;
+
+// Connect, the Gate and the Ask panel are loaded the first time they are opened, not on every start.
+function lazyRoute(prefix, load) {
+  let started = false;
+  const check = () => { if (!started && location.hash.startsWith(prefix)) { started = true; load(); } };
+  window.addEventListener("hashchange", check);
+  check();
+}
 const $ = (id) => document.getElementById(id);
 
 
@@ -28,6 +33,17 @@ function el(tag, attrs, ...kids) {
   return node;
 }
 
+// A hint, kept only in this browser, that this person was signed in: it reserves the room the top bar's tools will take, so the page
+// doesn't jump when the session answers. It carries no secret and grants nothing; the server still decides who is signed in.
+const SIGNED_IN_HINT = "kestrel.signedIn";
+function hint(on) {
+  try { on ? localStorage.setItem(SIGNED_IN_HINT, "1") : localStorage.removeItem(SIGNED_IN_HINT); } catch (_) { /* storage blocked: the page just shifts once */ }
+  document.body.classList.toggle("expect-app", on);
+}
+try { if (localStorage.getItem(SIGNED_IN_HINT) === "1") document.body.classList.add("expect-app"); } catch (_) { /* ignore */ }  // modules run after the body is parsed
+
+const UNREACHABLE = "Can't reach your bot. Check that the computer it runs on is on and connected.";
+
 async function api(path, options = {}) {
   const init = { method: options.method || "GET", credentials: "same-origin", headers: {} };
   if (options.body !== undefined) {
@@ -36,7 +52,9 @@ async function api(path, options = {}) {
     init.body = JSON.stringify(options.body);
   }
   if (init.method !== "GET" && csrf) init.headers["X-CSRF-Token"] = csrf;
-  const res = await fetch(path, init);
+  let res;
+  try { res = await fetch(path, init); } catch (_) { const err = new Error(UNREACHABLE); err.unreachable = true; throw err; }
+  if ([502, 503, 504].includes(res.status)) { const err = new Error(UNREACHABLE); err.unreachable = true; throw err; }
   if (res.status === 401 && path !== "/api/login") { showLogin(); throw new Error("signed out"); }
   if (options.raw && res.ok) return res;
   let data = {};
@@ -46,6 +64,7 @@ async function api(path, options = {}) {
 }
 
 function showLogin() {
+  hint(false);
   clearInterval(timer);
   csrf = null;
   hideShell();
@@ -60,17 +79,18 @@ async function savePrefs(changes) {
 }
 
 async function showApp(session) {
+  hint(true);
   csrf = session.csrf;
   prefs = await api("/api/me/preferences").catch(() => ({ ui_mode: "easy", theme: "system" }));
   applyTheme(prefs.theme);
   $("login-card").classList.add("hidden");
   $("logout").classList.remove("hidden");
   $("user-label").textContent = session.user;
-  initShell({ api, refresh, savePrefs, prefs, getPrefs: () => prefs, onAsk: () => openAsk() });
+  initShell({ api, refresh, savePrefs, prefs, getPrefs: () => prefs, onAsk: async () => (await import("/static/ask.js")).openAsk() });
   setPrefsApi({ get: () => prefs, save: savePrefs });
   initLearn();
-  initConnect();
-  initGate();
+  lazyRoute("#/connect", async () => (await import("/static/connect.js")).initConnect());
+  lazyRoute("#/gate", async () => (await import("/static/gate.js")).initGate());
   api("/api/profiles").then((p) => { setProfiles(p); setSafetyProfiles(p); }).catch(() => {});
   refresh();
   loadExportKinds();
@@ -218,7 +238,7 @@ function renderPnl(p, openCount) {
     tile("Realized total", money(p.realized_total), "all time here", { dir: direction(p.realized_total) }),
     tile("Open positions", String(openCount ?? 0), "each with its own stop"));
   drawTrail();
-  $("updated").textContent = "Updated " + new Date().toLocaleTimeString();
+  $("updated").textContent = "Updated " + new Date().toLocaleTimeString();  // while offline this stays at the last good time
 }
 
 function renderRisk(r) {
@@ -278,10 +298,28 @@ async function loadJournal() {
 
 const ok = (part) => part && !part.unavailable;
 
+// When the bot can't be reached the page says so plainly and keeps the last known numbers on screen, dimmed and dated, so a stale
+// figure is never mistaken for a live one. It keeps trying by itself and returns to normal on its own.
+let lastGood = null;
+function setOffline(off) {
+  document.body.classList.toggle("is-offline", off);
+  const bar = $("offline-bar");
+  if (off) {
+    const when = lastGood ? lastGood.toLocaleTimeString() : null;
+    bar.textContent = when ? `Can't reach your bot right now. What you see is from ${when} and may be out of date. This page keeps trying.` : "Can't reach your bot right now. This page keeps trying.";
+    bar.classList.remove("hidden");
+  } else if (!bar.classList.contains("hidden")) {
+    bar.textContent = "Reconnected. Showing live numbers again.";
+    setTimeout(() => { if (!document.body.classList.contains("is-offline")) bar.classList.add("hidden"); }, 3000);
+  }
+}
+
 // One request per refresh (/api/overview), not six: a phone and a laptop together stay well inside the rate limit.
 async function refresh() {
   try {
     const data = await api("/api/overview");
+    lastGood = new Date();
+    setOffline(false);
     if (ok(data.status)) { renderStatus(data.status); setStatus(data.status); }
     if (ok(data.pnl)) renderPnl(data.pnl, ok(data.positions) ? data.positions.length : 0);
     if (ok(data.positions)) renderPositions(data.positions);
@@ -295,7 +333,10 @@ async function refresh() {
     if (!learnPainted && ok(data.pnl)) { learnPainted = true; renderLearn(); }  // demos need the account once; then only on navigation
     if (document.body.dataset.uiMode === "easy") refreshFeed(api);
     if (document.body.dataset.uiMode === "pro") renderCandidates(await api("/api/candidates").catch(() => []));
-  } catch (e) { if (e.message !== "signed out") msg("kill-msg", e.message); }
+  } catch (e) {
+    if (e.unreachable) setOffline(true);
+    else if (e.message !== "signed out") msg("kill-msg", e.message);
+  }
 }
 
 async function init() {

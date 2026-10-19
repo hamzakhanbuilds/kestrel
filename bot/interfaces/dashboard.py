@@ -20,6 +20,8 @@ API and the usual hardening headers.  Error messages never include stack traces.
 from __future__ import annotations
 
 import contextlib
+import gzip
+import hashlib
 import html
 import inspect
 import ipaddress
@@ -319,21 +321,41 @@ def create_dashboard(
         return response
 
     # ------------------------------------------------------------------ static
-    def page(name: str) -> Response:
-        return Response(
-            pages[name],
-            media_type=CONTENT_TYPES[name].split(";")[0],
-            headers={"Cache-Control": "no-cache"},
-        )
+    # Static files only (never an API answer: compressing secrets-bearing JSON invites BREACH-style guessing) are compressed once at
+    # start-up and carry an ETag, so a repeat visit is a tiny "not modified" instead of the whole file again.
+    def compressible(
+        name: str,
+    ) -> bool:  # text, scripts, JSON and SVG shrink well; PNG is already compressed
+        kind = CONTENT_TYPES[name].split(";")[0]
+        return kind.startswith(("text/", "application/")) or kind == "image/svg+xml"
+
+    tags = {n: hashlib.sha256(b).hexdigest()[:20] for n, b in pages.items()}
+    packed = {n: gzip.compress(b, 9, mtime=0) for n, b in pages.items() if compressible(n)}
+
+    def page(name: str, request: Request | None = None) -> Response:
+        media = CONTENT_TYPES[name].split(";")[0]
+        tag = tags[name]
+        headers = {"Cache-Control": "no-cache", "ETag": f'"{tag}"', "Vary": "Accept-Encoding"}
+        if request is not None and request.headers.get("if-none-match", "").strip('W/" ') == tag:
+            return Response(status_code=304, headers=headers)
+        gz = packed.get(name)
+        if (
+            gz is not None
+            and request is not None
+            and "gzip" in request.headers.get("accept-encoding", "")
+            and len(gz) < len(pages[name])
+        ):
+            return Response(gz, media_type=media, headers={**headers, "Content-Encoding": "gzip"})
+        return Response(pages[name], media_type=media, headers=headers)
 
     @app.get("/", include_in_schema=False)
-    async def index() -> Response:
-        return page("index.html")
+    async def index(request: Request) -> Response:
+        return page("index.html", request)
 
     @app.get("/design", include_in_schema=False)
-    async def design() -> Response:
+    async def design(request: Request) -> Response:
         """The component gallery (Task 8). Static and illustrative only: it reads no account data."""
-        return page("design.html")
+        return page("design.html", request)
 
     @app.get("/manifest.webmanifest", include_in_schema=False)
     async def manifest() -> Response:
@@ -378,14 +400,14 @@ def create_dashboard(
         )
 
     @app.get("/sw.js", include_in_schema=False)
-    async def service_worker() -> Response:
-        return page("sw.js")  # at the root so its scope is the whole app
+    async def service_worker(request: Request) -> Response:
+        return page("sw.js", request)  # at the root so its scope is the whole app
 
     @app.get("/static/{name}", include_in_schema=False)
-    async def static(name: str) -> Response:
+    async def static(name: str, request: Request) -> Response:
         if name not in pages or name in ("index.html", "design.html"):
             raise HTTPException(404, "not found")
-        return page(name)
+        return page(name, request)
 
     @app.get("/healthz", include_in_schema=False)
     async def healthz() -> dict[str, bool]:

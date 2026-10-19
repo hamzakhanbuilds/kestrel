@@ -644,3 +644,29 @@ def test_every_script_and_stylesheet_the_pages_load_is_actually_served(site: Sit
         assert site.client.get(f"/static/{name}").status_code == 200, (
             f"/static/{name} is loaded by the pages but not served"
         )
+
+
+def test_static_files_are_compressed_and_revalidated_but_api_answers_never_are(site: Site) -> None:
+    gz = site.client.get("/static/components.js", headers={"Accept-Encoding": "gzip"})
+    plain = site.client.get("/static/components.js", headers={"Accept-Encoding": "identity"})
+    assert gz.headers["content-encoding"] == "gzip" and "content-encoding" not in plain.headers
+    assert gz.text == plain.text and gz.headers["vary"] == "Accept-Encoding"
+    tag = gz.headers["etag"]
+    again = site.client.get(
+        "/static/components.js", headers={"If-None-Match": tag, "Accept-Encoding": "gzip"}
+    )
+    assert again.status_code == 304 and again.content == b""
+    assert (
+        site.client.get("/static/components.js", headers={"If-None-Match": '"stale"'}).status_code
+        == 200
+    )
+    assert (
+        "content-encoding"
+        not in site.client.get("/static/icon-192.png", headers={"Accept-Encoding": "gzip"}).headers
+    )  # PNGs already small
+    assert site.login().status_code == 200
+    for path in ("/api/session", "/api/overview", "/api/activity", "/api/me/preferences"):
+        res = site.client.get(path, headers={"Accept-Encoding": "gzip"})
+        assert "content-encoding" not in res.headers, f"{path} must not be compressed (BREACH)"
+    index = site.client.get("/", headers={"Accept-Encoding": "gzip"})
+    assert index.headers["content-encoding"] == "gzip" and "Kestrel" in index.text
