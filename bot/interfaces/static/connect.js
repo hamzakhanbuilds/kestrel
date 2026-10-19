@@ -86,15 +86,16 @@ async function runTest(b) {
 async function save(b) {
   const instruments = ($("conn-instruments").value || "").split(",").map((x) => x.trim()).filter(Boolean);
   const r = await confirmSheet({
-    title: `Save the ${b.name} connection?`, confirmLabel: "Save connection",
+    title: `Save the ${b.name} connection?`, confirmLabel: st.test.live ? "It's my account: save" : "Save connection",
     summary: [`Your details are stored safely on this computer (in the system keychain or an owner-only file), never in the settings file.`,
       `${b.name} (${st.test.live ? "real money" : "practice money"}, account ${st.test.account_hint}) is added to your set-up.`,
       st.test.live ? "Saving does not turn on live trading. That needs the start-up check, your authenticator code and a typed acknowledgement." : "Practice uses simulated money. Nothing real is at stake.",
+      ...(st.test.live ? ["By saving you confirm this account is yours and you are trading your own money. This is recorded with the time."] : []),
       "Restart the bot afterwards to start using it."],
   });
   if (!r.confirmed) return;
   try {
-    st.saved = await ctx.api("/api/brokers/connect", { body: { pending: st.test.pending, instruments } });
+    st.saved = await ctx.api("/api/brokers/connect", { body: { pending: st.test.pending, instruments, owner_attested: Boolean(st.test.live) } });
     st.test = null; wipe();
     celebrate("broker");
   } catch (e) { toast(e.message, { tone: "attention", timeout: 9000 }); }
