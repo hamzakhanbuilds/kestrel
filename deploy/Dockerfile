@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# Trading Bot customer image.  Build:  docker build -f deploy/Dockerfile -t trading-bot:1.0.0rc1 .
+# Trading Bot customer image.  Build:  docker build -f deploy/Dockerfile -t trading-bot:1.1.0rc1 .
 # Release builds pin the base image by digest (--build-arg BASE_IMAGE=python:3.12-slim-bookworm@sha256:...).
 ARG BASE_IMAGE=python:3.12-slim-bookworm
 

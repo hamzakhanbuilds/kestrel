@@ -17,7 +17,7 @@ foreach ($dir in @("data", "secrets")) { icacls $dir /inheritance:r /grant:r "$(
 if (-not (Test-Path config.yaml)) { Copy-Item config.docker.yaml config.yaml; Write-Host "Created config.yaml from config.docker.yaml." }
 # The license is bound to this computer, and a container cannot see the host's identity: read it here and pass it in.
 $machineId = (Get-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Cryptography" -Name MachineGuid -ErrorAction SilentlyContinue).MachineGuid
-if (-not (Test-Path .env)) { "BOT_IMAGE=trading-bot:1.0.0rc1`nBOT_UID=10001`nBOT_GID=10001`nBOT_MACHINE_ID=$machineId" | Set-Content -Path .env -Encoding ascii }
+if (-not (Test-Path .env)) { "BOT_IMAGE=trading-bot:1.1.0rc1`nBOT_UID=10001`nBOT_GID=10001`nBOT_MACHINE_ID=$machineId" | Set-Content -Path .env -Encoding ascii }
 
 if (-not (Test-Path secrets\license.key)) {
     Write-Host ""

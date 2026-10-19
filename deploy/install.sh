@@ -29,7 +29,7 @@ host_id() {
 }
 
 if [ ! -f .env ]; then
-  { printf 'BOT_IMAGE=%s\n' "${BOT_IMAGE:-trading-bot:1.0.0rc1}"; printf 'BOT_UID=%s\n' "$(id -u)"; printf 'BOT_GID=%s\n' "$(id -g)"; printf 'BOT_MACHINE_ID=%s\n' "$(host_id)"; } > .env
+  { printf 'BOT_IMAGE=%s\n' "${BOT_IMAGE:-trading-bot:1.1.0rc1}"; printf 'BOT_UID=%s\n' "$(id -u)"; printf 'BOT_GID=%s\n' "$(id -g)"; printf 'BOT_MACHINE_ID=%s\n' "$(host_id)"; } > .env
 fi
 
 if [ ! -f secrets/license.key ]; then

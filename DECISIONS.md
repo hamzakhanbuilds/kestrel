@@ -319,3 +319,17 @@ how to reverse it.
     reconciliation, heartbeats and kill switch are already keyed by that name, so every per-adapter structure becomes per-account without
     a rename. The `Account` model, registry, modes, colours, attestation, assignments and routing are added on top. Task 8 was done before
     Task 9, so the screens in Phase 6 use Task 8's components and the reserved `#account-switcher-slot`.
+106. **One installation runs one mode, so LIVE and PAPER accounts never meet.** The engine, journal and adapters are already per mode
+    (bug class #28): a registry refuses an account of the other mode, and a basket or ticket refuses a mix. The "separate PAPER view"
+    of the brief is therefore the PAPER installation's own All accounts view.
+107. **Licence tiers follow SPEC §16 where the brief differs.** Standard = one broker; Pro = several brokers; several accounts at the
+    *same* broker need the multi-account (Enterprise) feature, as `LicenseManager.check_accounts` already enforced. The check now runs
+    when an account is connected (before any detail is stored) as well as at start-up, and fails closed.
+108. **No default account once there are several.** A strategy's signal goes to the accounts it is assigned to, narrowed by each
+    account's routing tags and by whether the account's broker trades the instrument; nothing matching means nothing is sent (logged).
+    With exactly one account an unassigned strategy keeps going where it is bound, so an upgraded single-broker install is unchanged.
+109. **Events before accounts stay without an account.** The journal is append-only and hash-chained; the migration backfills orders
+    and trades only when certain (one adapter ever) and never touches events. New events carry the account, and the hash covers it
+    only when present, so old chains still verify.
+110. **A new account starts its own live ramp-up; existing ones keep the installation's count.** Accounts connected through the
+    dashboard are registered with the ramp-up tracker; adopted (migrated) accounts are not, so upgrading changes no sizing.
