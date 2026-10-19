@@ -1187,12 +1187,16 @@ def build_app(
     )  # fmt: skip
     oms.exit_gateway, oms.repricer = runner, runner
 
-    def evaluate_leg(signal: Any, account: str, basket_id: str) -> Any:
+    def evaluate_leg(
+        signal: Any, account: str, basket_id: str, weight: Decimal = Decimal(1)
+    ) -> Any:
         """The Risk Engine's decision for one leg of a basket: that account's own context, its own sizing."""
         spec = oms.spec_for(signal.instrument.key)
         if spec is None:
             raise BuildError(f"unknown instrument {signal.instrument.key}")
-        ctx = builder.risk_context(spec, account, strategy_id=signal.strategy_id)
+        ctx = builder.risk_context(
+            spec, account, strategy_id=signal.strategy_id, size_weight=weight
+        )
         return system.engine.evaluate(signal, dataclasses.replace(ctx, basket_id=basket_id))
 
     baskets = BasketManager(
@@ -1284,6 +1288,21 @@ def build_app(
         trading_active_flag=lambda: app_holder["app"].trading if "app" in app_holder else False,
         trading_day=lambda: clock.now().date(), accounts=account_registry, baskets=baskets,
     )  # fmt: skip
+    runner.baskets = baskets
+
+    def route(signal: Any, bound: str) -> list[tuple[str, Decimal]]:
+        """The accounts a strategy's signal goes to.  With one account only, an unassigned strategy keeps going where it is
+        bound (an upgraded single-broker install behaves as before); with several, an unassigned strategy goes nowhere."""
+        targets = account_registry.route(
+            signal.strategy_id, signal.instrument.exchange, signal.instrument.asset_class.value
+        )
+        if targets or account_registry.accounts_for_strategy(signal.strategy_id):
+            key = signal.instrument.key  # only accounts whose broker trades this instrument
+            return [(a, w) for a, w in targets if ticket_listing(key, a) is None]
+        enabled = account_registry.enabled()
+        return [(bound, Decimal(1))] if [a.account_id for a in enabled] == [bound] else []
+
+    runner.route = route
     plane.tickets = TradeTickets(
         oms=oms, system=system, registry=account_registry, baskets=baskets, clock=clock, risk_context=ticket_context,
         listing=ticket_listing, connection=link_of, portfolio_equity=portfolio_equity,
@@ -1477,6 +1496,9 @@ def _account_registry(
         now=clock.now,
     )
     registry.adopt_configured(config.brokers, base_currency=config.base_currency)
+    only = config.brokers[0].name if len(config.brokers) == 1 else None
+    pairs = [(s.id, s.broker or only) for s in config.strategies if s.enabled]
+    registry.adopt_strategies((sid, account) for sid, account in pairs if account is not None)
     return registry
 
 

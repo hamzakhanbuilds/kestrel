@@ -44,7 +44,7 @@ class Two:
         q = self.rig.set_market("189.25", "189.30")
         self.b2.set_quote(q)
 
-    def evaluate(self, signal: Any, account: str, basket_id: str) -> Any:
+    def evaluate(self, signal: Any, account: str, basket_id: str, weight: Any = 1) -> Any:
         h = self.rig.h
         h.beat(h.clock.now())
         accounts = (

@@ -164,6 +164,35 @@ class AccountRegistry:
                     found.append((account, assignment.weight))
         return found
 
+    def route(self, strategy_id: str, exchange: str, asset_class: str) -> list[tuple[str, Decimal]]:
+        """Where a strategy's signal goes: the enabled, connected accounts it is assigned to, with their weights, narrowed by each
+        account's routing tags.  An account with no tags takes any market; one with tags takes a signal only when one of them
+        matches (``market:<exchange>``, ``asset:<class>`` or ``strategy:<id>``).  An empty answer means nowhere: never a default."""
+        facts = {
+            f"market:{exchange.lower()}",
+            f"asset:{asset_class.lower()}",
+            f"strategy:{strategy_id.lower()}",
+        }
+        out: list[tuple[str, Decimal]] = []
+        for account, weight in self.accounts_for_strategy(strategy_id):
+            if account.status is not AccountStatus.CONNECTED:
+                continue
+            if account.routing_tags and not facts.intersection(account.routing_tags):
+                continue
+            out.append((account.account_id, weight))
+        return out
+
+    def adopt_strategies(self, assignments: Iterable[tuple[str, str]]) -> int:
+        """Give each configured ``(strategy, account)`` pair an assignment when the strategy has none yet, so an upgraded install
+        keeps sending each strategy where it always did.  Returns how many were added."""
+        added = 0
+        for strategy_id, account_id in assignments:
+            if account_id not in self._accounts or self.accounts_for_strategy(strategy_id):
+                continue
+            self.assign_strategy(account_id, strategy_id)
+            added += 1
+        return added
+
     # ------------------------------------------------------------------ migration of single-broker installs
     def adopt_configured(
         self, brokers: Iterable[BrokerSettings], *, base_currency: str

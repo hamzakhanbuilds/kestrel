@@ -132,6 +132,12 @@ class StrategyRunner:
         self._live_version = live_version
         self._version_check = version_check
         self._versions_checked_at: datetime | None = None
+        # Task 9: where a signal goes.  ``route(signal, bound_adapter)`` -> [(account, weight)]; None keeps the single bound
+        # account.  An empty answer means no account takes it: the signal is logged and nothing is sent, never to a default.
+        self.route: Callable[[Signal, str], list[tuple[str, Decimal]]] | None = None
+        self.baskets: Any = (
+            None  # a BasketManager: several target accounts become one basket of independent orders
+        )
 
     # ------------------------------------------------------------------ bars
     async def on_bar(self, bar: Bar) -> BarReport:
@@ -263,9 +269,27 @@ class StrategyRunner:
             report.rejected[f"ai review: {review.reason[:80]}"] += 1
             return
         weight = review.size_multiplier if review is not None else Decimal(1)
+        targets = (
+            self.route(signal, binding.adapter)
+            if self.route is not None
+            else [(binding.adapter, Decimal(1))]
+        )
+        if not targets:
+            report.rejected["no account takes this signal"] += 1
+            self.oms.alert(
+                AlertLevel.INFO,
+                "runtime.signal_unrouted",
+                f"{spec.key}: {signal.strategy_id} has no account assigned (or no routing rule matches); nothing was sent",
+            )
+            return
+        if len(targets) > 1 and self.baskets is not None:
+            await self._send_basket(spec, signal, targets, weight, report)
+            return
+        account, share = targets[0]
+        weight = weight * share
         try:
             ctx = self.builder.risk_context(
-                spec, binding.adapter, strategy_id=signal.strategy_id, size_weight=weight
+                spec, account, strategy_id=signal.strategy_id, size_weight=weight
             )
             decision = self.system.engine.evaluate(signal, ctx)
         except Exception as exc:  # building a context failed: reject, never guess
@@ -284,8 +308,30 @@ class StrategyRunner:
             attribution["ai_verdict"] = review.verdict.decision.value
             attribution["ai_thesis"] = review.verdict.thesis
         await self._submit(
-            decision.approved_order, binding.adapter, signal, report, attribution=attribution
+            decision.approved_order, account, signal, report, attribution=attribution
         )
+
+    async def _send_basket(
+        self,
+        spec: InstrumentSpec,
+        signal: Signal,
+        targets: list[tuple[str, Decimal]],
+        weight: Decimal,
+        report: BarReport,
+    ) -> None:
+        """One signal, several accounts: a basket of independent orders, each sized from its own account and its own weight."""
+        try:
+            basket = await self.baskets.submit(
+                signal, [a for a, _ in targets], weights={a: w * weight for a, w in targets}
+            )
+        except Exception as exc:  # the basket as a whole was refused: nothing was sent
+            report.rejected[f"basket: {str(exc)[:80]}"] += 1
+            return
+        for leg in basket.legs:
+            if leg.state.value == "sent":
+                report.approved += 1
+            else:
+                report.rejected[f"{leg.account_id}: {(leg.reason or leg.state.value)[:70]}"] += 1
 
     # ------------------------------------------------------------------ option spreads (G-03)
     async def _refresh_chain(self, binding: StrategyBinding, spec: InstrumentSpec) -> None:

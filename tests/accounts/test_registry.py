@@ -149,3 +149,27 @@ def test_instruments_are_resolved_per_account_and_never_guessed() -> None:
     assert not c.available and "doesn't list" in (c.reason or "")
     assert not m.resolve(key, "missing").available
     assert any("lot size" in note for note in m.differences(key))
+
+
+def test_routing_follows_assignments_and_tags_and_never_falls_back_to_a_default() -> None:
+    r = registry()
+    r.add(make("us"))
+    r.add(make("india", broker="zerodha"))
+    r.add(make("spare"))
+    r.assign_strategy("us", "trend", Decimal("0.5"))
+    r.assign_strategy("india", "trend")
+    r.set_routing_tags("us", ["market:xnas", "market:xnys"])
+    r.set_routing_tags("india", ["market:xnse"])
+    assert r.route("trend", "XNAS", "equity") == [("us", Decimal("0.5"))]
+    assert r.route("trend", "XNSE", "equity") == [("india", Decimal(1))]
+    assert r.route("trend", "XLON", "equity") == []  # no rule matches: nowhere, not to "spare"
+    assert r.route("unassigned", "XNAS", "equity") == []
+    r.set_status("us", AccountStatus.TOKEN_EXPIRED)
+    assert r.route("trend", "XNAS", "equity") == []  # an account that can't trade is not a target
+
+
+def test_an_upgraded_install_keeps_each_strategy_where_it_was() -> None:
+    r = registry()
+    r.adopt_configured([BrokerSettings(name="alpaca", adapter="alpaca")], base_currency="USD")
+    assert r.adopt_strategies([("trend", "alpaca"), ("trend", "alpaca"), ("x", "missing")]) == 1
+    assert [a.account_id for a, _ in r.accounts_for_strategy("trend")] == ["alpaca"]

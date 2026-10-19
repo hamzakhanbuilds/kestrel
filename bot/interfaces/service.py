@@ -503,9 +503,51 @@ class ControlPlane:
                 combined += card["equity_base"]
                 counted += 1
             cards.append(card)
+        exposure = self._exposure_by_instrument(base)
+        for card in cards:
+            mine = [
+                h
+                for row in exposure
+                for h in row["holders"]
+                if h["account_id"] == card["account_id"]
+            ]
+            gross = sum(
+                (abs(Decimal(h["notional_base"])) for h in mine if h["notional_base"] is not None),
+                _ZERO,
+            )
+            card["gross_exposure_base"] = gross
+            equity = card["equity_base"]
+            card["gross_exposure_x"] = (gross / equity) if equity else None
+            change, start = (
+                card["change_today_base"],
+                (equity - card["change_today_base"])
+                if equity is not None and card["change_today_base"] is not None
+                else None,
+            )
+            card["daily_loss_pct"] = (
+                (-change / start * 100)
+                if change is not None and start and change < 0
+                else _ZERO
+                if change is not None
+                else None
+            )
+        verified = [c for c in cards if c["verified"]]
+        portfolio_gross = sum((c["gross_exposure_base"] for c in verified), _ZERO)
+        portfolio_change = sum((c["change_today_base"] or _ZERO for c in verified), _ZERO)
+        portfolio_start = combined - portfolio_change if counted else _ZERO
         return {
             "base_currency": base,
             "mode": self.modes.current.value,
+            "exposure": exposure,
+            "portfolio": {
+                "gross_exposure_base": portfolio_gross,
+                "gross_exposure_x": (portfolio_gross / combined) if counted and combined else None,
+                "change_today_base": portfolio_change if counted else None,
+                "daily_loss_pct": (-portfolio_change / portfolio_start * 100)
+                if counted and portfolio_start and portfolio_change < 0
+                else _ZERO,
+                "limits": self._portfolio_limits(),
+            },
             "accounts": cards,
             "combined": {
                 "equity_base": combined if counted else None,
@@ -518,6 +560,54 @@ class ControlPlane:
             },
             "as_of": self.clock.now(),
         }
+
+    def _portfolio_limits(self) -> dict[str, Any]:
+        limits = self.system.effective_limits()
+        return {
+            "max_daily_loss_pct": limits.max_daily_loss_pct,
+            "max_gross_exposure_x": limits.max_gross_exposure,
+            "max_drawdown_pct": limits.max_drawdown_pct,
+        }
+
+    def _exposure_by_instrument(self, base: str) -> list[dict[str, Any]]:
+        """Where each instrument is held, account by account, in the base currency (marks from the last quote).  A row is marked
+        ``opposite`` when one account is long and another short the same thing: an accidental hedge that costs fees twice."""
+        rows: dict[str, dict[str, Any]] = {}
+        for p in self.oms.positions():
+            if p.quantity == 0:
+                continue
+            spec = self.oms.spec_for(p.instrument_key)
+            quote = self.oms.quotes.get(p.instrument_key)
+            mark = (quote.reference_price if quote is not None else None) or p.avg_price
+            notional: Decimal | None = None
+            if spec is not None:
+                local = spec.notional(mark, p.quantity)
+                try:
+                    money = local if local.currency == base else self.oms.fx.convert(local, base)
+                    notional = money.amount
+                except Exception:
+                    notional = None  # no rate: shown as unknown, never guessed
+            row = rows.setdefault(
+                p.instrument_key,
+                {
+                    "instrument": p.instrument_key,
+                    "net_base": _ZERO,
+                    "holders": [],
+                    "opposite": False,
+                    "complete": True,
+                },
+            )
+            row["holders"].append(
+                {"account_id": p.adapter, "quantity": p.quantity, "notional_base": notional}
+            )
+            if notional is None:
+                row["complete"] = False
+            else:
+                row["net_base"] += notional
+        for row in rows.values():
+            signs = {h["quantity"] > 0 for h in row["holders"]}
+            row["opposite"] = len(signs) > 1
+        return sorted(rows.values(), key=lambda r: -abs(r["net_base"]))
 
     async def risk(self) -> dict[str, Any]:
         view = self.system.read_only_view()

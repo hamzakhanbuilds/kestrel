@@ -73,6 +73,8 @@ class Preferences(BaseModel):
     sound: bool = False  # off by default (Task 8 Phase 6)
     notifications: dict[NotificationKind, bool] = Field(default_factory=_all_notifications_on)
     setup: SetupProgress = Field(default_factory=SetupProgress)
+    # which account the page is showing (Task 9); display only, it is never where an order goes
+    active_account: str = Field(default="all", pattern=r"^(all|[a-z0-9][a-z0-9_\-:]{0,31})$")
 
 
 class PreferencesStore:

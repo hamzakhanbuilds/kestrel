@@ -446,6 +446,10 @@ def _build(
     strategy = _strategy()()
     for label in labels:
         app.runner.bindings.append(StrategyBinding(strategy, tuple(keys[label]), label))
+        if (
+            app.account_registry is not None
+        ):  # several accounts: a strategy goes only where it is assigned
+            app.account_registry.assign_strategy(label, strategy.id)
         app.timeframes[label].add(Timeframe.M1)
     return World(
         app, dict(brokers), keys, prices, anchors, rng, bar_seconds, 0.2, virtual_start_for_run

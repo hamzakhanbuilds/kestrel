@@ -73,7 +73,7 @@ async def env(rig: Rig, request: pytest.FixtureRequest) -> Env:
 
     baskets = BasketManager(
         rig.manager,
-        evaluate=lambda sig, acct, bid: rig.h.engine.evaluate(sig, context(sig, acct, bid)),
+        evaluate=lambda sig, acct, bid, _w=1: rig.h.engine.evaluate(sig, context(sig, acct, bid)),
         mode_of=lambda _a: mode,
         now=rig.h.clock.now,
     )

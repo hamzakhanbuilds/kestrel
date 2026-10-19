@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -176,8 +176,8 @@ class Basket:
         return " ".join(parts)
 
 
-# (signal, account id, basket id) -> the Risk Engine's decision for that one account
-Evaluate = Callable[[Signal, str, str], Decision]
+# (signal, account id, basket id, size weight) -> the Risk Engine's decision for that one account
+Evaluate = Callable[[Signal, str, str, Decimal], Decision]
 
 
 class BasketManager:
@@ -238,6 +238,7 @@ class BasketManager:
         *,
         sequential: bool = False,
         label: str = "",
+        weights: Mapping[str, Decimal] | None = None,
     ) -> Basket:
         """Send ``signal`` to each account as an independent order.  Raises :class:`BasketError` (and sends nothing) when the
         basket itself is not allowed: no accounts, a repeated account, or LIVE and PAPER together."""
@@ -264,11 +265,17 @@ class BasketManager:
         )
         self._save(basket)  # written before anything is sent
         self._event(basket, "planned", accounts=accounts, sequential=sequential)
+        share = dict(weights or {})
         if sequential:
             for leg in basket.legs:
-                await self._send_leg(basket, leg, signal)
+                await self._send_leg(basket, leg, signal, share.get(leg.account_id, Decimal(1)))
         else:
-            await asyncio.gather(*(self._send_leg(basket, leg, signal) for leg in basket.legs))
+            await asyncio.gather(
+                *(
+                    self._send_leg(basket, leg, signal, share.get(leg.account_id, Decimal(1)))
+                    for leg in basket.legs
+                )
+            )
         basket.submitted = True
         self._derive(basket)
         self._save(basket)
@@ -285,12 +292,12 @@ class BasketManager:
             )
         return basket
 
-    async def _send_leg(self, basket: Basket, leg: Leg, signal: Signal) -> None:
+    async def _send_leg(self, basket: Basket, leg: Leg, signal: Signal, weight: Decimal) -> None:
         account = leg.account_id
         try:
             decision = self._evaluate(
-                signal, account, basket.basket_id
-            )  # quick and in-process; no thread
+                signal, account, basket.basket_id, weight
+            )  # in-process; no thread
         except Exception as exc:  # the evaluation itself broke: this leg is not sent
             leg.state, leg.reason = (
                 LegState.FAILED,
