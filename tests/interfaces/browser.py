@@ -41,6 +41,18 @@ needs_chrome = pytest.mark.skipif(
 PROBE = (Path(__file__).parent / "ui_probe.js").read_text(encoding="utf-8")
 
 
+# axe-core, the accessibility checker. Install once with:  npm install axe-core --prefix ~/.cache/kestrel-axe-pkg  (then copy
+# node_modules/axe-core/axe.min.js to ~/.cache/kestrel-axe/axe.min.js) or set AXE_JS to its path. Tests skip, saying so, when absent.
+AXE_PATH = Path(
+    os.environ.get("AXE_JS", str(Path.home() / ".cache" / "kestrel-axe" / "axe.min.js"))
+)
+needs_axe = pytest.mark.skipif(
+    not AXE_PATH.exists(),
+    reason=f"axe-core not found at {AXE_PATH} (see tests/interfaces/browser.py)",
+)
+AXE_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"]
+
+
 def free_port() -> int:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
@@ -182,17 +194,37 @@ class Browser:
 
     def key(self, key: str, *, shift: bool = False) -> None:
         codes = {"Tab": 9, "Enter": 13, "Escape": 27, "ArrowRight": 39, "ArrowLeft": 37, " ": 32}
+        chars = {
+            "Enter": "\r",
+            " ": " ",
+        }  # printable keys must carry their character or the browser performs no default action
         base = {
             "key": key,
             "code": key if key != " " else "Space",
             "windowsVirtualKeyCode": codes.get(key, 0),
             "modifiers": 8 if shift else 0,
         }
-        self.call("Input.dispatchKeyEvent", type="keyDown", **base)
+        self.call(
+            "Input.dispatchKeyEvent",
+            type="keyDown",
+            **base,
+            **({"text": chars[key]} if key in chars else {}),
+        )
         self.call("Input.dispatchKeyEvent", type="keyUp", **base)
 
     def probe(self) -> dict[str, Any]:
         return json.loads(self.js(PROBE))
+
+    def axe(self) -> list[dict[str, Any]]:
+        """Run axe-core over the current page; returns its violations as {id, impact, help, nodes: [selectors]}."""
+        self.js(AXE_PATH.read_text(encoding="utf-8"))
+        raw = self.js(
+            "axe.run(document, {runOnly: {type: 'tag', values: "
+            + json.dumps(AXE_TAGS)
+            + "}}).then(r => JSON.stringify(r.violations.map(v => "
+            "({id: v.id, impact: v.impact, help: v.help, nodes: v.nodes.slice(0, 4).map(n => n.target.join(' ') + ' :: ' + (n.failureSummary || '').split('\\n')[1])}))))"
+        )
+        return json.loads(raw)
 
     def screenshot(self, path: Path) -> None:
         r = self.call("Page.captureScreenshot", format="png")

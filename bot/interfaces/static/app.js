@@ -219,6 +219,7 @@ function drawTrail() {
   const lo = Math.min(...equityTrail), hi = Math.max(...equityTrail), span = hi - lo || 1;
   const pts = equityTrail.map((v, i) => [(i / (equityTrail.length - 1)) * 300, 44 - ((v - lo) / span) * 40]);
   const line = pts.map(([x, y], i) => (i ? "L" : "M") + x.toFixed(1) + "," + y.toFixed(1)).join(" ");
+  svg.setAttribute("aria-label", `Account value trend since this page opened: from ${money(equityTrail[0])} to ${money(equityTrail[equityTrail.length - 1])} over ${equityTrail.length} readings`);
   const NS = svg.namespaceURI;
   const area = document.createElementNS(NS, "path"); area.setAttribute("class", "area"); area.setAttribute("d", line + " L300,48 L0,48 Z");
   const stroke = document.createElementNS(NS, "path"); stroke.setAttribute("class", "line"); stroke.setAttribute("d", line);
@@ -253,8 +254,9 @@ function renderRisk(r) {
     const pct = Math.min(100, Number(u.current) / Number(u.limit) * 100 || 0);
     const bar = el("i", {});
     bar.style.width = pct.toFixed(0) + "%";
+    const word = pct >= 100 ? "at the limit" : pct >= 90 ? "very near the limit" : pct >= 70 ? "getting close" : "within the limit";
     g.append(el("div", { class: "gauge " + (pct >= 90 ? "high" : pct >= 70 ? "mid" : "") },
-      el("div", {}, u.name + ": " + Number(u.current).toFixed(2) + " / " + Number(u.limit).toFixed(2) + " " + u.unit), el("div", { class: "bar" }, bar)));
+      el("div", {}, u.name + ": " + Number(u.current).toFixed(2) + " / " + Number(u.limit).toFixed(2) + " " + u.unit + " (" + word + ")"), el("div", { class: "bar" }, bar)));  // the state is a word, never only a colour
   }
 }
 
@@ -282,7 +284,8 @@ function renderCandidates(rows) {
 function renderAlerts(items) {
   const ul = $("alerts");
   ul.replaceChildren();
-  for (const a of items) ul.append(el("li", { class: "sev-" + a.level }, a.at.replace("T", " ").slice(0, 19) + "  " + a.message));
+  const level = { critical: "Critical", warning: "Warning" };
+  for (const a of items) ul.append(el("li", { class: "sev-" + a.level }, (level[a.level] ? level[a.level] + " · " : "") + a.at.replace("T", " ").slice(0, 19) + "  " + a.message));
   if (!items.length) ul.append(el("li", {}, "No alerts."));
 }
 

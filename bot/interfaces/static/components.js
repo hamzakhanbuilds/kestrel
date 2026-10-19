@@ -74,7 +74,8 @@ export function Card({ title, actions, body, state = "ready", empty, error, vari
   if (state === "loading") content = Skeleton({ lines: 3 });
   else if (state === "empty") content = EmptyState(empty || { title: "Nothing here yet" });
   else if (state === "error") content = ErrorState(error || {});
-  return h("section", { class: `k-card${variant ? " k-card-" + variant : ""}`, "aria-labelledby": title ? id : undefined, "aria-busy": state === "loading" ? "true" : undefined }, head, content);
+  // the heading names the card for anyone navigating by headings; the card itself isn't a landmark, so repeated titles never clash
+  return h("section", { class: `k-card${variant ? " k-card-" + variant : ""}`, "aria-busy": state === "loading" ? "true" : undefined }, head, content);
 }
 
 export function Panel({ title, body } = {}) {
@@ -414,7 +415,7 @@ export function Mascot({ size = 56 } = {}) {
 // ------------------------------------------------------------------ GuideBubble: the kestrel guide speaks (hideable, never blocks)
 export function GuideBubble({ text, basedOn = [], onHide, firstOfSession = false, tone = "calm" } = {}) {
   const hide = onHide ? h("button", { type: "button", class: "k-guide-hide", "aria-label": "Hide the guide", onclick: onHide }, icon("close")) : null;
-  return h("aside", { class: `k-guide k-guide-${tone}`, "aria-label": "Guide" },
+  return h("div", { class: `k-guide k-guide-${tone}`, role: "group", "aria-label": "Guide" },  // a labelled group, not a landmark: it sits inside pages
     Mascot({ size: 56 }),
     h("div", { class: "k-guide-body" },
       h("p", {}, text),

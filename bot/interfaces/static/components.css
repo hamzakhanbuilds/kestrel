@@ -76,7 +76,7 @@
 /* StepCard */
 .k-step { display: grid; grid-template-columns: 40px 1fr; gap: var(--s-3); padding: var(--s-4); border: 1px solid var(--c-line); border-radius: var(--r-l); background: var(--c-surface); }
 .k-step-current { border-color: var(--c-accent); box-shadow: var(--e-1); }
-.k-step-next { opacity: .75; }
+.k-step-next h3 { color: var(--c-muted); }
 .k-step-num { inline-size: 36px; block-size: 36px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; background: var(--c-surface-2); border: 1px solid var(--c-line); }
 .k-step-current .k-step-num { background: var(--c-accent); color: var(--c-on-accent); border-color: var(--c-accent); }
 .k-step-done .k-step-num { color: var(--c-ok); }

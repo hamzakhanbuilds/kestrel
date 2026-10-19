@@ -26,7 +26,7 @@
     <span class="brand-name">{{product_name}}</span>
   </a>
   <span id="mode-label" class="mode">&mdash;</span>
-  <span id="broker-pills" class="broker-pills" aria-label="Broker connections"></span>
+  <span id="broker-pills" class="broker-pills" role="group" aria-label="Broker connections"></span>
   <!-- TASK 9: account switcher goes here. Reserved, empty slot: no logic, no API, no state in Task 8. Keep it. -->
   <div id="account-switcher-slot" class="account-switcher-slot" data-slot="account-switcher" hidden></div>
   <span class="spacer"></span>
@@ -66,12 +66,12 @@
   <!-- Easy mode: few screens, plain words (easy.js) -->
   <div id="easy" class="easy hidden">
     <h1 class="visually-hidden">{{product_name}}</h1>
-    <section id="easy-home" class="easy-screen" data-screen="home" aria-label="Home"></section>
-    <section id="easy-activity" class="easy-screen" data-screen="activity" aria-label="What happened" hidden></section>
-    <section id="easy-learn" class="easy-screen" data-screen="learn" aria-label="Learn" hidden></section>
-    <section id="easy-safety" class="easy-screen" data-screen="safety" aria-label="Safety" hidden></section>
-    <section id="easy-gate" class="easy-screen" data-screen="gate" aria-label="Watch the gate" hidden></section>
-    <section id="easy-connect" class="easy-screen" data-screen="connect" aria-label="Connect a broker" hidden></section>
+    <section id="easy-home" class="easy-screen" data-screen="home"></section>
+    <section id="easy-activity" class="easy-screen" data-screen="activity" hidden></section>
+    <section id="easy-learn" class="easy-screen" data-screen="learn" hidden></section>
+    <section id="easy-safety" class="easy-screen" data-screen="safety" hidden></section>
+    <section id="easy-gate" class="easy-screen" data-screen="gate" hidden></section>
+    <section id="easy-connect" class="easy-screen" data-screen="connect" hidden></section>
   </div>
 
   <!-- Standard and Pro: the full dashboard; [data-tier=pro] sections show in Pro only -->
@@ -96,13 +96,13 @@
     </section>
 
     <section class="card wide" id="sec-positions"><h2>Positions</h2>
-      <div class="scroll"><table id="positions" class="stack"><thead><tr><th>Broker</th><th>Instrument</th><th>Qty</th><th>Avg</th><th>Stop</th><th>Mark</th><th>P&amp;L</th><th></th></tr></thead><tbody></tbody></table></div>
+      <div class="scroll"><table id="positions" class="stack"><thead><tr><th>Broker</th><th>Instrument</th><th>Qty</th><th>Avg</th><th>Stop</th><th>Mark</th><th>P&amp;L</th><th><span class="visually-hidden">Actions</span></th></tr></thead><tbody></tbody></table></div>
     </section>
 
     <section class="card" id="sec-risk"><h2>Breakers and ramp-up</h2><dl id="breakers" class="kv"></dl></section>
     <section class="card" id="sec-gauges"><h2>Risk limit use</h2><div id="gauges"></div></section>
 
-    <section class="card wide" id="sec-strategies"><h2>Strategies</h2><div class="scroll"><table id="strategies" class="stack"><thead><tr><th>Strategy</th><th>Version</th><th>Size</th><th>State</th><th></th></tr></thead><tbody></tbody></table></div></section>
+    <section class="card wide" id="sec-strategies"><h2>Strategies</h2><div class="scroll"><table id="strategies" class="stack"><thead><tr><th>Strategy</th><th>Version</th><th>Size</th><th>State</th><th><span class="visually-hidden">Actions</span></th></tr></thead><tbody></tbody></table></div></section>
 
     <section class="card wide" id="sec-activity"><h2>Alerts</h2><ul id="alerts" class="list"></ul></section>
 
@@ -127,7 +127,7 @@
       <pre id="mode-msg" class="note"></pre>
     </section>
 
-    <section class="card" id="sec-pipeline" data-tier="pro"><h2>Promotion pipeline</h2><div class="scroll"><table id="candidates" class="stack"><thead><tr><th>Strategy</th><th>Version</th><th>Stage</th><th>Summary</th><th></th></tr></thead><tbody></tbody></table></div>
+    <section class="card" id="sec-pipeline" data-tier="pro"><h2>Promotion pipeline</h2><div class="scroll"><table id="candidates" class="stack"><thead><tr><th>Strategy</th><th>Version</th><th>Stage</th><th>Summary</th><th><span class="visually-hidden">Actions</span></th></tr></thead><tbody></tbody></table></div>
       <div class="row"><input id="approve-code" placeholder="2FA code to approve" inputmode="numeric" maxlength="6" aria-label="2FA code to approve"></div></section>
 
     <section class="card" id="sec-backtest" data-tier="pro"><h2>Backtest</h2>
