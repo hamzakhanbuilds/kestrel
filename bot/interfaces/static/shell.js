@@ -2,30 +2,28 @@
 // that is one tap away on every screen in every mode. Switching modes changes what the page shows, never what the bot does:
 // the only request it makes is saving the display preference.
 import { h, icon, Button, confirmSheet, toast, PrivacyToggle, setPrivacy } from "/static/components.js";
+import { t } from "/static/i18n.js";
 
 const $ = (id) => document.getElementById(id);
-export const MODES = [
-  { id: "easy", label: "Easy", hint: "Plain words, the essentials" },
-  { id: "standard", label: "Standard", hint: "The full dashboard" },
-  { id: "pro", label: "Pro", hint: "Everything, including backtests and the journal" },
-];
+const MODE_IDS = ["easy", "standard", "pro"];
+export const MODES = MODE_IDS.map((id) => ({ id, get label() { return t("mode." + id); }, get hint() { return t("mode." + id + ".hint"); } }));
 
 const TABS = {
   easy: [
-    { id: "home", label: "Home", icon: "running", target: "easy:home" },
-    { id: "activity", label: "Activity", icon: "info", target: "easy:activity" },
-    { id: "learn", label: "Learn", icon: "help", target: "easy:learn" },
-    { id: "safety", label: "Safety", icon: "attention", target: "easy:safety" },
+    { id: "home", label: "tab.home", icon: "running", target: "easy:home" },
+    { id: "activity", label: "tab.activity", icon: "info", target: "easy:activity" },
+    { id: "learn", label: "tab.learn", icon: "help", target: "easy:learn" },
+    { id: "safety", label: "tab.safety", icon: "attention", target: "easy:safety" },
   ],
   standard: [
-    { id: "overview", label: "Home", icon: "running", target: "#sec-overview" },
-    { id: "positions", label: "Positions", icon: "up", target: "#sec-positions" },
-    { id: "risk", label: "Risk", icon: "attention", target: "#sec-risk" },
-    { id: "alerts", label: "Alerts", icon: "info", target: "#sec-activity" },
-    { id: "more", label: "More", icon: "ask", target: "#sec-controls" },
+    { id: "overview", label: "tab.home", icon: "running", target: "#sec-overview" },
+    { id: "positions", label: "tab.positions", icon: "up", target: "#sec-positions" },
+    { id: "risk", label: "tab.risk", icon: "attention", target: "#sec-risk" },
+    { id: "alerts", label: "tab.alerts", icon: "info", target: "#sec-activity" },
+    { id: "more", label: "tab.more", icon: "ask", target: "#sec-controls" },
   ],
 };
-TABS.pro = [...TABS.standard.slice(0, 4), { id: "journal", label: "Journal", icon: "ask", target: "#sec-journal" }];
+TABS.pro = [...TABS.standard.slice(0, 4), { id: "journal", label: "tab.journal", icon: "ask", target: "#sec-journal" }];
 
 let state = { mode: "easy", api: null, refresh: () => {}, status: null, savePrefs: async () => {} };
 
@@ -98,19 +96,19 @@ export function seeDetails(sectionId) {
 
 function renderTabbar() {
   const bar = $("tabbar");
-  bar.replaceChildren(...TABS[state.mode].map((t) => h("a", {
-    href: t.target.startsWith("easy:") ? "#/" + t.id : t.target, dataset: { tab: t.id },
-    onclick: (e) => { if (t.target.startsWith("easy:")) { e.preventDefault(); showEasyScreen(t.id); window.scrollTo(0, 0); } },
-  }, icon(t.icon), h("span", {}, t.label))));
+  bar.replaceChildren(...TABS[state.mode].map((tab) => h("a", {
+    href: tab.target.startsWith("easy:") ? "#/" + tab.id : tab.target, dataset: { tab: tab.id },
+    onclick: (e) => { if (tab.target.startsWith("easy:")) { e.preventDefault(); showEasyScreen(tab.id); window.scrollTo(0, 0); } },
+  }, icon(tab.icon), h("span", {}, t(tab.label)))));
 }
 
 // ------------------------------------------------------------------ top bar: broker pills
-const BROKER_WORDS = { connected: "connected", reconnecting: "reconnecting", login_needed: "login needed", new_orders_paused: "new orders paused" };
+const brokerWord = (s) => (["connected", "reconnecting", "login_needed", "new_orders_paused"].includes(s) ? t("broker." + s) : s);
 export function renderBrokers(brokers = []) {
   $("broker-pills").replaceChildren(...brokers.map((b) => h("span", {
-    class: `broker-pill broker-${b.state}`, title: b.detail || BROKER_WORDS[b.state] || b.state,
+    class: `broker-pill broker-${b.state}`, title: b.detail || brokerWord(b.state),
   }, icon(b.state === "connected" ? "running" : b.state === "reconnecting" ? "paused" : "attention"),
-  h("span", { class: "broker-name" }, b.name), h("span", { class: "broker-word" }, BROKER_WORDS[b.state] || b.state))));
+  h("span", { class: "broker-name" }, b.name), h("span", { class: "broker-word" }, brokerWord(b.state)))));
 }
 
 // ------------------------------------------------------------------ the kill switch: one tap from anywhere
@@ -119,17 +117,17 @@ export async function openKillSheet() {
   const armed = !status.kill_switch || status.kill_switch === "armed";
   const choice = await new Promise((resolve) => {
     const before = document.activeElement;
-    const title = h("h2", { id: "kill-sheet-title" }, armed ? "Stop trading" : "Trading is stopped");
+    const title = h("h2", { id: "kill-sheet-title" }, armed ? t("kill.title") : t("kill.title.stopped"));
     const options = armed
       ? [
-          Button({ label: "Freeze", sub: "stop new orders, keep positions", variant: "freeze", onClick: () => done("freeze") }),
-          Button({ label: "Flatten", sub: "close every position and stop", variant: "danger", onClick: () => done("flatten") }),
+          Button({ label: t("kill.freeze"), sub: t("kill.freeze.sub"), variant: "freeze", onClick: () => done("freeze") }),
+          Button({ label: t("kill.flatten"), sub: t("kill.flatten.sub"), variant: "danger", onClick: () => done("flatten") }),
         ]
-      : [Button({ label: "Re-arm trading", sub: "needs your authenticator code", variant: "primary", onClick: () => done("rearm") })];
-    const cancel = Button({ label: "Cancel", onClick: () => done(null) });
+      : [Button({ label: t("kill.rearm"), sub: t("kill.rearm.sub"), variant: "primary", onClick: () => done("rearm") })];
+    const cancel = Button({ label: t("kill.cancel"), onClick: () => done(null) });
     const sheet = h("div", { class: "k-sheet kill-sheet", role: "dialog", "aria-modal": "true", "aria-labelledby": "kill-sheet-title" },
       h("div", { class: "k-sheet-grip", "aria-hidden": "true" }), title,
-      h("p", { class: "k-muted" }, armed ? "Choose what to do. You'll see exactly what happens before anything is sent." : `The kill switch is ${status.kill_switch}. Open positions keep their protective stops.`),
+      h("p", { class: "k-muted" }, armed ? t("kill.choose") : t("risk.kill.state", { state: status.kill_switch })),
       h("div", { class: "kill-options" }, options), h("div", { class: "k-sheet-actions" }, cancel));
     const scrim = h("div", { class: "k-scrim" }, sheet);
     const onKey = (e) => {
@@ -151,12 +149,12 @@ export async function openKillSheet() {
 
 export async function runKill(kind) {
   const sheets = {
-    freeze: { title: "Freeze trading?", tone: "freeze", confirmLabel: "Freeze now",
-      summary: ["Working orders are cancelled.", "No new orders are sent until you re-arm.", "Open positions stay open and keep their protective stops."] },
-    flatten: { title: "Close every position?", tone: "danger", confirmLabel: "Close everything",
-      summary: ["Every open position is closed at the market price.", "Trading stops until you re-arm it with your authenticator code.", "Market orders can fill at a worse price than the one shown."] },
-    rearm: { title: "Re-arm trading?", needsCode: true, confirmLabel: "Re-arm",
-      summary: ["The bot may send new orders again, inside your limits.", "Your authenticator code is needed."] },
+    freeze: { title: t("risk.freeze.title"), tone: "freeze", confirmLabel: t("risk.freeze.confirm"),
+      summary: [t("risk.freeze.1"), t("risk.freeze.2"), t("risk.freeze.3")] },
+    flatten: { title: t("risk.flatten.title"), tone: "danger", confirmLabel: t("risk.flatten.confirm"),
+      summary: [t("risk.flatten.1"), t("risk.flatten.2"), t("risk.flatten.3")] },
+    rearm: { title: t("risk.rearm.title"), needsCode: true, confirmLabel: t("risk.rearm.confirm"),
+      summary: [t("risk.rearm.1"), t("risk.rearm.2")] },
   };
   const r = await confirmSheet(sheets[kind]);
   if (!r.confirmed) return;
@@ -181,11 +179,11 @@ export function initShell({ api, refresh, savePrefs, prefs, getPrefs, onAsk }) {
   buildModeSwitch();
   $("privacy-slot").replaceChildren(PrivacyToggle({ on: !!prefs.privacy_default, onChange: () => {} }));
   setPrivacy(!!prefs.privacy_default);
-  $("kill-btn").replaceChildren(icon("power"), h("span", { class: "bar-btn-text" }, "Stop trading"));
+  $("kill-btn").replaceChildren(icon("power"), h("span", { class: "bar-btn-text" }, t("bar.stop")));
   $("kill-btn").onclick = openKillSheet;
-  $("kill-handle").replaceChildren(icon("power"), h("span", {}, "Stop trading"));
+  $("kill-handle").replaceChildren(icon("power"), h("span", {}, t("bar.stop")));
   $("kill-handle").onclick = openKillSheet;
-  $("ask-btn").replaceChildren(icon("ask"), h("span", { class: "bar-btn-text" }, "Ask"));
+  $("ask-btn").replaceChildren(icon("ask"), h("span", { class: "bar-btn-text" }, t("bar.ask")));
   $("ask-btn").onclick = onAsk;
   $("shell-tools").classList.remove("hidden");
   $("kill-handle").classList.remove("hidden");
@@ -205,6 +203,6 @@ export function setStatus(status) {
   const stopped = status.kill_switch && status.kill_switch !== "armed";
   for (const id of ["kill-btn", "kill-handle"]) {
     $(id).classList.toggle("is-stopped", !!stopped);
-    $(id).querySelector("span:last-child").textContent = stopped ? "Trading stopped" : "Stop trading";
+    $(id).querySelector("span:last-child").textContent = stopped ? t("bar.stopped") : t("bar.stop");
   }
 }

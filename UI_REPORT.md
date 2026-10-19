@@ -16,7 +16,7 @@
 
 ## Needs your decision / not finished
 1. **Arabic and Hindi need a native speaker's review.** They are machine drafts, marked on screen. Safety and risk wording (kill/confirm sheets, profile changes, broker save) deliberately exists only in English until reviewed.
-2. **Translation coverage is partial.** Translated so far: sign-in, offline messages, the Gate, the language picker and the catalogue entries for Home/Activity/Safety/Ask (`msg-*.json`, 172 English messages). Most Easy-screen JavaScript still has English strings that are not yet wired to the catalogue; Standard/Pro and the lessons, glossary, broker help and explanation templates are English only. The wiring is mechanical (`t("key")`) but not done.
+2. **Translation coverage**: chrome is now translated across sign-in, top bar, tabs, kill sheet (buttons and choices; its risk wording stays English), Home, Activity chrome, Safety headings/settings, Ask, Gate and milestones, with locale-aware money. Still English only: lessons, glossary, broker help, explanation templates, profile-change and pause summaries, Standard/Pro pages, and the Connect flow strings.
 3. **Fonts**: system fonts are used. Bundling a typeface needs your approval to download one.
 4. **Guide character and final brand name**: confirm the chick mascot and "Kestrel".
 5. **Not tested**: a real screen reader, a real phone, a real broker connection, the 14-day soak (stopped at your request). Browser tests use installed Chrome over CDP, not Playwright.

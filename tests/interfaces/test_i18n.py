@@ -57,7 +57,11 @@ def test_every_key_the_code_uses_exists_in_english() -> None:
                 r'data-i18n(?:-attr)?="(?:[a-z-]+:)?([a-z_.0-9]+)"', f.read_text(encoding="utf-8")
             )
         )
-    assert used - en == set()
+    prefixes = {
+        k for k in used if k.endswith(".")
+    }  # t("tip." + id): at least one message must live under the prefix
+    assert not [k for k in prefixes if not any(e.startswith(k) for e in en)]
+    assert used - prefixes - en == set()
 
 
 @pytest.fixture(scope="module")
@@ -102,3 +106,27 @@ def test_money_follows_the_language_locale(
             " return [m.currencyFormat(1234567.5,'INR'), m.currencyFormat(10,'USDT'), m.currencyFormat(5,'AED')]; })",
         )
         assert "12,34,567" in out[0] and out[1] == "10.00 USDT" and "AED" in out[2]
+
+
+@needs_chrome
+def test_arabic_home_is_translated_but_the_kill_sheet_risk_wording_stays_english(
+    browser: Browser, plane: ControlPlane, tmp_path: Path
+) -> None:
+    site = build(plane, tmp_path, require_https=False, requests_per_minute=0)
+    with serve(site.client.app) as url:
+        browser.size(390, 800, mobile=True)
+        browser.go(url + "/")
+        browser.js("localStorage.setItem('kestrel.lang','ar')")
+        sign_in(browser, site, url, width=390)
+        browser.wait("document.querySelector('#easy-home .k-card')")
+        home = browser.js("document.getElementById('easy-home').textContent")
+        assert re.search(r"[؀-ۿ]", home)
+        assert "Everything is running normally" not in home
+        browser.js("document.getElementById('kill-handle').click()")
+        browser.wait("document.querySelector('.kill-sheet')")
+        browser.js("[...document.querySelectorAll('.kill-options button')][0].click()")
+        browser.wait("document.querySelector('.k-sheet:not(.kill-sheet)')")
+        sheet = browser.js("document.querySelector('.k-sheet:not(.kill-sheet)').textContent")
+        assert "protective stops" in sheet and not re.search(r"[؀-ۿ]", sheet.replace("إ", ""))
+        assert browser.js("document.documentElement.scrollWidth <= window.innerWidth + 1")
+        browser.js("localStorage.removeItem('kestrel.lang')")

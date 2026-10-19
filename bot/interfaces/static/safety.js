@@ -125,7 +125,7 @@ function checklist() {
 }
 
 // ------------------------------------------------------------------ settings
-const KINDS = [["fills", "When an order is filled"], ["breakers", "When a loss limit pauses trading"], ["broker_problems", "When a broker has a problem"], ["daily_summary", "A daily summary"]];
+const KINDS = ["fills", "breakers", "broker_problems", "daily_summary"].map((k) => [k, () => t("safety.n." + k)]);
 
 // remembers a set-up milestone (only the ones the bot can't see for itself); never anything about trading
 export function markSetup(flags) {
@@ -140,26 +140,26 @@ async function save(changes, fail) {
 
 function settings() {
   const prefs = ctx.getPrefs();
-  const theme = h("select", { "aria-label": "Colour theme", class: "k-input" }, [["system", "Follow my device"], ["light", "Light"], ["dark", "Dark"]].map(([v, l]) => h("option", { value: v, selected: prefs.theme === v }, l)));
+  const theme = h("select", { "aria-label": t("safety.theme"), class: "k-input" }, ["system", "light", "dark"].map((v) => h("option", { value: v, selected: prefs.theme === v }, t("safety.theme." + v))));
   theme.addEventListener("change", () => { applyTheme(theme.value); save({ theme: theme.value }); });
   const lang = h("select", { "aria-label": t("safety.language"), class: "k-input", id: "language-select" }, LANGUAGES.map(([v, l]) => h("option", { value: v, selected: language() === v }, l)));
   lang.addEventListener("change", async () => { rememberLanguage(lang.value); await save({ language: lang.value }); location.reload(); });
-  const notes = KINDS.map(([kind, label]) => Toggle({ label, checked: (prefs.notifications || {})[kind] !== false,
+  const notes = KINDS.map(([kind, label]) => Toggle({ label: label(), checked: (prefs.notifications || {})[kind] !== false,
     onChange: (on) => save({ notifications: { ...(ctx.getPrefs().notifications || {}), [kind]: on } }) }));
   return h("div", {},
-    h("h3", {}, "Messages you want"),
+    h("h3", {}, t("safety.messages")),
     h("div", { class: "toggle-group" }, notes),
     h("p", { class: "note small" }, "Critical alerts, such as a drawdown stop, are always sent. A kind is switched off only when everyone who signs in to this dashboard has switched it off."),
-    h("h3", {}, "The guide and sounds"),
-    Toggle({ label: "Show the guide", description: "The little kestrel with tips and notes on Home and in lessons", checked: prefs.guide_visible !== false,
+    h("h3", {}, t("safety.guide")),
+    Toggle({ label: t("safety.guide.show"), description: t("safety.guide.show.d"), checked: prefs.guide_visible !== false,
       onChange: (on) => save({ guide_visible: on }) }),
-    Toggle({ label: "Quiet sounds", description: "Three soft tones: a connection made, an order filled, a warning. Off by default", checked: !!prefs.sound,
+    Toggle({ label: t("safety.sound"), description: t("safety.sound.d"), checked: !!prefs.sound,
       onChange: (on) => save({ sound: on }) }),
-    h("h3", {}, "How it looks"),
+    h("h3", {}, t("safety.look")),
     h("label", { class: "k-field" }, t("safety.theme"), theme),
     h("label", { class: "k-field" }, t("safety.language"), lang),
     h("p", { class: "note small" }, t("safety.language.note")),
-    Toggle({ label: "Hide amounts when the page opens", description: "Blurs balances until you tap Hide amounts", checked: !!prefs.privacy_default,
+    Toggle({ label: t("safety.privacy"), description: t("safety.privacy.d"), checked: !!prefs.privacy_default,
       onChange: (on) => { setPrivacy(on); save({ privacy_default: on }); } }));
 }
 
@@ -169,20 +169,20 @@ function render() {
   if (!root) return;
   const stopped = view.status && view.status.kill_switch && view.status.kill_switch !== "armed";
   root.replaceChildren(
-    h("section", { class: "k-card", "aria-labelledby": "safe-profile-h" }, h("h2", { id: "safe-profile-h" }, "Your risk profile"), profileCards()),
-    h("section", { class: "k-card", "aria-labelledby": "safe-stop-h" }, h("h2", { id: "safe-stop-h" }, "Pause or stop"),
+    h("section", { class: "k-card", "aria-labelledby": "safe-profile-h" }, h("h2", { id: "safe-profile-h" }, t("safety.profile")), profileCards()),
+    h("section", { class: "k-card", "aria-labelledby": "safe-stop-h" }, h("h2", { id: "safe-stop-h" }, t("safety.pause")),
       h("p", {}, "Pause one strategy, or use the ", T("kill-switch", "kill switch"), " to stop everything."),
       strategyRows(),
       h("div", { class: "row" }, Button({ label: stopped ? "Re-arm trading" : "Stop trading", sub: stopped ? "needs your authenticator code" : "freeze or flatten", variant: stopped ? "primary" : "danger", icon: "power", onClick: openKillSheet }))),
-    h("section", { class: "k-card", "aria-labelledby": "safe-broker-h" }, h("h2", { id: "safe-broker-h" }, "Your brokers"),
+    h("section", { class: "k-card", "aria-labelledby": "safe-broker-h" }, h("h2", { id: "safe-broker-h" }, t("safety.brokers")),
       (view.status && view.status.brokers && view.status.brokers.length)
-        ? h("ul", { class: "strategy-list" }, view.status.brokers.map((b) => h("li", {}, h("span", { class: "strategy-main" }, h("strong", {}, b.name), h("span", { class: "k-muted" }, b.state === "connected" ? "Connected" : b.detail || b.state.replace(/_/g, " "))))))
-        : h("p", { class: "k-muted" }, "No broker is connected yet."),
-      h("a", { href: "#/connect", class: "k-btn k-btn-quiet connect-cta" }, "Connect a broker")),
-    h("section", { class: "k-card", "aria-labelledby": "safe-check-h" }, h("h2", { id: "safe-check-h" }, "Start-up check"), checklist(),
-      Button({ label: view.checking ? "Checking" : "Run the check", variant: "quiet", disabled: view.checking, onClick: runCheck })),
-    h("section", { class: "k-card", "aria-labelledby": "safe-set-h" }, h("h2", { id: "safe-set-h" }, "Settings"), settings()),
-    h("a", { href: "#sec-risk", class: "see-details", onclick: (e) => { e.preventDefault(); seeDetails("sec-risk"); } }, "See the details", " ›"));
+        ? h("ul", { class: "strategy-list" }, view.status.brokers.map((b) => h("li", {}, h("span", { class: "strategy-main" }, h("strong", {}, b.name), h("span", { class: "k-muted" }, b.state === "connected" ? t("broker.connected") : b.detail || b.state.replace(/_/g, " "))))))
+        : h("p", { class: "k-muted" }, t("safety.nobroker")),
+      h("a", { href: "#/connect", class: "k-btn k-btn-quiet connect-cta" }, t("home.connect.cta"))),
+    h("section", { class: "k-card", "aria-labelledby": "safe-check-h" }, h("h2", { id: "safe-check-h" }, t("safety.check")), checklist(),
+      Button({ label: view.checking ? t("safety.checking") : t("safety.check.run"), variant: "quiet", disabled: view.checking, onClick: runCheck })),
+    h("section", { class: "k-card", "aria-labelledby": "safe-set-h" }, h("h2", { id: "safe-set-h" }, t("safety.settings")), settings()),
+    h("a", { href: "#sec-risk", class: "see-details", onclick: (e) => { e.preventDefault(); seeDetails("sec-risk"); } }, t("home.details"), " ›"));
 }
 
 // repaint on data changes, but not while a control inside is being used (so a select or toggle never loses focus)

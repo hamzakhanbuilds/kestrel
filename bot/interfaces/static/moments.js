@@ -4,11 +4,12 @@
 //  * sounds: three quiet tones (a connection made, an order filled, a warning), off unless the customer turns them on.
 import { Mascot, toast } from "/static/components.js";
 import { ctx } from "/static/shell.js";
+import { t } from "/static/i18n.js";
 
-export const MILESTONES = { broker: "Broker connected. Nicely done.", check: "The start-up check passed.", lesson: "First lesson finished. Nice and steady." };
+export const MILESTONES = { broker: "moment.broker", check: "moment.check", lesson: "moment.lesson" };
 
 export function celebrate(kind) {
-  const message = MILESTONES[kind];
+  const message = MILESTONES[kind] && t(MILESTONES[kind]);
   if (!message) return null;  // only set-up and learning milestones exist
   const node = toast(message, { tone: "done", timeout: 6000 });
   const mascot = Mascot({ size: 34 });

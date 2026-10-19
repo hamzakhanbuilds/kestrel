@@ -2,14 +2,15 @@
 // answer says what it is based on, and says plainly when it is the standard explanation instead of an AI answer.
 import { h, icon, Button, GuideBubble, Skeleton } from "/static/components.js";
 import { ctx } from "/static/shell.js";
+import { t } from "/static/i18n.js";
 
 const SUGGESTIONS = {
-  home: ["Walk me through today", "Why did the bot stop?", "What happens if my internet drops?"],
-  activity: ["Walk me through today", "What does drawdown mean?", "Why do orders get refused?"],
-  learn: ["What does drawdown mean?", "What is a stop-loss?", "What is paper mode?"],
-  safety: ["What is a risk profile?", "What happens if my computer turns off?", "What does the kill switch do?"],
-  connect: ["Is my money safe?", "What is an API key?", "What is paper mode?"],
-  details: ["Walk me through today", "What does drawdown mean?", "Is my money safe?"],
+  home: ["home1", "stopped", "internet"],
+  activity: ["home1", "drawdown", "refused"],
+  learn: ["drawdown", "stoploss", "paper"],
+  safety: ["profile", "computer", "killswitch"],
+  connect: ["safe", "apikey", "paper"],
+  details: ["home1", "drawdown", "safe"],
 };
 let seenFooter = false;  // the "explanation, not advice" line is shown on the first answer of each visit
 
@@ -21,15 +22,15 @@ function screen() {
 
 export function openAsk({ eventSeq = null, prefill = "" } = {}) {
   const before = document.activeElement;
-  const log = h("div", { class: "ask-log", role: "log", "aria-live": "polite", "aria-label": "Conversation" });
-  const input = h("input", { class: "k-input ask-input", placeholder: "Ask about your account or a word", maxlength: "400", "aria-label": "Your question", value: prefill, autocomplete: "off" });
-  const send = Button({ label: "Ask", variant: "primary" });
-  const recap = Button({ label: "Walk me through today", variant: "quiet" });
-  const close = h("button", { type: "button", class: "ask-close", "aria-label": "Close" }, icon("close"));
-  const chips = h("div", { class: "ask-chips" }, SUGGESTIONS[screen()].map((q) => h("button", { type: "button", class: "feed-filter", onclick: () => ask(q) }, q)));
+  const log = h("div", { class: "ask-log", role: "log", "aria-live": "polite", "aria-label": t("ask.conversation") });
+  const input = h("input", { class: "k-input ask-input", placeholder: t("ask.placeholder"), maxlength: "400", "aria-label": t("ask.input"), value: prefill, autocomplete: "off" });
+  const send = Button({ label: t("ask.send"), variant: "primary" });
+  const recap = Button({ label: t("ask.recap"), variant: "quiet" });
+  const close = h("button", { type: "button", class: "ask-close", "aria-label": t("ask.close") }, icon("close"));
+  const chips = h("div", { class: "ask-chips" }, SUGGESTIONS[screen()].map((k) => h("button", { type: "button", class: "feed-filter", onclick: () => ask(t("ask.q." + k)) }, t("ask.q." + k))));
   const panel = h("div", { class: "k-sheet ask-panel", role: "dialog", "aria-modal": "true", "aria-labelledby": "ask-title" },
-    h("div", { class: "ask-head" }, h("h2", { id: "ask-title" }, "Ask Kestrel"), close),
-    h("p", { class: "k-muted ask-sub" }, "I explain what your bot is doing. I can't give investment advice, and I can't change anything."),
+    h("div", { class: "ask-head" }, h("h2", { id: "ask-title" }, t("ask.title")), close),
+    h("p", { class: "k-muted ask-sub" }, t("ask.sub")),
     log, chips, h("div", { class: "ask-form" }, input, send), recap);
   const scrim = h("div", { class: "k-scrim ask-scrim" }, panel);
   const finish = () => { document.removeEventListener("keydown", onKey, true); scrim.remove(); if (before && before.focus) before.focus(); };
@@ -45,7 +46,7 @@ export function openAsk({ eventSeq = null, prefill = "" } = {}) {
   async function ask(text, body = {}) {
     const q = (text ?? input.value).trim();
     if (!q && !body.kind) return;
-    if (q) log.append(h("p", { class: "ask-you" }, h("span", { class: "visually-hidden" }, "You: "), q));
+    if (q) log.append(h("p", { class: "ask-you" }, h("span", { class: "visually-hidden" }, t("ask.you")), q));
     input.value = "";
     const waiting = h("div", { class: "ask-wait" }, Skeleton({ lines: 2, label: "The guide is answering" }));
     log.append(waiting);
@@ -54,7 +55,7 @@ export function openAsk({ eventSeq = null, prefill = "" } = {}) {
     try {
       reply = await ctx.api("/api/guide/ask", { body: { question: q, event_seq: eventSeq, lang: (ctx.getPrefs().language || "en"), ...body } });
     } catch (e) {
-      reply = { answer: "I couldn't answer that just now. " + e.message, source: "template", based_on: [] };
+      reply = { answer: t("ask.error") + e.message, source: "template", based_on: [] };
     }
     waiting.remove();
     scrim.querySelectorAll("button, input").forEach((n) => { n.disabled = false; });
@@ -63,7 +64,7 @@ export function openAsk({ eventSeq = null, prefill = "" } = {}) {
     log.append(bubble);
     bubble.querySelector(".k-mascot")?.hop?.();  // a small reaction to an answer arriving (stops under reduced motion)
     if (reply.note) log.append(h("p", { class: "note small ask-note" }, reply.note));
-    if (reply.needs_native_review) log.append(h("p", { class: "note small ask-note" }, "Draft translation: needs native review. Risk wording is not final."));
+    if (reply.needs_native_review) log.append(h("p", { class: "note small ask-note" }, t("ask.draftnote")));
     log.lastElementChild.scrollIntoView({ block: "nearest" });
     input.focus();
   }

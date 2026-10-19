@@ -3,6 +3,9 @@ import {
   h, icon, Button, Card, Panel, StatusCard, Meter, Gauge, Toggle, ModeBanner, StepCard, Term, toast, confirmSheet, Skeleton,
   EmptyState, ErrorState, Tabs, DataTable, EquityChart, Sparkline, GateView, GuideBubble, Private, PrivacyToggle, Change, money,
 } from "/static/components.js";
+import { initI18n } from "/static/i18n.js";
+
+await initI18n();  // the components read their words from the message catalogue
 
 const gallery = document.getElementById("d-gallery");
 const toc = document.getElementById("d-toc");

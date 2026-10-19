@@ -2,6 +2,7 @@
 // Rules every component keeps: text is set with textContent (never parsed as markup), every control is keyboard operable with a
 // visible focus ring and a 44 px target, status is an icon plus a word (never colour alone), and motion comes from tokens so
 // prefers-reduced-motion turns it off. Data components accept state: "ready" | "loading" | "empty" | "error".
+import { t, locale as activeLocale, language, currencyFormat } from "/static/i18n.js";
 
 // ------------------------------------------------------------------ building blocks
 export function h(tag, attrs, ...kids) {
@@ -434,12 +435,12 @@ export function Private(value) {
   return h("span", { class: "k-private-group" }, h("span", { class: "k-private" }, value), h("span", { class: "k-private-alt visually-hidden", hidden: true }, "hidden"));
 }
 export function PrivacyToggle({ on = false, onChange } = {}) {
-  const b = h("button", { type: "button", class: "k-btn k-btn-quiet k-privacy", "aria-pressed": String(on), "aria-label": "Hide amounts" },
-    icon(on ? "eyeOff" : "eye"), h("span", { class: "k-privacy-text" }, on ? "Show amounts" : "Hide amounts"));
+  const b = h("button", { type: "button", class: "k-btn k-btn-quiet k-privacy", "aria-pressed": String(on), "aria-label": t("bar.hide") },
+    icon(on ? "eyeOff" : "eye"), h("span", { class: "k-privacy-text" }, on ? t("bar.show") : t("bar.hide")));
   b.addEventListener("click", () => {
     const now = b.getAttribute("aria-pressed") !== "true";
     b.setAttribute("aria-pressed", String(now));
-    b.replaceChildren(icon(now ? "eyeOff" : "eye"), h("span", { class: "k-privacy-text" }, now ? "Show amounts" : "Hide amounts"));
+    b.replaceChildren(icon(now ? "eyeOff" : "eye"), h("span", { class: "k-privacy-text" }, now ? t("bar.show") : t("bar.hide")));
     setPrivacy(now);
     if (onChange) onChange(now);
   });
@@ -450,12 +451,13 @@ export function PrivacyToggle({ on = false, onChange } = {}) {
 export function fmt(v, locale) {
   const n = Number(v);
   if (!Number.isFinite(n)) return v === undefined || v === null ? "—" : String(v);
-  return n.toLocaleString(locale || undefined, { minimumFractionDigits: Math.abs(n) < 100 && n % 1 ? 2 : 0, maximumFractionDigits: 2 });
+  return n.toLocaleString(locale || activeLocale(), { minimumFractionDigits: Math.abs(n) < 100 && n % 1 ? 2 : 0, maximumFractionDigits: 2 });
 }
 export function money(v, currency, locale) {
   const n = Number(v);
   if (!Number.isFinite(n)) return "—";
-  const text = n.toLocaleString(locale || undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  if (currency && language() !== "en" && !locale) return currencyFormat(n, currency);  // the language's own money format
+  const text = n.toLocaleString(locale || activeLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   return currency ? `${text} ${currency}` : text;
 }
 // Direction as words, in the same calm tone for gains and losses (DESIGN.md §1).

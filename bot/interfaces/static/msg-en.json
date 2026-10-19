@@ -174,5 +174,14 @@
  "gate.same": "Decisions are shown the same way whichever way they go.",
  "moment.broker": "Broker connected. Nicely done.",
  "moment.check": "The start-up check passed.",
- "moment.lesson": "First lesson finished. Nice and steady."
+ "moment.lesson": "First lesson finished. Nice and steady.",
+ "home.freezeflatten": "freeze or flatten",
+ "activity.empty.body": "When the bot considers a trade, you'll see what it did and why.",
+ "activity.empty.group": "Nothing in this group yet",
+ "activity.show": "Show",
+ "safety.guide.show.d": "The little kestrel with tips and notes on Home and in lessons",
+ "safety.sound.d": "Three soft tones: a connection made, an order filled, a warning. Off by default",
+ "safety.privacy.d": "Blurs balances until you tap Hide amounts",
+ "safety.checking": "Checking",
+ "safety.nobroker": "No broker is connected yet."
 }
