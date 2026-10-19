@@ -24,3 +24,7 @@ class KillSwitchState(StrEnum):
 class KillSwitchStateReader(Protocol):
     @property
     def state(self) -> KillSwitchState: ...
+
+    def account_state(self, account: str) -> KillSwitchState:
+        """One account's own hold (ARMED when it has none); the global state applies on top."""
+        ...

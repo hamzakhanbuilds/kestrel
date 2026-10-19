@@ -246,6 +246,12 @@ class OrderManager:
             raise NotAcceptingError(
                 f"kill switch is {state.value}: only flatten orders are accepted"
             )
+        held = self.risk.kill_holder.account_state(adapter)
+        if held is not KillSwitchState.ARMED and kind is not ApprovalKind.FLATTEN:
+            raise NotAcceptingError(
+                f"account {adapter} is {held.value} by the kill switch: "
+                "only flatten orders are accepted"
+            )
         if kind in (ApprovalKind.ENTRY, ApprovalKind.SPREAD_LEG) and self.entry_gate is not None:
             reason = self.entry_gate()
             if reason:

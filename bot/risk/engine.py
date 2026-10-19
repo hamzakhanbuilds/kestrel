@@ -673,6 +673,11 @@ class RiskEngine:
         state = self._kill.state
         if not state.allows_new_orders:
             raise _Reject(f"kill switch is {state.value}: new orders are blocked")
+        held = self._kill.account_state(ctx.adapter)
+        if not held.allows_new_orders:
+            raise _Reject(
+                f"account {ctx.adapter} is {held.value} by the kill switch: new orders are blocked"
+            )
         self._system_guards(ctx, limits)
         account = ctx.account()
         if account is None:
@@ -1376,6 +1381,12 @@ class RiskEngine:
             raise _Reject(
                 f"kill switch is {state.value}: only kill-switch flatten orders are accepted"
             )
+        held = self._kill.account_state(ctx.adapter)
+        if not held.allows_new_orders:
+            raise _Reject(
+                f"account {ctx.adapter} is {held.value} by the kill switch: "
+                "only kill-switch flatten orders are accepted"
+            )
         self._check_clock(ctx.now)
         beats = self._heartbeats.status(ctx.now, ctx.adapter, for_exit=True)
         if beats.missing:
@@ -1395,7 +1406,10 @@ class RiskEngine:
             raise _Reject(
                 f"context is {fctx.mode.value} but the engine is {self.mode.value}", fault=True
             )
-        if self._kill.state is not KillSwitchState.FLATTENING:
+        if (
+            self._kill.state is not KillSwitchState.FLATTENING
+            and self._kill.account_state(fctx.adapter) is not KillSwitchState.FLATTENING
+        ):
             raise _Reject("flatten orders are only accepted while the kill switch is flattening")
         w.pack = self._pack_for(fctx.spec)
         return None

@@ -1197,7 +1197,10 @@ def build_app(
         oms, evaluate=evaluate_leg, mode_of=lambda _account: mode, now=clock.now
     )
 
-    kill = system.kill_switch(OmsKillSwitch(oms), clock)
+    broker_types = {b.name: b.adapter for b in config.brokers}
+    kill = system.kill_switch(
+        OmsKillSwitch(oms), clock, broker_of=lambda account: broker_types.get(account, account)
+    )
     authorizer = UserTotp(totp)
 
     async def flatten_all() -> int:

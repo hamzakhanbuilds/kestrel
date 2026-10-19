@@ -142,7 +142,11 @@ class RiskSystem:
 
     # ------------------------------------------------------------------ kill switch
     def kill_switch(
-        self, oms: KillSwitchOMS, clock: Clock, budget: timedelta = timedelta(seconds=5)
+        self,
+        oms: KillSwitchOMS,
+        clock: Clock,
+        budget: timedelta = timedelta(seconds=5),
+        broker_of: Callable[[str], str] | None = None,
     ) -> KillSwitchController:
         return KillSwitchController(
             holder=self.kill_holder,
@@ -152,6 +156,7 @@ class RiskSystem:
             mode=self.mode,
             clock=clock,
             budget=budget,
+            broker_of=broker_of,
         )
 
     # ------------------------------------------------------------------ reporting source
