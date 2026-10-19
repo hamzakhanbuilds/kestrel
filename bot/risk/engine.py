@@ -40,9 +40,9 @@ from bot.markets.registry import RulePackRegistry
 from bot.markets.types import CircuitLock, MarketState, SessionState, Violation, ViolationCode
 from bot.risk.alerts import Alert, AlertLevel, AlertSink
 from bot.risk.breakers import BreakerBoard
-from bot.risk.errors import StateError
 from bot.risk.context import FlattenContext, RiskContext
 from bot.risk.decision import CheckOutcome, CheckResult, Decision
+from bot.risk.errors import StateError
 from bot.risk.heartbeat import HeartbeatRegistry, ReconciliationFlags
 from bot.risk.ledger import is_leveraged
 from bot.risk.limits import OptionsPolicy, RiskLimits
@@ -604,8 +604,8 @@ class RiskEngine:
         return board
 
     def _observe_accounts(self, ctx: RiskContext, limits: RiskLimits) -> bool:
-        """With several accounts, feed each account's own equity to its own breaker board, so a loss at one
-        account is judged on that account and is not diluted by the others.  Returns whether it did."""
+        """With several accounts, feed each account's own equity to its own breaker board, so a loss
+        at one account is judged on that account, not diluted by the others.  True if it did."""
         names = sorted({s.adapter for s in ctx.accounts})
         if len(names) < 2 or self._account_board_factory is None:
             return False
