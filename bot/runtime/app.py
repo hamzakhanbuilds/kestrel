@@ -38,6 +38,7 @@ from bot.accounts import AccountRegistry
 from bot.accounts.models import ACCOUNT_COLORS
 from bot.ai.client import LlmClient
 from bot.ai.config import AiConfig
+from bot.ai.proposer import MAX_BARS, ProposalInput, TradeProposer
 from bot.ai.service import AiService, build_ai_service
 from bot.backtest.engine import BacktestConfig
 from bot.brokers.base import AdapterError, BrokerAdapter
@@ -73,6 +74,7 @@ from bot.interfaces.dashboard import (
     DashboardConfig,
     create_dashboard,
 )
+from bot.interfaces.hamza import HamzaDesk
 from bot.interfaces.modes import (
     ModeController,
     ModeStore,
@@ -473,6 +475,16 @@ class TradingApp:
                 )
         if self.learning is not None:
             self.supervisor.spawn("learning", self._learning_loop)
+        if self.plane.hamza is not None:
+            self.supervisor.spawn("hamza", self._hamza_loop)
+
+    async def _hamza_loop(self) -> None:
+        """Ask the Hamza desk for an idea now and then. It only suggests; a person approves."""
+        assert self.plane.hamza is not None
+        minutes = max(1, int((self.config.ai.get("hamza") or {}).get("every_minutes", 15)))
+        while not self.stop_event.is_set():
+            await self.plane.hamza.think()
+            await self.sleep(minutes * 60)
 
     async def _warm_up(self) -> None:
         """Give the feeds a moment to deliver a first quote and account snapshot before the preflight looks for them."""
@@ -1324,6 +1336,39 @@ def build_app(
     plane.ai = ai
     if ai is not None:
         runner.reviewer = ai.reviewer  # SPEC §12.1: rule-approved candidates of opted-in strategies
+    desk_settings = dict(config.ai.get("hamza") or {})
+    if ai is not None and desk_settings:
+
+        async def market(key: str, account: str) -> ProposalInput | None:
+            spec, quote = oms.spec_for(key), quotes.get(key)
+            if spec is None or quote is None:
+                return None
+            handle = oms.handle(account)
+            tf = Timeframe(desk_settings.get("timeframe", "1h"))
+            now = clock.now()
+            history = await handle.call(
+                partial(
+                    handle.adapter.history,
+                    spec.instrument,
+                    tf,
+                    now - tf.duration * MAX_BARS * 4,
+                    now,
+                ),
+                op="history",
+            )
+            done = [b for b in history if b.end_ts <= now][-MAX_BARS:]
+            if not done or quote.bid is None or quote.ask is None or quote.last is None:
+                return None
+            bars.seed(key, done)  # the Risk Engine's volume and correlation checks read these
+            return ProposalInput(key, quote.bid, quote.ask, quote.last, done)
+
+        plane.hamza = HamzaDesk(
+            plane=plane,
+            proposer=TradeProposer(ai.gateway),
+            market=market,
+            instruments=list(desk_settings.get("instruments", [])),
+            account=str(desk_settings.get("account") or next(iter(built))),
+        )
 
     learning = None
     learning_history: dict[str, list[Bar]] = {}  # filled by the running loop before each weekly job
@@ -1695,6 +1740,7 @@ def _ai(
         return None  # enabled but no key yet: the assistant stays off and says so
     settings = dict(config.ai)
     settings.pop("daily_summary_hour_utc", None)  # the runtime's, not the AI package's
+    settings.pop("hamza", None)  # the Hamza desk's, read by build_app
     # DECISIONS 92: the AI-assisted swing strategy is reviewed by Claude unless the customer says otherwise
     settings.setdefault("review_strategies", ["ai_swing"])
     ai_config = AiConfig(**settings)

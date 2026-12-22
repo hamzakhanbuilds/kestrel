@@ -26,6 +26,7 @@ from bot.runtime import feeds
 from bot.runtime.app import BuildError, TradingApp, build_app
 from bot.runtime.runner import StrategyBinding
 from bot.runtime.state import AccountBook, ClockState, QuoteBook
+from tests.ai.fakes import FakeLlm
 from tests.oms.rig import ADAPTER, Rig
 from tests.risk.harness import NOW, aapl
 from tests.runtime.conftest import KEY, Live, Script, bar_at
@@ -423,6 +424,34 @@ async def test_the_paper_bot_starts_trades_and_stops_without_closing_anything(
         await app.stop()
     assert not app.trading and app.oms.positions()  # stop never closes positions
     assert all(s.state in ("stopped", "done") for s in app.supervisor.status().values())
+
+
+async def test_the_hamza_desk_is_wired_in_and_only_suggests(tmp_path: Path, registry: Any) -> None:
+    idea = (
+        '{"action": "propose", "reason": "test", "side": "buy",'
+        ' "entry": 189.35, "stop": 180.35, "target": 210}'
+    )
+    llm = FakeLlm(idea)
+    ai = {"enabled": True, "hamza": {"instruments": [KEY], "timeframe": "1d"}}
+    app, broker = make_app(tmp_path, registry, config={"ai": ai}, llm_client=llm)
+    result = await app.start()
+    try:
+        assert result.trading and app.plane.hamza is not None
+        for _ in range(100):
+            await asyncio.sleep(0.05)
+            if app.plane.hamza.state()["proposal"]:
+                break
+        pending = app.plane.hamza.state()["proposal"]
+        assert pending, app.plane.hamza.state()["feed"]
+        assert broker.history_bars[KEY] and not app.oms.positions()
+        await app.plane.hamza.approve(pending["id"], by="owner", source="dashboard")
+        for _ in range(100):
+            await asyncio.sleep(0.05)
+            if app.oms.positions():
+                break
+        assert app.plane.positions()[0].stop_price is not None
+    finally:
+        await app.stop()
 
 
 async def test_the_control_socket_is_up_so_the_kill_switch_works_from_the_cli(

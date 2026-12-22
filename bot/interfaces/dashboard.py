@@ -64,6 +64,9 @@ __all__ = ["DashboardConfig", "create_dashboard", "serve"]
 STATIC = Path(__file__).parent / "static"
 CONTENT_TYPES = {
     "index.html": "text/html; charset=utf-8",
+    "hamza.html": "text/html; charset=utf-8",
+    "hamza.css": "text/css; charset=utf-8",
+    "hamza.js": "text/javascript; charset=utf-8",
     "app.js": "text/javascript; charset=utf-8",
     "style.css": "text/css; charset=utf-8",
     "tokens.css": "text/css; charset=utf-8",
@@ -143,6 +146,10 @@ class ScopeBody(_Strict):
 
     scope: Literal["account", "broker", "all"]
     target: str | None = Field(default=None, max_length=40)
+
+
+class IdeaBody(_Strict):
+    idea_id: str = Field(max_length=20)
 
 
 class TicketBody(_Strict):
@@ -311,7 +318,7 @@ def create_dashboard(
         )
 
     pages = {name: (STATIC / name).read_bytes() for name in CONTENT_TYPES}
-    for templated in ("index.html", "design.html"):
+    for templated in ("index.html", "design.html", "hamza.html"):
         pages[templated] = pages[templated].replace(
             b"{{product_name}}", html.escape(cfg.product_name).encode()
         )
@@ -405,6 +412,11 @@ def create_dashboard(
     async def index(request: Request) -> Response:
         return page("index.html", request)
 
+    @app.get("/hamza", include_in_schema=False)
+    async def hamza_screen(request: Request) -> Response:
+        """The one-screen paper desk. The page holds no data; every read behind it needs a sign-in."""
+        return page("hamza.html", request)
+
     @app.get("/design", include_in_schema=False)
     async def design(request: Request) -> Response:
         """The component gallery (Task 8). Static and illustrative only: it reads no account data."""
@@ -458,7 +470,7 @@ def create_dashboard(
 
     @app.get("/static/{name}", include_in_schema=False)
     async def static(name: str, request: Request) -> Response:
-        if name not in pages or name in ("index.html", "design.html"):
+        if name not in pages or name in ("index.html", "design.html", "hamza.html"):
             raise HTTPException(404, "not found")
         return page(name, request)
 
@@ -820,6 +832,33 @@ def create_dashboard(
                 )
             )
         }
+
+    # ------------------------------------------------------------------ the Hamza desk (paper only)
+    def need_desk() -> Any:
+        if plane.hamza is None:
+            raise HTTPException(
+                501, "The Hamza screen is off. Turn on `ai` and `ai.hamza` in the configuration."
+            )
+        return plane.hamza
+
+    @app.get("/api/hamza")
+    async def hamza_state(_: Session = Depends(current)) -> Any:
+        return jsonable(run(need_desk().state))
+
+    @app.post("/api/hamza/think")
+    async def hamza_think(_: Session = Depends(writer)) -> Any:
+        await arun(need_desk().think)
+        return jsonable(run(need_desk().state))
+
+    @app.post("/api/hamza/skip")
+    async def hamza_skip(body: IdeaBody, s: Session = Depends(writer)) -> dict[str, bool]:
+        run(lambda: need_desk().skip(body.idea_id, by=s.user))
+        return {"ok": True}
+
+    @app.post("/api/hamza/approve")
+    async def hamza_approve(body: IdeaBody, s: Session = Depends(writer)) -> Any:
+        desk = need_desk()
+        return jsonable(await arun(lambda: desk.approve(body.idea_id, by=s.user, source=source())))
 
     @app.get("/api/instruments")
     async def instruments(q: str = "", _: Session = Depends(current)) -> Any:

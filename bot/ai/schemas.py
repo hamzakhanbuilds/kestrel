@@ -11,7 +11,14 @@ from decimal import Decimal
 from enum import StrEnum
 from typing import Annotated, Any
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, ValidationError
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    ValidationError,
+    model_validator,
+)
 
 from bot.ai.safety import clean_text
 from bot.core.dataio import parse_json
@@ -22,6 +29,7 @@ __all__ = [
     "HeadlineTags",
     "LessonOutput",
     "MalformedOutput",
+    "ProposalOutput",
     "ReviewDecision",
     "ReviewOutput",
     "extract_json_object",
@@ -117,3 +125,25 @@ class HeadlineTag(_Strict):
 
 class HeadlineTags(_Strict):
     tags: Annotated[list[HeadlineTag], Field(max_length=100)]
+
+
+class ProposalOutput(_Strict):
+    """One trade idea, or a pass. There is no quantity field: sizing belongs to the Risk Engine."""
+
+    action: Annotated[str, Field(pattern=r"^(propose|pass)$")]
+    reason: _text(400)  # type: ignore[valid-type]
+    side: Annotated[str, Field(pattern=r"^(buy|sell)$")] | None = None
+    entry: Annotated[Decimal, Field(gt=0, allow_inf_nan=False)] | None = None
+    stop: Annotated[Decimal, Field(gt=0, allow_inf_nan=False)] | None = None
+    target: Annotated[Decimal, Field(gt=0, allow_inf_nan=False)] | None = None
+
+    @model_validator(mode="after")
+    def _complete_and_coherent(self) -> ProposalOutput:
+        if self.action == "pass":
+            return self
+        if self.side is None or self.entry is None or self.stop is None or self.target is None:
+            raise ValueError("a proposal needs side, entry, stop and target")
+        sign = 1 if self.side == "buy" else -1
+        if (self.entry - self.stop) * sign <= 0 or (self.target - self.entry) * sign <= 0:
+            raise ValueError("stop and target are on the wrong side of the entry")
+        return self

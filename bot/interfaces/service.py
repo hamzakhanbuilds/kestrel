@@ -21,7 +21,7 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal
 from enum import Enum
 from pathlib import Path
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from bot.accounts import AccountError, AccountRegistry, AccountStatus
 from bot.ai.commands import (
@@ -57,6 +57,9 @@ from bot.risk.reporting import LimitUtilization
 from bot.risk.switch_state import KillSwitchState
 from bot.risk.system import RiskSystem
 from bot.risk.twofactor import ReArmAuthorizer
+
+if TYPE_CHECKING:  # the desk imports this module
+    from bot.interfaces.hamza import HamzaDesk
 
 __all__ = [
     "SOURCES",
@@ -267,6 +270,7 @@ class ControlPlane:
     accounts: AccountRegistry | None = None
     baskets: BasketManager | None = None
     tickets: TradeTickets | None = None
+    hamza: HamzaDesk | None = None
 
     # ------------------------------------------------------------------ helpers
     def _day(self) -> date:

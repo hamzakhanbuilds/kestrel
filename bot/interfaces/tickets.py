@@ -131,7 +131,7 @@ class TradeTickets:
         self._tickets: dict[str, _Ticket] = {}
 
     # ------------------------------------------------------------------ building the signal
-    def _signal(self, form: Mapping[str, Any]) -> Signal:
+    def _signal(self, form: Mapping[str, Any], idea: tuple[str, str] | None = None) -> Signal:
         key = str(form.get("instrument_key", "")).strip()
         spec = self._oms.spec_for(key) if key else None
         if spec is None:
@@ -159,9 +159,9 @@ class TradeTickets:
                 entry_price=entry,
                 stop_price=stop,
                 target_price=target,
-                strategy_id=STRATEGY_ID,
+                strategy_id=idea[0] if idea else STRATEGY_ID,
                 strategy_version="1",
-                reason="manual ticket",
+                reason=idea[1] if idea else "manual ticket",
                 created_at=self._clock.now(),
             )
         except ValueError as exc:
@@ -220,8 +220,14 @@ class TradeTickets:
 
     # ------------------------------------------------------------------ preview
     def preview(
-        self, form: Mapping[str, Any], accounts: Sequence[str], *, user: str
+        self,
+        form: Mapping[str, Any],
+        accounts: Sequence[str],
+        *,
+        user: str,
+        idea: tuple[str, str] | None = None,
     ) -> dict[str, Any]:
+        """``idea`` is ``(strategy id, reason)`` when the trade was not typed by a person."""
         if not accounts:
             raise TicketError("choose at least one account to send to")
         if len(set(accounts)) != len(accounts):
@@ -232,7 +238,7 @@ class TradeTickets:
         modes = {self._registry.get(a).mode for a in accounts}
         if len(modes) > 1:
             raise TicketError("LIVE and PAPER accounts can't be in the same trade")
-        signal = self._signal(form)
+        signal = self._signal(form, idea)
         key = signal.instrument.key
         rows: list[dict[str, Any]] = []
         total_risk = total_notional = Decimal(0)
@@ -366,7 +372,10 @@ class TradeTickets:
             raise TicketError("a LIVE order needs a fresh authenticator code")
         try:
             basket = await self._baskets.submit(
-                ticket.signal, ticket.accounts, sequential=sequential, label="manual ticket"
+                ticket.signal,
+                ticket.accounts,
+                sequential=sequential,
+                label=ticket.signal.reason[:80],
             )
         except BasketError as exc:
             raise TicketError(str(exc)) from exc

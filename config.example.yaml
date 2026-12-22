@@ -44,5 +44,9 @@ telegram:
 
 seller_jurisdictions: []
 ai: {}                  # AI layer: off unless you add your own Anthropic key and set enabled: true
+# The Hamza desk (/hamza, paper mode only): Claude suggests, the Risk Engine checks, you approve.
+# ai:
+#   enabled: true
+#   hamza: {instruments: ["BINANCE:BTC/USDT"], timeframe: 1h, every_minutes: 15, account: binance-paper}
 learning: {}
 notifications: {}       # e-mail / SMS channels

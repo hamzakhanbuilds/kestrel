@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <title>{{product_name}} desk</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/tokens.css">
+  <link rel="stylesheet" href="/static/hamza.css">
+</head>
+<body>
+  <main class="desk">
+    <header>
+      <img src="/static/logo.svg" alt="" width="26" height="26">
+      <span class="brand">{{product_name}}</span>
+      <span class="mode" id="mode">Paper mode</span>
+      <button class="kill" id="kill" type="button">Kill</button>
+    </header>
+
+    <section class="pnl" aria-label="Profit and loss">
+      <div>
+        <div class="muted">Today, closed and open</div>
+        <div class="big" id="total">…</div>
+      </div>
+      <dl>
+        <div><dt>Balance</dt><dd id="equity">…</dd></div>
+        <div><dt>Closed today</dt><dd id="closed">…</dd></div>
+        <div><dt>Open now</dt><dd id="open">…</dd></div>
+      </dl>
+    </section>
+
+    <section class="trade" id="trade" aria-label="Trade idea" aria-live="polite"></section>
+
+    <div class="lower">
+      <div class="tabs" role="tablist">
+        <button type="button" role="tab" aria-selected="true" data-pane="p-feed">AI thinking</button>
+        <button type="button" role="tab" aria-selected="false" data-pane="p-pos">Positions <span id="count">0</span></button>
+      </div>
+      <section class="pane on" id="p-feed"><h2>AI thinking</h2><ul class="feed" id="feed"></ul></section>
+      <section class="pane" id="p-pos"><h2>Open positions</h2><ul id="positions"></ul></section>
+    </div>
+
+    <footer id="foot">Practice money only. Profit is never guaranteed.</footer>
+  </main>
+
+  <dialog id="sheet" aria-labelledby="sheet-title">
+    <h3 id="sheet-title">Stop trading</h3>
+    <p>Freeze stops new orders and keeps your positions. Close everything also sells or buys back every open position.</p>
+    <button type="button" class="freeze" data-kill="freeze">Freeze</button>
+    <button type="button" class="kill" data-kill="flatten">Close everything</button>
+    <button type="button" class="plain" data-kill="">Keep running</button>
+  </dialog>
+  <script type="module" src="/static/hamza.js"></script>
+</body>
+</html>
