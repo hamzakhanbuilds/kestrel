@@ -178,7 +178,7 @@ def cli_backup(ns: argparse.Namespace, out: TextIO, err: TextIO) -> int:
 def cli_telemetry(ns: argparse.Namespace, out: TextIO, err: TextIO) -> int:
     """``bot telemetry preview|status``: show exactly what opt-in telemetry would send (nothing is sent by this command)."""
     from bot.core.config import load_config  # noqa: PLC0415
-    from bot.runtime.app import _version  # noqa: PLC0415
+    from bot.runtime.wiring import _version  # noqa: PLC0415
     from bot.telemetry import build_payload  # noqa: PLC0415
 
     config = load_config()

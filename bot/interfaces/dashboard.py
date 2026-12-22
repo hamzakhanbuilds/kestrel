@@ -29,16 +29,13 @@ import secrets
 from collections.abc import Awaitable, Callable
 from dataclasses import asdict, dataclass
 from datetime import datetime
-from decimal import Decimal, InvalidOperation
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
-from pydantic import BaseModel, ConfigDict, Field
 
-from bot.core.enums import Mode
 from bot.core.journal import EventType, NewEvent
 from bot.core.money import Money
 from bot.interfaces.auth import (
@@ -49,9 +46,35 @@ from bot.interfaces.auth import (
     resolve_client_ip,
 )
 from bot.interfaces.connect import BrokerConnector, ConnectError
+from bot.interfaces.dashboard_accounts import register_account_routes
+from bot.interfaces.dashboard_bodies import (
+    AlertBody,
+    BacktestBody,
+    BrokerConnectBody,
+    BrokerTestBody,
+    CloseBody,
+    CodeBody,
+    DrawdownBody,
+    ExportBody,
+    GuideBody,
+    KillBody,
+    LimitsBody,
+    LoginBody,
+    ModeBody,
+    QuestionBody,
+    RampBody,
+    RearmScopeBody,
+    ReasonBody,
+    RejectBody,
+    ResolveBody,
+    StrategyBody,
+    TextBody,
+    TokenBody,
+    _decimal,
+)
+from bot.interfaces.dashboard_hamza import register_hamza_routes
 from bot.interfaces.explain import describe_preflight
 from bot.interfaces.guide import Guide
-from bot.interfaces.hamza_agent import ChatError
 from bot.interfaces.metrics import CONTENT_TYPE as METRICS_TYPE
 from bot.interfaces.metrics import render_metrics
 from bot.interfaces.pdf_reports import write_report_pdf
@@ -114,178 +137,6 @@ class DashboardConfig:
     requests_per_minute: int = 60  # G-19: per-IP request rate limit; 0 disables
     metrics_token: str | None = None  # G-01: bearer token for /metrics; None disables the endpoint
     product_name: str = "Kestrel"  # G-20: white-label: shown in the page title and header
-
-
-class _Strict(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-
-class LoginBody(_Strict):
-    user: str = Field(max_length=64)
-    password: str = Field(max_length=256)
-    code: str = Field(max_length=8)
-
-
-class StrategyBody(_Strict):
-    strategy_id: str = Field(max_length=64)
-
-
-class ReasonBody(_Strict):
-    reason: str = Field(default="from the dashboard", max_length=200)
-
-
-class CodeBody(_Strict):
-    code: str = Field(max_length=8)
-
-
-class ScopeBody(_Strict):
-    """Which accounts a kill-switch action covers: one account, every account at one broker, or all."""
-
-    scope: Literal["account", "broker", "all"]
-    target: str | None = Field(default=None, max_length=40)
-
-
-class ArmBody(_Strict):
-    code: str = Field(max_length=10)
-
-
-class BrainBody(_Strict):
-    brain: str = Field(max_length=20)
-
-
-class ChatBody(_Strict):
-    text: str = Field(max_length=500)
-
-
-class TicketBody(_Strict):
-    instrument_key: str = Field(max_length=80)
-    side: Literal["buy", "sell"]
-    limit_price: str = Field(max_length=32)
-    stop_price: str = Field(max_length=32)
-    target_price: str | None = Field(default=None, max_length=32)
-    accounts: list[str] = Field(max_length=40)
-
-
-class TicketSendBody(_Strict):
-    ticket_id: str = Field(max_length=40)
-    code: str | None = Field(default=None, max_length=8)
-    sequential: bool = False
-
-
-class AccountEditBody(_Strict):
-    display_name: str | None = Field(default=None, max_length=60)
-    color: str | None = Field(default=None, max_length=12)
-    routing_tags: list[str] | None = Field(default=None, max_length=20)
-
-
-class AssignBody(_Strict):
-    strategy_id: str = Field(max_length=64)
-    weight: str | None = Field(default=None, max_length=8)  # empty or 0 removes the assignment
-
-
-class DisableBody(_Strict):
-    confirm_open_positions: bool = False
-
-
-class KillBody(ScopeBody):
-    action: Literal["freeze", "flatten"]
-    reason: str = Field(default="from the dashboard", max_length=200)
-
-
-class RearmScopeBody(ScopeBody, CodeBody):
-    pass
-
-
-class DrawdownBody(CodeBody):
-    equity: str = Field(max_length=32)
-    currency: str = Field(max_length=8)
-
-
-class ModeBody(CodeBody):
-    target: Mode
-    flatten: bool = False
-    confirm_open_positions: bool = False
-
-
-class CloseBody(_Strict):
-    adapter: str = Field(max_length=64)
-    instrument_key: str = Field(max_length=80)
-    fraction: str = Field(default="1", max_length=12)
-
-
-class RejectBody(_Strict):
-    reason: str = Field(min_length=1, max_length=200)
-
-
-class ResolveBody(_Strict):
-    adapter: str = Field(max_length=64)
-    instrument_key: str = Field(max_length=80)
-
-
-class ExportBody(_Strict):
-    kind: str = Field(max_length=40)
-    fmt: str = Field(default="csv", pattern="^(csv|json)$")
-
-
-class LimitsBody(CodeBody):
-    profile: str | None = Field(default=None, max_length=16)
-    overrides: dict[str, Any] = Field(default_factory=dict, max_length=40)
-
-
-class GuideBody(_Strict):
-    question: str = Field(default="", max_length=400)
-    kind: Literal["question", "recap"] = "question"
-    event_seq: int | None = Field(default=None, ge=1)
-    lang: str = Field(default="en", max_length=5)
-
-
-class BrokerTestBody(CodeBody):
-    adapter: str = Field(max_length=32)
-    label: str = Field(default="", max_length=32)
-    live: bool = False
-    credentials: dict[str, str] = Field(default_factory=dict, max_length=20)
-
-
-class BrokerConnectBody(_Strict):
-    pending: str = Field(max_length=64)
-    owner_attested: bool = False
-    instruments: list[str] = Field(default_factory=list, max_length=200)
-
-
-class RampBody(CodeBody):
-    text: str = Field(max_length=500)
-
-
-class AlertBody(_Strict):
-    kind: str = Field(max_length=24)
-    threshold: str = Field(max_length=24)
-    instrument_key: str | None = Field(default=None, max_length=80)
-
-
-class TextBody(_Strict):
-    text: str = Field(min_length=1, max_length=500)
-
-
-class QuestionBody(_Strict):
-    question: str = Field(min_length=1, max_length=500)
-
-
-class TokenBody(_Strict):
-    token: str = Field(min_length=1, max_length=64)
-
-
-class BacktestBody(StrategyBody):
-    pass
-
-
-def _decimal(text: str, what: str) -> Decimal:
-    try:
-        value = Decimal(text)
-    except InvalidOperation:
-        raise HTTPException(400, f"{what} is not a number") from None
-    if not value.is_finite():
-        raise HTTPException(400, f"{what} is not a finite number")
-    return value
 
 
 def create_dashboard(
@@ -540,6 +391,10 @@ def create_dashboard(
             "mode": plane.current_mode().value,
         }
 
+    # ------------------------------------------------------------------ writes
+    def source() -> str:
+        return "dashboard"
+
     def run(call: Callable[[], Any]) -> Any:
         try:
             return call()
@@ -785,10 +640,6 @@ def create_dashboard(
         except FeatureUnavailableError:
             return []
 
-    # ------------------------------------------------------------------ writes
-    def source() -> str:
-        return "dashboard"
-
     @app.post("/api/pause")
     async def pause(body: StrategyBody, s: Session = Depends(writer)) -> dict[str, bool]:
         run(lambda: plane.pause(body.strategy_id, by=s.user, source=source()))
@@ -833,173 +684,13 @@ def create_dashboard(
             )
         }
 
-    # ------------------------------------------------------------------ the Hamza desk
-    def need_desk() -> Any:
-        if plane.hamza is None:
-            raise HTTPException(
-                501, "The Hamza screen is off. Turn on `ai` and `ai.hamza` in the configuration."
-            )
-        return plane.hamza
+    register_hamza_routes(
+        app, plane=plane, current=current, writer=writer, run=run, arun=arun, source=source
+    )
 
-    @app.get("/api/hamza")
-    async def hamza_state(_: Session = Depends(current)) -> Any:
-        return jsonable(run(need_desk().state))
-
-    @app.get("/api/hamza/report")
-    async def hamza_report(_: Session = Depends(current)) -> Any:
-        return jsonable(run(need_desk().report))
-
-    @app.get("/api/hamza/journal")
-    async def hamza_journal(_: Session = Depends(current)) -> Any:
-        return jsonable(run(need_desk().journal_entries))
-
-    @app.post("/api/hamza/reset")
-    async def hamza_reset(body: ArmBody, s: Session = Depends(writer)) -> dict[str, bool]:
-        run(lambda: need_desk().reset(body.code, by=s.user, source=source()))
-        return {"ok": True}
-
-    @app.post("/api/hamza/backtest")
-    async def hamza_backtest(s: Session = Depends(writer)) -> dict[str, bool]:
-        desk = need_desk()
-
-        async def start() -> None:
-            desk.start_backtest(by=s.user, source=source())
-
-        await arun(start)
-        return {"ok": True}
-
-    @app.post("/api/hamza/on")
-    async def hamza_on(s: Session = Depends(writer)) -> dict[str, bool]:
-        run(lambda: need_desk().on(by=s.user, source=source()))
-        return {"ok": True}
-
-    @app.post("/api/hamza/off")
-    async def hamza_off(s: Session = Depends(writer)) -> dict[str, bool]:
-        desk = need_desk()
-        await arun(lambda: desk.off(by=s.user, source=source()))
-        return {"ok": True}
-
-    @app.post("/api/hamza/arm")
-    async def hamza_arm(body: ArmBody, s: Session = Depends(writer)) -> dict[str, bool]:
-        run(lambda: need_desk().arm(body.code, by=s.user, source=source()))
-        return {"ok": True}
-
-    @app.post("/api/hamza/brain")
-    async def hamza_brain(body: BrainBody, s: Session = Depends(writer)) -> dict[str, bool]:
-        run(lambda: need_desk().set_brain(body.brain, by=s.user, source=source()))
-        return {"ok": True}
-
-    @app.post("/api/hamza/chat")
-    async def hamza_chat(body: ChatBody, s: Session = Depends(writer)) -> dict[str, bool]:
-        desk = need_desk()
-        try:
-            await arun(lambda: desk.ask(body.text))
-        except ChatError as exc:
-            raise HTTPException(409, str(exc)) from exc
-        return {"ok": True}
-
-    @app.post("/api/hamza/disarm")
-    async def hamza_disarm(s: Session = Depends(writer)) -> dict[str, bool]:
-        desk = need_desk()
-        await arun(lambda: desk.disarm(by=s.user, source=source()))
-        return {"ok": True}
-
-    @app.get("/api/instruments")
-    async def instruments(q: str = "", _: Session = Depends(current)) -> Any:
-        return jsonable(run(lambda: plane.find_instruments(q[:60])))
-
-    @app.get("/api/quote")
-    async def quote(instrument: str, _: Session = Depends(current)) -> Any:
-        return jsonable(run(lambda: plane.quote_of(instrument[:80])))
-
-    @app.get("/api/ticket/accounts")
-    async def ticket_accounts(instrument: str, _: Session = Depends(current)) -> Any:
-        return jsonable(run(lambda: plane.ticket_accounts(instrument[:80])))
-
-    @app.post("/api/ticket/preview")
-    async def ticket_preview(body: TicketBody, s: Session = Depends(writer)) -> Any:
-        form = body.model_dump(exclude={"accounts"})
-        return jsonable(run(lambda: plane.ticket_preview(form, body.accounts, by=s.user)))
-
-    @app.post("/api/ticket/send")
-    async def ticket_send(body: TicketSendBody, s: Session = Depends(writer)) -> Any:
-        return jsonable(
-            await arun(
-                lambda: plane.ticket_send(
-                    body.ticket_id,
-                    by=s.user,
-                    source=source(),
-                    code=body.code,
-                    sequential=body.sequential,
-                )
-            )
-        )
-
-    @app.get("/api/baskets")
-    async def baskets(_: Session = Depends(current)) -> Any:
-        return jsonable(run(plane.baskets_recent))
-
-    @app.get("/api/accounts/{account_id}")
-    async def account_detail(account_id: str, _: Session = Depends(current)) -> Any:
-        return jsonable(await arun(lambda: plane.account_detail(account_id[:40])))
-
-    @app.post("/api/accounts/{account_id}")
-    async def account_edit(
-        account_id: str, body: AccountEditBody, s: Session = Depends(writer)
-    ) -> Any:
-        def edit() -> Any:
-            return plane.account_update(
-                account_id[:40],
-                by=s.user,
-                source=source(),
-                display_name=body.display_name,
-                color=body.color,
-                routing_tags=body.routing_tags,
-            )
-
-        return jsonable(run(edit))
-
-    @app.post("/api/accounts/{account_id}/strategies")
-    async def account_assign(
-        account_id: str, body: AssignBody, s: Session = Depends(writer)
-    ) -> Any:
-        weight = _decimal(body.weight, "weight") if body.weight not in (None, "") else None
-        return jsonable(
-            run(
-                lambda: plane.account_assign(
-                    account_id[:40], body.strategy_id, weight, by=s.user, source=source()
-                )
-            )
-        )
-
-    @app.post("/api/accounts/{account_id}/disable")
-    async def account_disable(
-        account_id: str, body: DisableBody, s: Session = Depends(writer)
-    ) -> Any:
-        return jsonable(
-            await arun(
-                lambda: plane.account_disable(
-                    account_id[:40],
-                    by=s.user,
-                    source=source(),
-                    confirm_open_positions=body.confirm_open_positions,
-                )
-            )
-        )
-
-    @app.post("/api/accounts/{account_id}/enable")
-    async def account_enable(account_id: str, s: Session = Depends(writer)) -> Any:
-        return jsonable(
-            run(lambda: plane.account_enable(account_id[:40], by=s.user, source=source()))
-        )
-
-    @app.get("/api/accounts")
-    async def accounts(_: Session = Depends(current)) -> Any:
-        if (
-            plane.accounts is None
-        ):  # an installation without accounts set up: nothing to show, not an error
-            return {"available": False, "accounts": []}
-        return jsonable(await arun(plane.accounts_overview))
+    register_account_routes(
+        app, plane=plane, current=current, writer=writer, run=run, arun=arun, source=source
+    )
 
     @app.post("/api/rearm/kill-switch")
     async def rearm(body: CodeBody, s: Session = Depends(writer)) -> dict[str, bool]:
