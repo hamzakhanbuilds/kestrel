@@ -1,0 +1,5 @@
+Local.xcconfig
+Kestrel.xcodeproj/
+Generated/
+.build/
+build/

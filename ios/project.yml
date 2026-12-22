@@ -1,0 +1,28 @@
+# `xcodegen` turns this into Kestrel.xcodeproj, which is not committed.
+name: Kestrel
+options:
+  deploymentTarget: { iOS: "17.0" }
+configFiles:
+  Debug: Signing.xcconfig
+  Release: Signing.xcconfig
+targets:
+  Kestrel:
+    type: application
+    platform: iOS
+    sources: [Core, App]
+    info:
+      path: Generated/Info.plist
+      properties:
+        CFBundleDisplayName: Kestrel
+        CFBundleShortVersionString: "1.0"
+        CFBundleVersion: "1"
+        UILaunchScreen: { UIColorName: Background }
+        UIUserInterfaceStyle: Dark
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        # plain HTTP is only ever accepted for this computer (ServerAddress), for the Simulator
+        NSAppTransportSecurity: { NSAllowsLocalNetworking: true }
+    settings:
+      base:
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon

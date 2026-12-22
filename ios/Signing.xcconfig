@@ -1,0 +1,4 @@
+// Your own team and bundle id go in Local.xcconfig, which git ignores. scripts/install.sh writes it.
+PRODUCT_BUNDLE_IDENTIFIER = dev.kestrel.desk
+CODE_SIGN_STYLE = Automatic
+#include? "Local.xcconfig"
