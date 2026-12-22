@@ -152,6 +152,14 @@ class IdeaBody(_Strict):
     idea_id: str = Field(max_length=20)
 
 
+class ApproveBody(IdeaBody):
+    code: str | None = Field(default=None, max_length=10)  # LIVE needs it
+
+
+class ArmBody(_Strict):
+    code: str = Field(max_length=10)
+
+
 class TicketBody(_Strict):
     instrument_key: str = Field(max_length=80)
     side: Literal["buy", "sell"]
@@ -414,7 +422,7 @@ def create_dashboard(
 
     @app.get("/hamza", include_in_schema=False)
     async def hamza_screen(request: Request) -> Response:
-        """The one-screen paper desk. The page holds no data; every read behind it needs a sign-in."""
+        """The one-screen desk. The page holds no data; every read behind it needs a sign-in."""
         return page("hamza.html", request)
 
     @app.get("/design", include_in_schema=False)
@@ -833,7 +841,7 @@ def create_dashboard(
             )
         }
 
-    # ------------------------------------------------------------------ the Hamza desk (paper only)
+    # ------------------------------------------------------------------ the Hamza desk
     def need_desk() -> Any:
         if plane.hamza is None:
             raise HTTPException(
@@ -856,9 +864,23 @@ def create_dashboard(
         return {"ok": True}
 
     @app.post("/api/hamza/approve")
-    async def hamza_approve(body: IdeaBody, s: Session = Depends(writer)) -> Any:
+    async def hamza_approve(body: ApproveBody, s: Session = Depends(writer)) -> Any:
         desk = need_desk()
-        return jsonable(await arun(lambda: desk.approve(body.idea_id, by=s.user, source=source())))
+        return jsonable(
+            await arun(
+                lambda: desk.approve(body.idea_id, by=s.user, source=source(), code=body.code)
+            )
+        )
+
+    @app.post("/api/hamza/arm")
+    async def hamza_arm(body: ArmBody, s: Session = Depends(writer)) -> dict[str, bool]:
+        run(lambda: need_desk().arm(body.code, by=s.user, source=source()))
+        return {"ok": True}
+
+    @app.post("/api/hamza/disarm")
+    async def hamza_disarm(s: Session = Depends(writer)) -> dict[str, bool]:
+        run(lambda: need_desk().disarm(by=s.user, source=source()))
+        return {"ok": True}
 
     @app.get("/api/instruments")
     async def instruments(q: str = "", _: Session = Depends(current)) -> Any:

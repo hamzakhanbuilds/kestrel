@@ -3,6 +3,9 @@ const $ = (id) => document.getElementById(id);
 let csrf = "";
 let busy = false;
 let shown = "";
+let live = false;
+// one field, kept across redraws so a half-typed code is not wiped
+let codeField = null;
 
 function h(tag, attrs = {}, ...children) {
   const el = document.createElement(tag);
@@ -35,13 +38,43 @@ function signed(v, currency) {
   return `${n < 0 ? "−" : "+"}${amount} ${currency}`;
 }
 
+function code() {
+  if (!codeField) {
+    codeField = h("input", {
+      class: "code", type: "text", inputmode: "numeric", autocomplete: "one-time-code",
+      maxlength: "6", placeholder: "6-digit code", "aria-label": "Authenticator code",
+    });
+  }
+  return codeField;
+}
+const typing = () => codeField && codeField.isConnected && (codeField.value || document.activeElement === codeField);
+
+function arming(d) {
+  if (shown === "arm") return;
+  codeField = null;
+  message("Live trading is off",
+    `Arming lets you approve real-money trades until the day ends. The daily loss limit is ${d.daily_loss_limit_pct}%: it stops new trades, but open positions and price gaps can lose more.`,
+    code(), h("button", { type: "button", class: "primary", onclick: arm }, "Arm live trading"));
+  shown = "arm";
+}
+
+async function arm() {
+  if (busy) return;
+  busy = true;
+  try { await api("/api/hamza/arm", { code: code().value }); } catch (e) { message("Not armed", e.message); setTimeout(() => { busy = false; refresh(); }, 4000); return; }
+  codeField = null;
+  busy = false;
+  refresh();
+}
+
 function message(title, text, ...extra) {
   shown = "";
   $("trade").replaceChildren(h("div", { class: "empty" }, h("strong", {}, title), h("span", { class: "muted" }, text), ...extra));
 }
 
 function proposal(p) {
-  if (shown === `${p.id}:${p.last}`) return;
+  if (shown === `${p.id}:${p.last}` || (shown.startsWith(`${p.id}:`) && typing())) return;
+  if (!shown.startsWith(`${p.id}:`)) codeField = null;
   shown = `${p.id}:${p.last}`;
   const [entry, stop, target] = [p.entry, p.stop, p.target].map(Number);
   const at = (v) => Math.min(100, Math.max(0, ((v - stop) / (target - stop)) * 100));
@@ -60,9 +93,10 @@ function proposal(p) {
       h("div", { class: "legend" }, cell("Stop", stop), cell("Entry", entry, p.last === null ? "" : `now ${price(p.last)}`), cell("Target", target))),
     h("p", { class: "verdict" }, h("b", {}, "✓ Risk Engine passed it. "),
       `Size ${num(p.quantity, 8)}. Loss at the stop about ${num(p.risk_at_stop)} ${p.currency}, more if the price gaps past it.`),
+    live ? h("p", { class: "money" }, "Real money. Enter your authenticator code to send this one trade.", code()) : null,
     h("div", { class: "actions" },
       h("button", { type: "button", class: "skip", onclick: () => answer("skip", p.id) }, "Skip"),
-      h("button", { type: "button", class: "approve", onclick: () => answer("approve", p.id) }, "Approve paper trade")));
+      h("button", { type: "button", class: "approve", onclick: () => answer("approve", p.id) }, live ? "Approve live trade" : "Approve paper trade")));
 }
 
 async function answer(what, id) {
@@ -70,11 +104,14 @@ async function answer(what, id) {
   busy = true;
   for (const b of $("trade").querySelectorAll("button")) b.disabled = true;
   try {
-    const result = await api(`/api/hamza/${what}`, { idea_id: id });
-    message(what === "approve" ? "Sent to paper" : "Skipped", what === "approve" ? result.summary : "Nothing was opened.");
+    const body = { idea_id: id };
+    if (what === "approve" && live) body.code = code().value;
+    const result = await api(`/api/hamza/${what}`, body);
+    message(what === "approve" ? (live ? "Sent to your broker" : "Sent to paper") : "Skipped", what === "approve" ? result.summary : "Nothing was opened.");
   } catch (e) {
     message("Not sent", e.message);
   }
+  codeField = null;
   // keep the answer on screen for a moment before the next refresh replaces it
   setTimeout(() => { busy = false; refresh(); }, 4000);
 }
@@ -91,6 +128,11 @@ function draw(d, pnl) {
   const stopped = d.kill_switch !== "armed";
   $("mode").textContent = stopped ? "Stopped" : d.mode === "paper" ? "Paper mode" : "Live mode";
   $("mode").classList.toggle("stopped", stopped || d.mode !== "paper");
+  live = d.mode === "live";
+  $("disarm").hidden = !d.armed;
+  $("foot").textContent = live
+    ? "Real money. You can lose it. Profit is never guaranteed."
+    : "Practice money only. Profit is never guaranteed.";
   const total = d.open_pnl === null ? null : Number(pnl.realized_today) + Number(d.open_pnl);
   $("total").textContent = signed(total, d.currency);
   $("equity").textContent = pnl.equity === null ? "unavailable" : `${num(pnl.equity)} ${pnl.currency}${pnl.partial ? " (incomplete)" : ""}`;
@@ -98,7 +140,8 @@ function draw(d, pnl) {
   $("open").textContent = signed(d.open_pnl, d.currency);
 
   if (!busy) {
-    if (d.proposal && !d.blocked) proposal(d.proposal);
+    if (d.can_arm) arming(d);
+    else if (d.proposal && !d.blocked) proposal(d.proposal);
     else if (d.blocked) message("The desk is paused", `No ideas and no orders: ${d.blocked}.`, h("a", { href: "/" }, "Open the main dashboard"));
     else message("No idea waiting", `${d.model} looks at ${d.instruments.map((k) => k.split(":").pop()).join(", ")} and passes unless it sees a setup.`,
       h("button", { type: "button", class: "primary", onclick: think }, "Look now"));
@@ -136,6 +179,10 @@ for (const tab of document.querySelectorAll("[role=tab]")) {
     for (const pane of document.querySelectorAll(".pane")) pane.classList.toggle("on", pane.id === tab.dataset.pane);
   });
 }
+$("disarm").addEventListener("click", async () => {
+  try { await api("/api/hamza/disarm", {}); } catch (e) { message("Could not turn it off", `${e.message} Use Kill.`); return; }
+  refresh();
+});
 $("kill").addEventListener("click", () => $("sheet").showModal());
 for (const choice of document.querySelectorAll("[data-kill]")) {
   choice.addEventListener("click", async () => {

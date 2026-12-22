@@ -311,6 +311,18 @@ class ControlPlane:
         if not self.authorizer.verify(user, code, self.clock.now()):
             raise ControlError("2FA code rejected: enter the current code from your authenticator")
 
+    def confirm_person(self, action: str, *, user: str, code: str, source: str) -> None:
+        """A person proves it is them (2FA) before ``action``; the request is audited."""
+        self._check_2fa(user, code)
+        self._audit(action, user, source)
+
+    def record(self, action: str, *, by: str, source: str) -> None:
+        self._audit(action, by, source)
+
+    def today(self) -> date:
+        """The trading day the loss limits are counted over."""
+        return self._day()
+
     # ================================================================== reads
     def current_mode(self) -> Mode:
         return self.modes.current

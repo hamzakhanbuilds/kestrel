@@ -34,9 +34,10 @@ from bot.risk.switch_state import KillSwitchState
 from bot.risk.system import RiskSystem
 from bot.risk.twofactor import ReArmAuthorizer
 
-__all__ = ["TICKET_TTL", "TicketError", "TradeTickets", "basket_view"]
+__all__ = ["LIVE_CODE_REFUSED", "TICKET_TTL", "TicketError", "TradeTickets", "basket_view"]
 
 TICKET_TTL = timedelta(seconds=90)
+LIVE_CODE_REFUSED = "a LIVE order needs a fresh authenticator code"
 MAX_IDEA_SHARE_PCT = Decimal(
     25
 )  # one idea putting more than this share of total equity to work draws a warning
@@ -369,7 +370,7 @@ class TradeTickets:
         if ticket.user != user:
             raise TicketError("that ticket belongs to someone else")
         if ticket.live and not (code and authorizer.verify(user, code, self._clock.now())):
-            raise TicketError("a LIVE order needs a fresh authenticator code")
+            raise TicketError(LIVE_CODE_REFUSED)
         try:
             basket = await self._baskets.submit(
                 ticket.signal,

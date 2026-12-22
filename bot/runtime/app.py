@@ -74,7 +74,7 @@ from bot.interfaces.dashboard import (
     DashboardConfig,
     create_dashboard,
 )
-from bot.interfaces.hamza import HamzaDesk
+from bot.interfaces.hamza import HamzaDesk, live_loss_limit
 from bot.interfaces.modes import (
     ModeController,
     ModeStore,
@@ -1368,6 +1368,7 @@ def build_app(
             market=market,
             instruments=list(desk_settings.get("instruments", [])),
             account=str(desk_settings.get("account") or next(iter(built))),
+            live_loss_limit_pct=live_loss_limit(desk_settings),
         )
 
     learning = None

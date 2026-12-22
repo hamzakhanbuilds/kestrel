@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from datetime import timedelta
 from decimal import Decimal as D
 from pathlib import Path
@@ -16,9 +17,10 @@ from bot.ai.gateway import AiGateway
 from bot.ai.proposer import ProposalInput, TradeProposer
 from bot.ai.safety import Scrubber
 from bot.core.enums import Mode
-from bot.interfaces.hamza import PROPOSAL_TTL, HamzaDesk
+from bot.interfaces.hamza import PROPOSAL_TTL, HamzaDesk, live_loss_limit
 from bot.interfaces.service import ControlError
 from tests.ai.fakes import FakeLlm
+from tests.interfaces.conftest import GOOD_CODE
 from tests.interfaces.test_dashboard import build
 from tests.interfaces.test_ticket import Env, env, make_live  # noqa: F401
 from tests.oms.rig import ADAPTER
@@ -165,3 +167,109 @@ async def test_the_screen_needs_a_sign_in_and_approve_needs_the_csrf_token(
     body = {"idea_id": site.client.get("/api/hamza").json()["proposal"]["id"]}
     assert site.client.post("/api/hamza/approve", json=body).status_code == 403
     assert env.rig.broker_orders() == []
+
+
+# ---------------------------------------------------------------------- live (simulated brokers only)
+def live_desk(env: Env, *script: str, limit: str = "2") -> tuple[HamzaDesk, FakeLlm]:
+    """The desk with live allowed, the bot in LIVE mode and the accounts recorded as LIVE."""
+    desk, llm = desk_for(env, *script)
+    desk.live_loss_limit_pct = D(limit)
+    make_live(env)
+    env.plane.modes._store.load = lambda: SimpleNamespace(mode=Mode.LIVE, changed_at=None)  # type: ignore  # noqa: SLF001
+    return desk, llm
+
+
+async def test_live_stays_off_until_a_person_arms_it(env: Env) -> None:
+    desk, llm = live_desk(env, IDEA)
+    await desk.think()
+    state = desk.state()
+    assert llm.requests == [] and state["proposal"] is None
+    assert state["armed"] is False and state["can_arm"] is True
+    with pytest.raises(ControlError, match="2FA"):
+        desk.arm("000000", by="owner", source="dashboard")
+    assert desk.state()["armed"] is False
+    desk.arm(GOOD_CODE, by="owner", source="dashboard")
+    await desk.think()
+    assert desk.state()["armed"] is True and desk.state()["proposal"]
+    assert env.rig.broker_orders() == []  # armed still means: a person approves each trade
+
+
+async def test_each_live_trade_needs_the_persons_code(env: Env) -> None:
+    desk, _ = live_desk(env, IDEA)
+    desk.arm(GOOD_CODE, by="owner", source="dashboard")
+    await desk.think()
+    idea_id = desk.state()["proposal"]["id"]
+    with pytest.raises(ControlError, match="authenticator code"):
+        await desk.approve(idea_id, by="owner", source="dashboard")
+    assert env.rig.broker_orders() == [] and desk.state()["proposal"]["id"] == idea_id
+    with pytest.raises(ControlError, match="authenticator code"):
+        await desk.approve(idea_id, by="owner", source="dashboard", code="000000")
+    assert env.rig.broker_orders() == [] and desk.state()["proposal"]["id"] == idea_id
+    result = await desk.approve(idea_id, by="owner", source="dashboard", code=GOOD_CODE)
+    assert result["legs"][0]["outcome"] == "filled" and env.rig.broker_orders()
+
+
+@pytest.mark.parametrize("how", ["disarm", "kill", "next day"])
+async def test_live_goes_back_to_off(env: Env, how: str) -> None:
+    desk, _ = live_desk(env, IDEA)
+    desk.arm(GOOD_CODE, by="owner", source="dashboard")
+    await desk.think()
+    idea_id = desk.state()["proposal"]["id"]
+    if how == "disarm":
+        desk.disarm(by="owner", source="dashboard")
+    elif how == "kill":
+        await env.plane.freeze(by="owner", source="dashboard", reason="test")
+        env.plane.rearm_kill_switch(user="owner", code=GOOD_CODE, source="dashboard")
+    else:
+        env.rig.h.at(env.rig.h.clock.now() + timedelta(days=1))
+    with pytest.raises(ControlError):
+        await desk.approve(idea_id, by="owner", source="dashboard", code=GOOD_CODE)
+    assert desk.state()["armed"] is False and env.rig.broker_orders() == []
+
+
+async def test_live_is_refused_while_the_engine_allows_a_bigger_daily_loss(env: Env) -> None:
+    desk, _ = live_desk(env, IDEA, limit="1")  # the engine's own limit is 2%
+    assert "daily loss limit" in desk.state()["blocked"] and desk.state()["can_arm"] is False
+    with pytest.raises(ControlError, match="daily loss limit"):
+        desk.arm(GOOD_CODE, by="owner", source="dashboard")
+
+
+async def test_a_hit_daily_limit_locks_the_desk(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    desk, _ = live_desk(env, IDEA)
+    desk.arm(GOOD_CODE, by="owner", source="dashboard")
+    await desk.think()
+    idea_id = desk.state()["proposal"]["id"]
+    real = env.plane.system.breaker_state
+    monkeypatch.setattr(
+        env.plane.system, "breaker_state", lambda day: replace(real(day), daily_halt=True)
+    )
+    with pytest.raises(ControlError, match="loss limit"):
+        await desk.approve(idea_id, by="owner", source="dashboard", code=GOOD_CODE)
+    assert env.rig.broker_orders() == []
+
+
+async def test_live_without_a_loss_limit_cannot_be_armed(env: Env) -> None:
+    desk, _ = live_desk(env, IDEA)
+    desk.live_loss_limit_pct = None
+    with pytest.raises(ControlError, match="live mode"):
+        desk.arm(GOOD_CODE, by="owner", source="dashboard")
+
+
+def test_the_live_opt_in_has_no_default_loss_limit() -> None:
+    assert live_loss_limit({}) is None
+    assert live_loss_limit({"account": "a", "live": {"daily_loss_limit_pct": 1}}) == D(1)
+    for bad in ({}, {"daily_loss_limit_pct": 0}, {"daily_loss_limit_pct": "lots"}, True):
+        with pytest.raises(ValueError, match="daily_loss_limit_pct"):
+            live_loss_limit({"account": "a", "live": bad})
+    with pytest.raises(ValueError, match="account"):
+        live_loss_limit({"live": {"daily_loss_limit_pct": 1}})
+
+
+async def test_arming_over_the_web_needs_sign_in_and_csrf(env: Env, tmp_path: Path) -> None:
+    desk, _ = live_desk(env, IDEA)
+    site = build(env.plane, tmp_path)
+    body = {"code": GOOD_CODE}
+    assert site.client.post("/api/hamza/arm", json=body).status_code == 401
+    assert site.login().status_code == 200
+    assert site.client.post("/api/hamza/arm", json=body).status_code == 403
+    assert desk.state()["armed"] is False
