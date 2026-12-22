@@ -12,7 +12,15 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TextIO
 
-__all__ = ["cli_auth", "cli_fingerprint", "cli_run", "cli_setup", "cli_telemetry", "cli_update"]
+__all__ = [
+    "cli_auth",
+    "cli_fingerprint",
+    "cli_google",
+    "cli_run",
+    "cli_setup",
+    "cli_telemetry",
+    "cli_update",
+]
 
 
 def _license_file(data_dir: Path) -> Path:
@@ -113,6 +121,46 @@ def cli_auth(ns: argparse.Namespace, out: TextIO, err: TextIO) -> int:
         err.write(f"error: {exc}\nNothing was activated; run `bot auth {ns.user}` again.\n")
         return 1
     out.write("Done. You can sign in to the dashboard.\n")
+    return 0
+
+
+def cli_google(ns: argparse.Namespace, out: TextIO, err: TextIO) -> int:
+    """``bot google secret|link <user>|unlink``: one Google account that may sign in to the dashboard."""
+    from bot.core.config import load_config  # noqa: PLC0415
+    from bot.interfaces.auth import AuthError, AuthService, CredentialStore  # noqa: PLC0415
+    from bot.runtime.stores import stores_for  # noqa: PLC0415
+
+    config = load_config()
+    stores = stores_for(config)
+    service = AuthService(CredentialStore(Path(config.data_dir)), stores.totp)
+    try:
+        if ns.action == "secret":
+            secret = getpass.getpass("Paste the Google client secret (it stays hidden): ").strip()
+            if not secret:
+                err.write("error: nothing was typed\n")
+                return 1
+            stores.write_secret("google_client_secret", secret)
+            out.write("Saved. Restart Kestrel to use it.\n")
+        elif ns.action == "unlink":
+            removed = service.unlink_google()
+            out.write(
+                "Removed. Restart Kestrel to sign out anyone already signed in.\n"
+                if removed
+                else "No Google account was linked.\n"
+            )
+        else:
+            if not ns.user:
+                err.write("error: say which dashboard user: bot google link <user>\n")
+                return 1
+            email = input("The Google address that may sign in: ")
+            code = input("The 6-digit code from your authenticator app: ").strip()
+            service.link_google(ns.user, email, code, datetime.now(UTC))
+            out.write(
+                "Linked. The first Google sign-in with that address locks it to that account.\n"
+            )
+    except AuthError as exc:
+        err.write(f"error: {exc}\n")
+        return 1
     return 0
 
 

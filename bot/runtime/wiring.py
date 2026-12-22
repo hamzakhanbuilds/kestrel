@@ -28,12 +28,14 @@ from bot.ai.service import AiService, build_ai_service
 from bot.brokers.base import BrokerAdapter
 from bot.brokers.registry import AdapterRegistry
 from bot.core.clock import Clock
-from bot.core.config import AppConfig, BrokerSettings, HeartbeatSettings
+from bot.core.config import AppConfig, BrokerSettings, GoogleSignInSettings, HeartbeatSettings
 from bot.core.enums import Mode, Timeframe
 from bot.core.instruments import Instrument
 from bot.core.journal import Journal
+from bot.core.logging import get_logger
 from bot.core.secrets import ChainSecrets, EnvSecrets, KeyringSecrets, SecretsProvider
 from bot.data.freshness import seconds_to_timedelta
+from bot.interfaces.google_auth import GoogleSignIn
 from bot.interfaces.hamza import BRAINS, desk_rules
 from bot.interfaces.hamza_agent import Brain, MeteredClient, RequestMeter
 from bot.interfaces.notify import (
@@ -82,6 +84,9 @@ async def _public_ip(client: httpx.AsyncClient | None = None) -> str | None:
 
 
 # ====================================================================================== the builder
+_log = get_logger("runtime.wiring")
+
+
 def _secrets(config: AppConfig) -> SecretsProvider:
     providers: list[SecretsProvider] = []
     for backend in config.secrets.backends:
@@ -445,6 +450,19 @@ def _desk_brains(
         )
         brains[name] = Brain(name, label, model, minutes, TradeProposer(trading), chat, meter)
     return brains
+
+
+def _google_signin(settings: GoogleSignInSettings, secrets: SecretsProvider) -> GoogleSignIn | None:
+    """``None`` while Google sign-in is off, or on without its client secret (password sign-in works either way)."""
+    if not settings.enabled:
+        return None
+    secret = secrets.get("google_client_secret")
+    if secret is None:
+        _log.warning("google_signin_off", reason="no google_client_secret: run `bot google secret`")
+        return None
+    return GoogleSignIn(
+        settings.client_id, secret, settings.public_url, app_redirect=settings.app_redirect
+    )
 
 
 def _telegram(

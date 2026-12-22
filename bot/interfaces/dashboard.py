@@ -6,7 +6,7 @@ Security, in the order a request meets it:
 1. **HTTPS only.**  A plain-HTTP request is refused (``require_https``); behind a TLS-terminating proxy the scheme is believed only
    from a configured trusted proxy.  Cookies are ``Secure``, ``HttpOnly`` and ``SameSite=Strict``.
 2. **IP allowlist** (optional): other addresses get 403 before anything else, including the login page's data endpoints.
-3. **Session:** every ``/api`` route except login needs a valid session (idle timeout, absolute lifetime, bound to the address).
+3. **Session:** every ``/api`` route except login (password + code, or the linked Google account) needs a valid session (idle timeout, absolute lifetime, bound to the address).
 4. **CSRF:** every state-changing request needs the session's token in ``X-CSRF-Token`` and, when the browser sends an ``Origin``,
    it must match the host.
 5. **Re-authentication for dangerous actions:** re-arming, switching mode, saving limits, approving a strategy version and turning
@@ -72,8 +72,10 @@ from bot.interfaces.dashboard_bodies import (
     TokenBody,
     _decimal,
 )
+from bot.interfaces.dashboard_google import register_google_routes
 from bot.interfaces.dashboard_hamza import register_hamza_routes
 from bot.interfaces.explain import describe_preflight
+from bot.interfaces.google_auth import GoogleSignIn
 from bot.interfaces.guide import Guide
 from bot.interfaces.metrics import CONTENT_TYPE as METRICS_TYPE
 from bot.interfaces.metrics import render_metrics
@@ -148,6 +150,7 @@ def create_dashboard(
     preferences: PreferencesStore | None = None,
     connector: BrokerConnector | None = None,
     guide: Guide | None = None,
+    google: GoogleSignIn | None = None,
 ) -> FastAPI:
     cfg = config or DashboardConfig()
     # display preferences live next to the login store unless the caller gives a place (Task 8)
@@ -359,17 +362,25 @@ def create_dashboard(
             raise HTTPException(
                 403 if exc.forbidden_address else 429 if exc.locked else 401, str(exc)
             ) from None
+        record("login", user=session.user, ip=ip)
+        return start_session(response, token, session)
+
+    def start_session(response: Response, token: str, session: Session) -> dict[str, Any]:
         response.set_cookie(
             cfg.cookie_name, token, httponly=True, secure=cfg.require_https, samesite="strict",
             max_age=int(auth.config.session_max.total_seconds()), path="/",
         )  # fmt: skip
-        record("login", user=session.user, ip=ip)
         return {
             "authenticated": True,
             "user": session.user,
             "csrf": session.csrf,
             "mode": plane.current_mode().value,
         }
+
+    register_google_routes(
+        app, google=google, auth=auth, client_ip=client_ip, clock=clock, record=record,
+        start_session=start_session,
+    )  # fmt: skip
 
     @app.post("/api/logout")
     async def logout(request: Request, session: Session = Depends(writer)) -> dict[str, bool]:

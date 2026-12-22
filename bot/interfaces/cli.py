@@ -188,7 +188,17 @@ COMMANDS: dict[str, Command] = {
     ),
     "confirm": Command("command_confirm", "confirm a pending command", (_a("token"),)),
 }
-IN_PROCESS = ("run", "setup", "auth", "update", "telemetry", "fingerprint", "backup", "version")
+IN_PROCESS = (
+    "run",
+    "setup",
+    "auth",
+    "google",
+    "update",
+    "telemetry",
+    "fingerprint",
+    "backup",
+    "version",
+)
 
 
 # ---------------------------------------------------------------------------------- rendering
@@ -342,6 +352,9 @@ class Cli:
         sub.add_parser("setup", help="first-run wizard (in-process)")
         auth = sub.add_parser("auth", help="enrol the dashboard user (in-process)")
         auth.add_argument("user")
+        google = sub.add_parser("google", help="sign in with Google: set up or remove (in-process)")
+        google.add_argument("action", choices=["secret", "link", "unlink"])
+        google.add_argument("user", nargs="?", help="the dashboard user (for link)")
         update = sub.add_parser(
             "update", help="signed releases: check, stage, apply, roll back (in-process)"
         )
@@ -507,6 +520,7 @@ class Cli:
                 "run": "cli_run",
                 "setup": "cli_setup",
                 "auth": "cli_auth",
+                "google": "cli_google",
                 "update": "cli_update",
                 "telemetry": "cli_telemetry",
                 "fingerprint": "cli_fingerprint",

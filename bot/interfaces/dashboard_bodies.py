@@ -18,6 +18,12 @@ class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+class GoogleAppBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    code: str = Field(max_length=200)
+    verifier: str = Field(min_length=43, max_length=128)
+
+
 class LoginBody(_Strict):
     user: str = Field(max_length=64)
     password: str = Field(max_length=256)

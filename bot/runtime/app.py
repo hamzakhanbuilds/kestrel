@@ -129,6 +129,7 @@ from bot.runtime.wiring import (
     _desk_brains,
     _enforce_license_tier,
     _equity,
+    _google_signin,
     _live_version_reader,
     _make_fill_notify,
     _public_ip,
@@ -622,6 +623,7 @@ def build_app(
             plane,
             dashboard_auth,
             connector=connector,
+            google=_google_signin(config.dashboard.google, secrets),
             config=DashboardConfig(
                 require_https=not config.dashboard.allow_insecure_loopback,
                 product_name=_branding.product_name if _branding else "Kestrel",
