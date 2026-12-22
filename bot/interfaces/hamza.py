@@ -665,10 +665,9 @@ class HamzaDesk:
         on = self.is_on  # also ends ON after a loss stop
         await self._cancel_entries(older_than=ENTRY_TTL if on else timedelta(0))
         now = self.plane.clock.now()
-        if on:
-            await self._learn()
         if on and now >= self._next_look:
             self._next_look = now + timedelta(minutes=self.rules.every_minutes)
+            await self._learn()  # at most one review per look, so retries are spread out
             await self.think()
 
     async def _learn(self) -> None:
@@ -685,7 +684,11 @@ class HamzaDesk:
                 ),
                 None,
             )
-            if await self.learning.review(self.proposer.gateway, trade, reason):
+            written = await self.learning.review(self.proposer.gateway, trade, reason)
+            other = self._fallback(self._brain())
+            if not written and other is not None and other.proposer is not None:
+                written = await self.learning.review(other.proposer.gateway, trade, reason)
+            if written:
                 self._note("Desk", f"Wrote a lesson from the closed {trade.instrument_key} trade.")
 
     async def think(self) -> None:
