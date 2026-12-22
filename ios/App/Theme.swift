@@ -37,7 +37,7 @@ enum Show {
     }
     static func symbol(_ key: String) -> String { key.split(separator: ":").last.map(String.init) ?? key }
     static func time(_ iso: String?) -> String {
-        Wire.date(iso)?.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits)) ?? ""
+        Wire.date(iso)?.formatted(.dateTime.hour().minute()) ?? ""
     }
     static func day(_ iso: String?) -> String { Wire.date(iso)?.formatted(.dateTime.day().month().hour().minute()) ?? "" }
 }

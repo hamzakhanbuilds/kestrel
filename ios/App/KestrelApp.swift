@@ -61,9 +61,11 @@ enum Demo {
         store.use(server: url)
         if what == "signin" { await store.logout(); return }
         await store.login(user: "owner", password: await value("demo/password"), code: await value("demo/code"))
-        await store.turnOn()
-        _ = await value("demo/look")
-        _ = await store.ask("Why did you take the last trade?")
+        if store.desk?.on != true {  // only the first launch trades and asks
+            await store.turnOn()
+            _ = await value("demo/look")
+            _ = await store.ask("Why did you take the last trade?")
+        }
         await store.refresh(force: true)
         await store.refreshReport()
     }

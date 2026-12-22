@@ -59,7 +59,7 @@ struct DeskView: View {
                 .refreshable { await store.refresh(force: true) }
                 #if DEBUG
                 .task(id: store.report != nil) {
-                    guard ProcessInfo.processInfo.environment["KESTREL_SCROLL"] != nil, store.report != nil else { return }
+                    guard ProcessInfo.processInfo.environment["KESTREL_SCROLL"] == "1", store.report != nil else { return }
                     try? await Task.sleep(for: .seconds(1))
                     proxy.scrollTo("tabs", anchor: .top)
                 }
