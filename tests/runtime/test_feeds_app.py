@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import random
+import sys
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal as D
 from pathlib import Path
@@ -485,6 +486,30 @@ async def test_the_desk_backtest_reads_history_and_refuses_what_it_cannot_trust(
             assert desk.report()["backtests"] or "bars" in desk.report()["backtest_error"]
         else:
             assert why in desk.report()["backtest_error"]
+    finally:
+        await app.stop()
+
+
+@pytest.mark.parametrize(("installed", "available"), [(True, True), (False, False)])
+async def test_claude_code_is_offered_only_when_asked_for_and_only_if_installed(
+    tmp_path: Path, registry: Any, installed: bool, available: bool
+) -> None:
+    program = sys.executable if installed else str(tmp_path / "no-claude")
+    hamza = {"instruments": [KEY], "claude_code": True, "claude_program": program}
+    app, _ = make_app(
+        tmp_path,
+        registry,
+        config={"ai": {"enabled": True, "hamza": hamza}},
+        llm_client=None if not installed else FakeLlm(),
+    )
+    await app.start()
+    try:
+        assert app.plane.hamza is not None or not installed
+        if app.plane.hamza is None:
+            return
+        brains = {b["key"]: b for b in app.plane.hamza.state()["brains"]}
+        assert brains["claude_code"]["available"] is available
+        assert app.plane.hamza.brains["claude_code"].warning is not None
     finally:
         await app.stop()
 

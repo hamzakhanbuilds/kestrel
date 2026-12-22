@@ -88,6 +88,7 @@ limit; the big ON/OFF switch and a separate Kill; positions; the trade feed, wit
 | --- | --- | --- | --- |
 | `gemini` (default) | `gemini-3.5-flash-lite` | `gemini_api_key` | 10 minutes |
 | `claude` | `claude-opus-5-6` | `anthropic_api_key` | 30 minutes |
+| `claude_code` (off) | `claude-opus-5-6` | your Claude Code sign-in | 30 minutes |
 
 Change `brain` (and optionally `model`, `every_minutes`) and restart. The feed names the model behind each decision.
 If the key is missing, the quota is used up or the provider fails, no new trade is opened.
@@ -97,6 +98,23 @@ measurements from late 2026 found about 500 requests a day for the Flash-Lite mo
 `gemini-3.8-flash` (which would need `every_minutes: 90`). Google's terms say free-tier prompts and answers may be used to
 improve its products and read by people. For trading decisions the desk sends only the symbol and market prices; chat sends more (see above). The terms also require a paid
 tier if the software is offered to users in the EEA, Switzerland or the UK, and require users to be 18 or older.
+
+## Claude Code as the brain (off by default)
+
+**Read this first.** Anthropic's consumer terms, which cover Pro, say not to rely on the services to buy or sell
+securities, and their usage policy asks for a qualified person to review buy and sell recommendations before they are
+used. Unattended trading on your plan may lead Anthropic to restrict the account. This is why it is off.
+
+To offer it in the model picker, install Claude Code on the bot's machine, run `claude` once and sign in, then set
+`claude_code: true` (or `brain: claude_code`) under `ai.hamza`. The bot only runs the program; it never reads your
+sign-in. Each run has no tools, no MCP servers, no settings or memory files and an empty folder, and gets none of the
+bot's secrets.
+
+- It shares your plan's limits with your own use of Claude. The feed warns you when the plan says it is close or used up.
+- The desk makes at most 100 runs a day (`claude_code_requests_per_day`).
+- If it cannot answer, free Gemini is asked instead and the feed says so. With real money Gemini must have its own passing
+  backtest. If neither can answer, there is no new trade.
+- A backtest can use up to 200 runs, more than the daily cap and likely more than a Pro plan allows at once.
 
 ## Turning it on
 

@@ -21,10 +21,12 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from bot.ai.budget import BudgetExhausted
+from bot.ai.client import LlmError
 from bot.ai.config import Role
 from bot.ai.gemini import LlmQuota
 from bot.ai.lessons import LessonStore
 from bot.ai.proposer import ProposalInput, TradeProposer
+from bot.ai.schemas import ProposalOutput
 from bot.core.enums import Mode
 from bot.core.money import Money
 from bot.interfaces.hamza_agent import Brain, ChatError, DeskChat
@@ -42,7 +44,11 @@ ENTRY_TTL = timedelta(minutes=15)  # an entry not filled by then was priced on s
 QUOTA_WAIT = timedelta(hours=1)  # after "quota used up", don't keep knocking
 # brain -> (default model, default minutes between looks).  Gemini's free tier allows about 500
 # Flash-Lite requests a day (not published by Google); every 10 minutes uses 144.
-BRAINS = {"gemini": ("gemini-3.5-flash-lite", 10), "claude": ("claude-opus-5-6", 30)}
+BRAINS = {
+    "gemini": ("gemini-3.5-flash-lite", 10),
+    "claude": ("claude-opus-5-6", 30),  # the Anthropic API, with a key
+    "claude_code": ("claude-opus-5-6", 30),  # the owner's Claude Code sign-in; off unless set up
+}
 _USER = "hamza-desk"
 
 
@@ -93,7 +99,7 @@ def desk_rules(settings: Mapping[str, Any]) -> DeskRules:
 
     brain = settings.get("brain", base.brain)
     if brain not in BRAINS:
-        raise ValueError("ai.hamza.brain must be gemini or claude")
+        raise ValueError("ai.hamza.brain must be gemini, claude or claude_code")
     model = str(settings.get("model") or BRAINS[brain][0])
     budget = None
     if settings.get("survival_budget") is not None:
@@ -147,6 +153,7 @@ class HamzaDesk:
         self._armed: tuple[Any, ...] | None = None  # the same, for arming LIVE
         self._since = plane.clock.now()  # losses in a row are counted from here
         self._next_look = self._since
+        self._warned = ""
         self._told: set[str] = set()  # closed trades already explained
         self._started = self._since
         self.brains = dict(brains or {})
@@ -340,7 +347,8 @@ class HamzaDesk:
         dead = self._dead()
         if dead:
             raise ChatError(f"No answer: {dead}.")
-        await self.chat.ask(text, self._brain())
+        brain = self._brain()
+        await self.chat.ask(text, brain, self._fallback(brain))
 
     async def _chat_facts(self) -> str:
         """What the chat may see.  No balances: on a free tier the provider may read this."""
@@ -433,6 +441,39 @@ class HamzaDesk:
         if self.gate is None:
             return f"{model} has no backtest yet"
         return self.gate.problem(model, self.instruments, self.plane.clock.now())
+
+    def _fallback(self, brain: Brain) -> Brain | None:
+        """The stand-in for ``brain``.  With real money it needs its own passing backtest."""
+        other = self.brains.get(brain.fallback)
+        if other is None or other.proposer is None:
+            return None
+        if self.plane.current_mode() is Mode.LIVE and self._gate_problem(other.model):
+            return None
+        return other
+
+    async def _propose(self, data: ProposalInput, lessons: str) -> tuple[ProposalOutput, str]:
+        """The idea, and the model that had it.  Asks the fallback brain if the chosen one fails."""
+        brain = self._brain()
+        try:
+            out = await self.proposer.propose(data, lessons=lessons)
+            return out, self.proposer.last_model
+        except LlmError as exc:
+            other = self._fallback(brain)
+            if other is None or other.proposer is None:
+                raise
+            why = str(exc) if brain.key == "claude_code" else type(exc).__name__
+            self._note("Desk", f"{brain.label} could not answer ({why}). Asking {other.label}.")
+            out = await other.proposer.propose(data, lessons=lessons)
+            return out, other.proposer.last_model
+        finally:
+            self._pass_on_warning(brain)
+
+    def _pass_on_warning(self, brain: Brain) -> None:
+        warning = brain.warning() if brain.warning else ""
+        # once per kind of warning, not once per change of the countdown
+        if warning and warning.split(".")[0] != self._warned:
+            self._note("Desk", warning)
+        self._warned = warning.split(".")[0]
 
     def _losing_streak(self) -> bool:
         need = self.rules.max_losses_in_a_row
@@ -664,7 +705,7 @@ class HamzaDesk:
                     self._note("Desk", f"No fresh prices for {key}.")
                     return
                 lessons = self.learning.relevant(key)
-                out = await self.proposer.propose(data, lessons=as_prompt(lessons))
+                out, model = await self._propose(data, as_prompt(lessons))
             except LlmQuota:
                 self._next_look = self.plane.clock.now() + max(
                     QUOTA_WAIT, timedelta(minutes=self.rules.every_minutes)
@@ -687,8 +728,8 @@ class HamzaDesk:
             if out.action != "propose":
                 self._note(
                     "AI",
-                    f"{key}: passed. {out.reason} ({self.proposer.last_model}){used}",
-                    model=self.proposer.last_model,
+                    f"{key}: passed. {out.reason} ({model}){used}",
+                    model=model,
                 )
                 return
             assert out.side and out.entry and out.stop and out.target
@@ -700,12 +741,17 @@ class HamzaDesk:
                 "target_price": str(out.target),
             }
             try:
-                await self._trade(form, out.reason, switched, used)
+                await self._trade(form, out.reason, switched, model, used)
             except (ControlError, TicketError) as exc:
                 self._note("Desk", f"{key}: not sent. {exc}")
 
     async def _trade(
-        self, form: dict[str, str], reason: str, switched: tuple[Any, ...], used: str = ""
+        self,
+        form: dict[str, str],
+        reason: str,
+        switched: tuple[Any, ...],
+        model: str,
+        used: str,
     ) -> None:
         tickets = self.plane.tickets
         if tickets is None:
@@ -717,8 +763,8 @@ class HamzaDesk:
             self._note(
                 "Risk Engine",
                 f"Vetoed the {side} {key} idea: {row['plain'] or row['reason']} "
-                f"{self.proposer.last_model}'s reason was: {reason}",
-                model=self.proposer.last_model,
+                f"{model}'s reason was: {reason}",
+                model=model,
             )
             return
         left = self.money_left()
@@ -740,8 +786,8 @@ class HamzaDesk:
             f"{'Bought' if side == 'buy' else 'Sold'} {row['quantity']} {key} "
             f"({leg['outcome']}). Entry {form['limit_price']}, stop {form['stop_price']}, target "
             f"{form['target_price']}, about {row['risk_at_stop']} {row['currency']} at risk. "
-            f"Why, from {self.proposer.last_model}: {reason}{used}",
-            model=self.proposer.last_model,
+            f"Why, from {model}: {reason}{used}",
+            model=model,
             trade={
                 "side": side,
                 "instrument": key,
@@ -762,7 +808,7 @@ class HamzaDesk:
             instrument=key,
             side=side,
             reason=reason,
-            model=self.proposer.last_model,
+            model=model,
             **{k: form[k] for k in ("limit_price", "stop_price", "target_price")},
         )
         if self._on is not switched:  # switched off while it was being sent

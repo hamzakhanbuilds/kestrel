@@ -24,6 +24,7 @@ import asyncio
 import contextlib
 import dataclasses
 import random
+import shutil
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
@@ -37,6 +38,7 @@ import httpx
 from bot.accounts import AccountRegistry
 from bot.accounts.models import ACCOUNT_COLORS
 from bot.ai.budget import MemoryUsageStore, TokenBudget
+from bot.ai.claude_cli import ClaudeCliClient
 from bot.ai.client import LlmClient
 from bot.ai.config import DEFAULT_MODELS, DEFAULT_PRICES, AiConfig, ModelPrice, Role
 from bot.ai.gateway import AiGateway
@@ -1836,6 +1838,10 @@ def _desk_brains(
         chosen = name == rules.brain
         model = rules.model if chosen else default_model
         minutes = int(settings.get("every_minutes") or default_minutes)
+        if name == "claude_code":
+            if chosen or settings.get("claude_code") is True:  # off unless the owner sets it up
+                brains[name] = _claude_code_brain(settings, clock, model, minutes, client)
+            continue
         if name == "claude":
             label = "Claude"
             if ai is None:
@@ -1898,6 +1904,54 @@ def _telegram(
         api = HttpTelegramApi(token, http)
     return TelegramBot(
         plane, api, allowed_user_ids=frozenset(config.telegram.allowed_user_ids), clock=clock
+    )
+
+
+def _claude_code_brain(
+    settings: Mapping[str, Any],
+    clock: Clock,
+    model: str,
+    minutes: int,
+    client: LlmClient | None,
+) -> Brain:
+    """Claude through the Claude Code installed on this machine, with Gemini standing by."""
+    program = shutil.which(str(settings.get("claude_program") or "claude"))
+    if program is None and client is None:
+        return Brain(
+            "claude_code",
+            "Claude Code",
+            model,
+            minutes,
+            missing="Install Claude Code on this machine and sign in.",
+            fallback="gemini",
+        )
+    cli = ClaudeCliClient(
+        clock,
+        program=program or "claude",
+        daily_limit=int(settings.get("claude_code_requests_per_day") or 100),
+    )
+    included = ModelPrice(input=Decimal(0), output=Decimal(0))  # part of the owner's plan
+    cfg = AiConfig(
+        enabled=True,
+        models={**DEFAULT_MODELS, Role.PROPOSER: model},
+        prices={**DEFAULT_PRICES, model: included},
+    )
+    gateway = AiGateway(
+        client if client is not None else cli,
+        cfg,
+        TokenBudget(cfg, MemoryUsageStore()),
+        Scrubber(),
+        clock,
+    )
+    return Brain(
+        "claude_code",
+        "Claude Code",
+        model,
+        minutes,
+        TradeProposer(gateway),
+        gateway,
+        fallback="gemini",
+        warning=lambda: cli.warning,
     )
 
 

@@ -9,7 +9,12 @@ from pathlib import Path
 
 import pytest
 
-from bot.ai.proposer import ProposalInput
+from bot.ai.budget import MemoryUsageStore, TokenBudget
+from bot.ai.client import LlmError, LlmRequest, LlmResponse
+from bot.ai.config import AiConfig
+from bot.ai.gateway import AiGateway
+from bot.ai.proposer import ProposalInput, TradeProposer
+from bot.ai.safety import Scrubber
 from bot.ai.schemas import ProposalOutput
 from bot.backtest.engine import BacktestConfig
 from bot.backtest.synthetic import bar_starts
@@ -17,8 +22,8 @@ from bot.core.enums import Timeframe
 from bot.core.journal.records import TradeRecord
 from bot.core.market import Bar
 from bot.core.money import Money
-from bot.interfaces.hamza import STRATEGY_ID, DeskRules, desk_rules, training_cutoffs
-from bot.interfaces.hamza_agent import ChatError
+from bot.interfaces.hamza import STRATEGY_ID, DeskRules, HamzaDesk, desk_rules, training_cutoffs
+from bot.interfaces.hamza_agent import Brain, ChatError
 from bot.interfaces.hamza_gate import GateStore, run_gate
 from bot.interfaces.hamza_guard import money_left
 from bot.interfaces.hamza_learning import learning_curve
@@ -26,7 +31,7 @@ from bot.interfaces.ops import Caller, run_op
 from bot.interfaces.service import ControlError
 from bot.markets import RulePackRegistry
 from bot.markets.pack import DataDrivenRulePack
-from tests.ai.fakes import trade_record
+from tests.ai.fakes import FakeLlm, trade_record
 from tests.backtest.helpers import START, spy_spec
 from tests.interfaces.conftest import GOOD_CODE
 from tests.interfaces.test_hamza import (
@@ -349,3 +354,77 @@ def test_the_learning_curve_shows_losses_and_says_when_there_is_too_little_to_ju
     assert [b["trades"] for b in curve["blocks"]] == [10, 5]
     assert [b["won_pct"] for b in curve["blocks"]] == [100, 0]
     assert curve["blocks"][1]["average_result"] == D("-2.00")
+
+
+class Failing(FakeLlm):
+    async def complete(self, request: LlmRequest, *, timeout: float | None = None) -> LlmResponse:
+        raise LlmError("Claude Code is not signed in: run `claude` once and sign in")
+
+
+def two_brains(env: Env, *gemini: str) -> tuple[HamzaDesk, FakeLlm]:
+    """Claude Code as the chosen brain, which fails, with a stand-in that answers."""
+    config = AiConfig(enabled=True)
+    clock = env.plane.clock
+    standby = FakeLlm(*gemini)
+
+    def made(llm: FakeLlm) -> AiGateway:
+        return AiGateway(llm, config, TokenBudget(config, MemoryUsageStore()), Scrubber(), clock)
+
+    main, other = made(Failing()), made(standby)
+    brains = {
+        "claude_code": Brain(
+            "claude_code",
+            "Claude Code",
+            "claude-opus-5-6",
+            30,
+            TradeProposer(main),
+            main,
+            fallback="gemini",
+            warning=lambda: "Claude Code is close to your plan's limit. It resets soon.",
+        ),
+        "gemini": Brain("gemini", "Gemini free", "g", 10, TradeProposer(other), other),
+    }
+    base, _ = desk_for(env)
+    desk = HamzaDesk(
+        plane=env.plane,
+        proposer=TradeProposer(main),
+        market=base.market,
+        instruments=[KEY],
+        account=base.account,
+        rules=DeskRules(brain="claude_code", every_minutes=30),
+        brains=brains,
+    )
+    return desk, standby
+
+
+async def test_gemini_stands_in_when_claude_code_cannot_answer_and_the_feed_says_so(
+    env: Env,
+) -> None:
+    paper_only(env)
+    desk, standby = two_brains(env, IDEA, '{"answer": "Because it held."}')
+    switch_on(desk)
+    await desk.tick()
+    texts = [f["text"] for f in desk.state()["feed"]]
+    assert any("not signed in" in t and "Asking Gemini free" in t for t in texts)
+    assert sum("close to your plan's limit" in t for t in texts) == 1
+    assert any(f["who"] == "Trade" for f in desk.state()["feed"])
+    await desk.ask("why?")
+    assert desk.state()["chat"][-1]["text"] == "Because it held."
+    assert len(standby.requests) == 2
+
+
+async def test_with_real_money_the_stand_in_needs_its_own_backtest(env: Env) -> None:
+    desk, standby = two_brains(env, IDEA)
+    live_desk(env)  # puts the bot in live mode
+    desk.rules = DeskRules(
+        live=True, brain="claude_code", every_minutes=30, survival_budget=D(1000)
+    )
+    desk.gate = passed_gate(env, model="claude-opus-5-6")
+    env.plane.hamza = desk
+    desk.arm(GOOD_CODE, **ME)
+    await desk.tick()
+    assert standby.requests == [] and env.rig.broker_orders() == []  # no trade without either
+    desk.gate.save({**desk.gate.all()["claude-opus-5-6"], "model": "g"})
+    env.rig.h.at(env.plane.clock.now() + timedelta(hours=1))
+    await desk.tick()
+    assert len(standby.requests) == 1
