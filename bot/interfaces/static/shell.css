@@ -13,6 +13,13 @@
 .bar-kill.is-stopped, .kill-handle.is-stopped { background: var(--c-live); color: var(--c-on-live); border-color: var(--c-live); }
 .banner .k-privacy { color: var(--c-on-ink); border-color: var(--c-on-ink-line); font-size: var(--t-s); }
 
+/* Between phone and tablet the first row is nearly full: a wider system font shortens the product name rather than
+   wrapping the row, so the bar keeps the height reserved for it below. */
+@media (min-width: 421px) and (max-width: 700px) {
+  .banner .brand { flex: 999 1 5rem; max-inline-size: max-content; min-inline-size: 0; }
+  .banner .brand-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-inline-size: 0; }
+}
+
 /* Easy / Standard / Pro segmented switch (a radiogroup) */
 .ui-mode { display: inline-flex; padding: 2px; border-radius: var(--r-m); background: var(--c-on-ink-line); }
 .ui-mode-opt { min-block-size: var(--target); min-inline-size: var(--target); padding: 0 var(--s-3); border: none; border-radius: 10px; background: transparent; color: var(--c-on-ink-muted); font: 600 var(--t-s)/1 var(--font-text); cursor: pointer; }

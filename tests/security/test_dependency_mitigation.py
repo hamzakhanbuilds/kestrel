@@ -1,4 +1,4 @@
-"""The multidict advisory (CVE-2026-104874) cannot be fixed by upgrading, so the mitigation must hold."""
+"""The precaution taken for the multidict advisory (CVE-2026-104874), and the list of accepted advisories."""
 
 from __future__ import annotations
 

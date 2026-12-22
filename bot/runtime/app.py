@@ -265,7 +265,9 @@ class TradingApp:
             master_status=lambda: self.master.status(list(self.adapters)),
             registry=self.registry,
             kill_switch_channels={"dashboard": dashboard_up, "telegram": telegram_up},
-            license_gate=(lambda: licenses.entry_gate(Mode.LIVE)) if licenses else None,
+            license_gate=(lambda: licenses.entry_gate(Mode.LIVE, self.clock.now()))
+            if licenses
+            else None,
             min_free_mb=cfg.retention.min_free_disk_mb,
             min_free_percent=cfg.retention.min_free_disk_percent,
             event_calendar=self.events,
@@ -1075,7 +1077,7 @@ def build_app(
     # ---- limits, ceilings, keys
     if license_manager is not None:
         try:
-            ceilings = license_manager.ceilings()
+            ceilings = license_manager.ceilings(clock.now())
         except Exception as exc:
             if mode is Mode.LIVE:
                 raise BuildError(f"LIVE needs a valid license: {exc}") from exc
@@ -1148,7 +1150,7 @@ def build_app(
 
     # ---- tier enforcement (G-20): checked in LIVE; PAPER is always free
     if license_manager is not None and mode is Mode.LIVE:
-        _enforce_license_tier(license_manager, config, set(built), built)
+        _enforce_license_tier(license_manager, config, set(built), built, clock.now())
 
     # ---- learning (optional)
     learning_on = bool(config.learning.get("enabled"))
@@ -1169,7 +1171,7 @@ def build_app(
     oms = OrderManager(
         risk=system, journal=journal, adapters=list(built.values()), clock=clock, config=oms_config or OmsConfig(),
         specs={}, base_currency=config.base_currency, fx=fx_service,
-        entry_gate=(lambda: license_manager.entry_gate(mode)) if license_manager else None,
+        entry_gate=(lambda: license_manager.entry_gate(mode, clock.now())) if license_manager else None,
         registry=rules, regime=regimes.label_at if regimes else None, compliance=compliance,
         fill_notify=_make_fill_notify(notifier),
     )  # fmt: skip
@@ -1193,7 +1195,7 @@ def build_app(
 
     def entries_blocked() -> str | None:
         """New entries stop for the license, or while the instrument data is out of date."""
-        reason = license_manager.entry_gate(mode) if license_manager else None
+        reason = license_manager.entry_gate(mode, clock.now()) if license_manager else None
         app = app_holder.get("app")
         return reason or (app.master_block if app is not None else None)
 
@@ -1299,7 +1301,7 @@ def build_app(
         clock=clock, journal=journal, system=system, oms=oms, kill=kill, modes=modes, authorizer=authorizer,
         switchboard=switchboard, strategies=lambda: [(b.strategy.id, b.strategy.version) for b in runner.bindings],
         pipeline=pipeline, allocations=allocations,
-        license_status=(lambda: license_manager.evaluate().message) if license_manager else None,
+        license_status=(lambda: license_manager.evaluate(clock.now()).message) if license_manager else None,
         save_limits=save_limits, load_limits=lambda: system.limits_source.current().customer,
         trading_active_flag=lambda: app_holder["app"].trading if "app" in app_holder else False,
         trading_day=lambda: clock.now().date(), accounts=account_registry, baskets=baskets,
@@ -1451,13 +1453,13 @@ def build_app(
             CredentialStore(data_dir), totp,
             config=AuthConfig(ip_allowlist=config.dashboard.ip_allowlist, trusted_proxies=config.dashboard.trusted_proxies),
         )  # fmt: skip
-        claims = license_manager.evaluate().claims if license_manager else None
+        claims = license_manager.evaluate(clock.now()).claims if license_manager else None
         _branding = claims.branding if claims else None  # no license (PAPER): the default name
         connector = BrokerConnector(
             reg, config_path=Path(DEFAULT_CONFIG_FILE), write_secret=stores_for(config).write_secret,
             specs_of=credential_specs, name_secret=secret_name, now=clock.now,
             journal=journal, public_ip=_public_ip,
-            license_problem=license_manager.check_adapter if license_manager else None,
+            license_problem=(lambda name: license_manager.check_adapter(name, clock.now())) if license_manager else None,
             accounts=_AccountSink(account_registry, mode, system.ramp),
         )  # fmt: skip
         dashboard = create_dashboard(
@@ -1631,6 +1633,7 @@ def _enforce_license_tier(
     config: AppConfig,
     adapter_names: set[str],
     built: dict[str, Any],
+    now: datetime | None = None,
 ) -> None:
     """Enforce tier restrictions at bot start-up in LIVE mode (G-20).
 
@@ -1643,32 +1646,32 @@ def _enforce_license_tier(
     # brokers are counted by adapter type; several accounts of one broker need multi-account
     entries = [(b.name, b.adapter) for b in config.brokers]
     adapters = {adapter for _, adapter in entries} or adapter_names
-    reason = lm.check_broker_count(adapters)
+    reason = lm.check_broker_count(adapters, now)
     if reason:
         violations.append(reason)
-    reason = lm.check_accounts(entries)
+    reason = lm.check_accounts(entries, now)
     if reason:
         violations.append(reason)
 
     # adapter types (wildcard "*" needs ALL_ADAPTERS; specific names must be listed)
     for name in sorted(adapters):
-        r = lm.check_adapter(name)
+        r = lm.check_adapter(name, now)
         if r:
             violations.append(r)
 
     # strategies
     for s in config.strategies:
-        if not lm.strategy_allowed(s.id):
+        if not lm.strategy_allowed(s.id, now):
             violations.append(
                 f"strategy {s.id!r} requires Pro or above (not in this license's feature set)"
             )
 
     # learning loop
-    if config.learning.get("enabled") and not lm.has_feature(Feature.LEARNING_LOOP):
+    if config.learning.get("enabled") and not lm.has_feature(Feature.LEARNING_LOOP, now):
         violations.append("the learning loop requires a Pro license; disable it or upgrade")
 
     # AI layer
-    if config.ai.get("enabled") and not lm.has_feature(Feature.AI_LAYER):
+    if config.ai.get("enabled") and not lm.has_feature(Feature.AI_LAYER, now):
         violations.append("the AI layer requires a Pro license; disable it or upgrade")
 
     if violations:

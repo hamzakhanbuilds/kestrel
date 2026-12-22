@@ -33,6 +33,10 @@ jobs:
         run: uv run python tools/copy_check.py
       - name: Types (mypy; strict in core, risk, oms, markets)
         run: uv run mypy bot
+      - name: Accessibility checker for the screen tests (axe-core)
+        run: |
+          npm install --no-save --prefix "$RUNNER_TEMP/axe" axe-core@4.14.1
+          echo "AXE_JS=$RUNNER_TEMP/axe/node_modules/axe-core/axe.min.js" >> "$GITHUB_ENV"
       - name: Tests with coverage (the 100,000-case property test runs in its own step because it takes far too long under coverage)
         run: uv run pytest -m "not slow" --cov=bot --cov-branch --cov-report=term-missing --cov-fail-under=80
       - name: Coverage targets (risk 95 %, OMS 90 %; lines and branches)

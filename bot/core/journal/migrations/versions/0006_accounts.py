@@ -38,7 +38,8 @@ def upgrade() -> None:
     if len(adapters) == 1:  # one account has ever traded here: everything belongs to it
         for table in ("trades", "orders"):  # never events: they are immutable and hash-chained
             bind.execute(
-                sa.text(f"UPDATE {table} SET account_id = :a WHERE account_id IS NULL"), {"a": adapters[0]}
+                sa.text(f"UPDATE {table} SET account_id = :a WHERE account_id IS NULL"),  # noqa: S608  # nosec B608 - fixed names
+                {"a": adapters[0]},
             )
 
 
