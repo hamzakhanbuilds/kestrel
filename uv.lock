@@ -1867,19 +1867,15 @@ version = "1.1.0rc1"
 source = { editable = "." }
 dependencies = [
     { name = "alembic" },
-    { name = "anthropic" },
-    { name = "ccxt" },
     { name = "cryptography" },
     { name = "exchange-calendars" },
     { name = "fastapi" },
     { name = "httpx" },
-    { name = "ib-async" },
     { name = "keyring" },
     { name = "pandas" },
     { name = "pyarrow" },
     { name = "pydantic" },
     { name = "pyyaml" },
-    { name = "reportlab" },
     { name = "sqlalchemy" },
     { name = "structlog" },
     { name = "tzdata" },
@@ -1888,8 +1884,26 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
+ai = [
+    { name = "anthropic" },
+]
+all = [
+    { name = "anthropic" },
+    { name = "ccxt" },
+    { name = "ib-async" },
+    { name = "reportlab" },
+]
+crypto = [
+    { name = "ccxt" },
+]
 hotkey = [
     { name = "pynput" },
+]
+ibkr = [
+    { name = "ib-async" },
+]
+pdf = [
+    { name = "reportlab" },
 ]
 
 [package.dev-dependencies]
@@ -1914,27 +1928,28 @@ docs = [
 [package.metadata]
 requires-dist = [
     { name = "alembic", specifier = "==1.20.0" },
-    { name = "anthropic", specifier = "==1.11.0" },
-    { name = "ccxt", specifier = "==4.5.98" },
+    { name = "anthropic", marker = "extra == 'ai'", specifier = "==1.11.0" },
+    { name = "ccxt", marker = "extra == 'crypto'", specifier = "==4.5.98" },
     { name = "cryptography", specifier = "==50.0.2" },
     { name = "exchange-calendars", specifier = "==4.13.2" },
     { name = "fastapi", specifier = "==0.142.2" },
     { name = "httpx", specifier = "==0.28.1" },
-    { name = "ib-async", specifier = "==2.0.1" },
+    { name = "ib-async", marker = "extra == 'ibkr'", specifier = "==2.0.1" },
     { name = "keyring", specifier = "==25.7.0" },
     { name = "pandas", specifier = "==3.0.6" },
     { name = "pyarrow", specifier = "==25.0.1" },
     { name = "pydantic", specifier = "==2.13.5" },
     { name = "pynput", marker = "extra == 'hotkey'", specifier = "==1.8.2" },
     { name = "pyyaml", specifier = "==6.0.3" },
-    { name = "reportlab", specifier = "==5.0.1" },
+    { name = "reportlab", marker = "extra == 'pdf'", specifier = "==5.0.1" },
     { name = "sqlalchemy", specifier = "==2.1.1" },
     { name = "structlog", specifier = "==26.1.0" },
+    { name = "trading-bot", extras = ["ai", "crypto", "ibkr", "pdf"], marker = "extra == 'all'" },
     { name = "tzdata", specifier = "==2026.4" },
     { name = "uvicorn", specifier = "==0.54.0" },
     { name = "websockets", specifier = "==17.1" },
 ]
-provides-extras = ["hotkey"]
+provides-extras = ["ai", "crypto", "ibkr", "pdf", "all", "hotkey"]
 
 [package.metadata.requires-dev]
 dev = [

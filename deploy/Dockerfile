@@ -10,7 +10,7 @@ WORKDIR /src
 COPY pyproject.toml uv.lock README.md ./
 COPY bot ./bot
 # the lock file is authoritative: an out-of-date lock fails the build instead of resolving something new
-RUN uv sync --frozen --no-dev --no-editable
+RUN uv sync --frozen --no-dev --no-editable --extra all
 
 FROM ${BASE_IMAGE} AS runtime
 LABEL org.opencontainers.image.title="trading-bot" \

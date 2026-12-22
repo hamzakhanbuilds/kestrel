@@ -49,6 +49,7 @@ from bot.brokers.ccxt import mapping
 from bot.core.clock import Clock, SystemClock
 from bot.core.decimals import ZERO
 from bot.core.enums import Capability, OrderType, Side, Timeframe
+from bot.core.extras import missing_extra
 from bot.core.instruments import Instrument, InstrumentSpec
 from bot.core.market import Bar, Quote
 from bot.core.money import Money
@@ -129,7 +130,10 @@ class CcxtAdapter:
             raise TransientError("ccxt adapter is not connected")
 
     def _make_exchange(self) -> Any:
-        module = importlib.import_module("ccxt.async_support")
+        try:
+            module = importlib.import_module("ccxt.async_support")
+        except ModuleNotFoundError as exc:
+            raise AdapterError(missing_extra("crypto", "Crypto exchange support")) from exc
         cls = getattr(module, self.exchange_id, None)
         if cls is None:
             raise AdapterError(f"ccxt has no exchange {self.exchange_id!r}")

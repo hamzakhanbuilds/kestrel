@@ -24,7 +24,7 @@
 
 ## How to run and test
 ```
-uv sync                                   # or use an existing venv
+uv sync --extra all                       # or use an existing venv
 PYTHONPATH=. pytest -q                    # ~2,480 tests, ~10 minutes with coverage; 60 skip without broker credentials
 ruff check . && ruff format --check . && mypy bot
 python tools/copy_check.py && python tools/check_no_float.py
