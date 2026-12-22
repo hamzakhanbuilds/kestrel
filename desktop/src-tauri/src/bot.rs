@@ -146,3 +146,68 @@ pub fn stop(s: &Settings) -> Result<(), String> {
     }
     Err("The bot has not stopped after 30 seconds. It may still be running.".into())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+    use std::os::unix::net::UnixListener;
+
+    fn rig(name: &str, config: &str) -> Settings {
+        // Short on purpose: a Unix socket path is limited to about 100 bytes.
+        let root = std::path::PathBuf::from(format!("/tmp/kd-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("data")).unwrap();
+        std::fs::write(root.join("config.yaml"), config).unwrap();
+        let launcher = root.join("bot.sh");
+        std::fs::write(&launcher, "#!/bin/sh\nexec /bin/sleep 60\n").unwrap();
+        std::fs::set_permissions(&launcher, std::fs::Permissions::from_mode(0o700)).unwrap();
+        Settings {
+            launcher,
+            bot_dir: root.clone(),
+            data_dir: root.join("data"),
+            port: 1,
+            state_dir: root.join("state"),
+            log_file: root.join("bot.log"),
+        }
+    }
+
+    #[test]
+    fn starts_one_paper_bot_and_stops_only_that_one() {
+        let s = rig("start", "mode: paper\n");
+        start(&s).unwrap();
+        assert!(own_pid(&s).is_some());
+        assert!(start(&s).is_err(), "a second copy must be refused");
+        stop(&s).unwrap();
+        assert!(own_pid(&s).is_none());
+        assert!(stop(&s).is_err(), "nothing of ours is left to stop");
+    }
+
+    #[test]
+    fn never_starts_a_live_bot() {
+        let s = rig("live", "brokers: []\n"); // no mode written: the bot's default is live
+        assert!(start(&s).is_err());
+        let s = rig("saved", "mode: paper\n");
+        std::fs::write(s.data_dir.join("mode.json"), "{\"mode\":\"live\"}").unwrap();
+        assert!(start(&s).is_err(), "the saved mode wins over config.yaml");
+        std::fs::write(s.data_dir.join("mode.json"), "not json").unwrap();
+        assert!(start(&s).is_err());
+    }
+
+    #[test]
+    fn sees_a_running_bot_and_does_not_start_another() {
+        let s = rig("running", "mode: paper\n");
+        let listener = UnixListener::bind(s.data_dir.join("control.sock")).unwrap();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut stream = stream.unwrap();
+                let mut line = String::new();
+                BufReader::new(stream.try_clone().unwrap()).read_line(&mut line).unwrap();
+                stream.write_all(b"{\"ok\":true,\"result\":{\"mode\":\"live\"}}\n").unwrap();
+            }
+        });
+        assert!(matches!(state(&s), State::Running(mode) if mode == "live"));
+        assert!(start(&s).is_err());
+        assert!(own_pid(&s).is_none());
+    }
+}

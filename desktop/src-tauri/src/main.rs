@@ -110,7 +110,7 @@ fn window(app: &AppHandle, s: &Settings) -> tauri::Result<()> {
         .min_inner_size(420.0, 600.0)
         .on_navigation(move |url| {
             // The Start button on the app's own page.  Elsewhere it does nothing.
-            if url.scheme() == "kestrel" {
+            if url.scheme() == "kestrel-desk" {
                 let local = handle
                     .get_webview_window("main")
                     .and_then(|w| w.url().ok())
