@@ -1,5 +1,5 @@
 """First-load performance (Task 8, Phase 7.3) on a phone-like profile: a 390 px window, a CPU four times slower than this machine and
-about 1.6 Mbps with 150 ms of latency. Budgets are enforced; the measured numbers are recorded in UI_AUDIT.md."""
+about 1.6 Mbps with 150 ms of latency. Budgets are enforced; the measured numbers are recorded in archive/UI_AUDIT.md."""
 
 from __future__ import annotations
 

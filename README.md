@@ -7,7 +7,7 @@ A commercial, broker-agnostic trading system that customers run with their own c
 management system, broker adapters, the backtester and strategies, the AI layer and learning loop, the dashboard / command line /
 Telegram interfaces, compliance, licensing, Docker packaging, signed updates and the documentation site. What remains is the
 seller's own work, which no code can do for them: the 14-day soak on release hardware, minimum-size live validation per broker,
-legal review, and the per-jurisdiction steps in `SELLING_CHECKLIST.md`. See `HANDOFF.md` for the current state, `AUDIT.md` and `BUGS.md`
+legal review, and the per-jurisdiction steps in `SELLING_CHECKLIST.md`. See `archive/HANDOFF.md` for the current state, `archive/AUDIT.md` and `archive/BUGS.md`
 for what was checked and fixed, and `docs/` (the customer documentation site; `mkdocs serve`).
 
 **Brokers (all tested against fakes only, none run live yet):** Zerodha (Kite), Upstox, Angel One, Fyers, Dhan, ICICI Breeze,

@@ -37,4 +37,4 @@ the simulator does: that is what the [live validation](live-validation.md) measu
 ## Bugs this test found
 
 BUG-016 (every recorded trade carried the exit price as its entry price, and no expected price was stored) was found because this test
-printed entry and exit prices side by side. See `BUGS.md`.
+printed entry and exit prices side by side. See `archive/BUGS.md`.
