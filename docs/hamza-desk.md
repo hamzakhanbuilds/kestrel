@@ -40,6 +40,16 @@ stays shut. Paper and live keep separate budgets.
 budget left, the AI calls, tokens and cost, and the backtest results. All of it is kept in the journal across restarts,
 and the last trades return to the feed. Neither has a panel on the screen yet.
 
+## Learning from closed trades
+
+While auto trading is ON, each closed desk trade is reviewed once by the chosen model into a short lesson tied to how it
+really ended. Up to five lessons are shown to the model before its next decision, and the feed names them. Reviews count in
+the cost and free-limit meters. A lesson is only text in the prompt: it cannot raise risk, loosen a limit, touch the
+survival budget, arm live or switch trading on.
+
+This does not promise that the bot gets better. `bot desk` shows results in blocks of 10 closed trades, up and down, with
+the number of trades; under 30 it says there is not enough to judge. The backtest gate tests the model without lessons.
+
 ## The backtest gate (needed before live)
 
 `bot desk-backtest` replays recent bars from your broker through the chosen model, with the same Risk Engine. It runs in

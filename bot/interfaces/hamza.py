@@ -23,12 +23,14 @@ from typing import Any
 from bot.ai.budget import BudgetExhausted
 from bot.ai.config import Role
 from bot.ai.gemini import LlmQuota
+from bot.ai.lessons import LessonStore
 from bot.ai.proposer import ProposalInput, TradeProposer
 from bot.core.enums import Mode
 from bot.core.money import Money
 from bot.interfaces.hamza_agent import Brain, ChatError, DeskChat
 from bot.interfaces.hamza_gate import GateStore
 from bot.interfaces.hamza_guard import CostedClient, DeskLedger, money_left, trade_entries
+from bot.interfaces.hamza_learning import DeskLearning, as_prompt, learning_curve
 from bot.interfaces.service import ControlError, ControlPlane
 from bot.interfaces.tickets import TicketError
 from bot.risk.switch_state import KillSwitchState
@@ -133,6 +135,7 @@ class HamzaDesk:
         gate: GateStore | None = None,
         backtester: Callable[[TradeProposer, str], Coroutine[Any, Any, dict[str, Any]]]
         | None = None,
+        lessons: LessonStore | None = None,
     ) -> None:
         """``market(instrument_key, account)`` returns the current prices and recent bars."""
         self.plane, self.proposer, self.market = plane, proposer, market
@@ -153,6 +156,7 @@ class HamzaDesk:
         self._backtest: asyncio.Task[None] | None = None
         self.backtest_error: str | None = None
         self._count_costs()
+        self.learning = DeskLearning(lessons or LessonStore(), STRATEGY_ID)
         self._recall()
 
     # ------------------------------------------------------------------ helpers
@@ -254,6 +258,9 @@ class HamzaDesk:
             "ai_cost_usd": Decimal(costs["cost_usd"]),
             "ai_cost_today_usd": Decimal(costs["day_cost_usd"] if costs["day"] == today else "0"),
             "ai_by_model": costs["by_model"],
+            "learning": learning_curve(
+                trade_entries(self.plane.journal, STRATEGY_ID), self.learning.count()
+            ),
             "backtests": self.gate.all() if self.gate else {},
             "backtest_running": self._backtest is not None and not self._backtest.done(),
             "backtest_error": self.backtest_error,
@@ -617,9 +624,28 @@ class HamzaDesk:
         on = self.is_on  # also ends ON after a loss stop
         await self._cancel_entries(older_than=ENTRY_TTL if on else timedelta(0))
         now = self.plane.clock.now()
+        if on:
+            await self._learn()
         if on and now >= self._next_look:
             self._next_look = now + timedelta(minutes=self.rules.every_minutes)
             await self.think()
+
+    async def _learn(self) -> None:
+        """Review one closed trade.  A lesson that cannot be written never stops trading."""
+        async with self._lock:
+            trade = self.learning.next_to_review(self.plane.journal.trades(strategy_id=STRATEGY_ID))
+            if trade is None:
+                return
+            reason = next(
+                (
+                    e["reason"]
+                    for e in trade_entries(self.plane.journal, STRATEGY_ID)
+                    if e["instrument"] == trade.instrument_key and e["closed_at"] == trade.closed_at
+                ),
+                None,
+            )
+            if await self.learning.review(self.proposer.gateway, trade, reason):
+                self._note("Desk", f"Wrote a lesson from the closed {trade.instrument_key} trade.")
 
     async def think(self) -> None:
         """One look at one instrument, and the trade if the Risk Engine passes it."""
@@ -637,7 +663,8 @@ class HamzaDesk:
                 if data is None:
                     self._note("Desk", f"No fresh prices for {key}.")
                     return
-                out = await self.proposer.propose(data)
+                lessons = self.learning.relevant(key)
+                out = await self.proposer.propose(data, lessons=as_prompt(lessons))
             except LlmQuota:
                 self._next_look = self.plane.clock.now() + max(
                     QUOTA_WAIT, timedelta(minutes=self.rules.every_minutes)
@@ -652,10 +679,15 @@ class HamzaDesk:
                 return
             if switched is None or not self.is_on or self._on is not switched:
                 return  # switched off while the AI was thinking
+            used = ""
+            if lessons:
+                used = (
+                    " Lessons shown to it: " + ", ".join(f"#{x.lesson_id}" for x in lessons) + "."
+                )
             if out.action != "propose":
                 self._note(
                     "AI",
-                    f"{key}: passed. {out.reason} ({self.proposer.last_model})",
+                    f"{key}: passed. {out.reason} ({self.proposer.last_model}){used}",
                     model=self.proposer.last_model,
                 )
                 return
@@ -668,11 +700,13 @@ class HamzaDesk:
                 "target_price": str(out.target),
             }
             try:
-                await self._trade(form, out.reason, switched)
+                await self._trade(form, out.reason, switched, used)
             except (ControlError, TicketError) as exc:
                 self._note("Desk", f"{key}: not sent. {exc}")
 
-    async def _trade(self, form: dict[str, str], reason: str, switched: tuple[Any, ...]) -> None:
+    async def _trade(
+        self, form: dict[str, str], reason: str, switched: tuple[Any, ...], used: str = ""
+    ) -> None:
         tickets = self.plane.tickets
         if tickets is None:
             raise ControlError("the trade ticket is not set up in this installation")
@@ -706,7 +740,7 @@ class HamzaDesk:
             f"{'Bought' if side == 'buy' else 'Sold'} {row['quantity']} {key} "
             f"({leg['outcome']}). Entry {form['limit_price']}, stop {form['stop_price']}, target "
             f"{form['target_price']}, about {row['risk_at_stop']} {row['currency']} at risk. "
-            f"Why, from {self.proposer.last_model}: {reason}",
+            f"Why, from {self.proposer.last_model}: {reason}{used}",
             model=self.proposer.last_model,
             trade={
                 "side": side,

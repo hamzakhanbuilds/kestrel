@@ -374,7 +374,7 @@ async def test_a_used_up_quota_means_no_trade_and_a_pause(env: Env) -> None:
     desk, llm = desk_for(env, IDEA)
     real = desk.proposer.propose
 
-    async def quota(_: ProposalInput) -> object:
+    async def quota(_: ProposalInput, **__: object) -> object:
         raise LlmQuota("used up")
 
     desk.proposer.propose = quota  # type: ignore[method-assign]

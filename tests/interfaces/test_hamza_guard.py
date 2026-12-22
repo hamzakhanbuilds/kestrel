@@ -14,15 +14,19 @@ from bot.ai.schemas import ProposalOutput
 from bot.backtest.engine import BacktestConfig
 from bot.backtest.synthetic import bar_starts
 from bot.core.enums import Timeframe
+from bot.core.journal.records import TradeRecord
 from bot.core.market import Bar
-from bot.interfaces.hamza import DeskRules, desk_rules, training_cutoffs
+from bot.core.money import Money
+from bot.interfaces.hamza import STRATEGY_ID, DeskRules, desk_rules, training_cutoffs
 from bot.interfaces.hamza_agent import ChatError
 from bot.interfaces.hamza_gate import GateStore, run_gate
 from bot.interfaces.hamza_guard import money_left
+from bot.interfaces.hamza_learning import learning_curve
 from bot.interfaces.ops import Caller, run_op
 from bot.interfaces.service import ControlError
 from bot.markets import RulePackRegistry
 from bot.markets.pack import DataDrivenRulePack
+from tests.ai.fakes import trade_record
 from tests.backtest.helpers import START, spy_spec
 from tests.interfaces.conftest import GOOD_CODE
 from tests.interfaces.test_hamza import (
@@ -291,3 +295,57 @@ def test_the_budget_and_cutoffs_are_read_strictly() -> None:
     assert training_cutoffs({"training_cutoffs": {"m": "2026-01-31"}}) == {"m": date(2026, 1, 31)}
     with pytest.raises(ValueError, match="training_cutoffs"):
         desk_rules({"training_cutoffs": {"m": "soon"}})
+
+
+def closed(n: int, result: int) -> TradeRecord:
+    return trade_record(
+        trade_id=f"t{n}",
+        strategy_id=STRATEGY_ID,
+        instrument_key=KEY,
+        pnl_base=Money(amount=D(result), currency="USD"),
+    )
+
+
+LESSON = json.dumps(
+    {"lesson": "Do not buy into a gap.", "assessment": "bad_process_bad_outcome", "tags": ["gap"]}
+)
+
+
+async def test_a_closed_trade_becomes_one_lesson_that_the_next_decision_sees(env: Env) -> None:
+    paper_only(env)
+    desk, llm = desk_for(env, LESSON, PASS, PASS, rules=DeskRules(every_minutes=1))
+    env.plane.journal.record_trade(closed(1, -5))
+    switch_on(desk)
+    await desk.tick()
+    review, decision = llm.requests
+    assert review.model == decision.model  # the model that trades writes the lesson
+    assert "Do not buy into a gap." in decision.user
+    feed = [f["text"] for f in desk.state()["feed"]]
+    assert any("Lessons shown to it: #1." in t for t in feed)
+    env.rig.h.at(env.plane.clock.now() + timedelta(minutes=2))
+    await desk.tick()
+    assert len(llm.requests) == 3  # the trade is not reviewed twice
+    assert desk.report()["ai_calls"] == 3
+
+
+async def test_a_lesson_that_cannot_be_written_is_tried_three_times_and_stops_nothing(
+    env: Env,
+) -> None:
+    paper_only(env)
+    desk, llm = desk_for(env, "not json", PASS, "not json", PASS, "not json", PASS, PASS)
+    env.plane.journal.record_trade(closed(1, -5))
+    switch_on(desk)
+    for _ in range(4):
+        await desk.tick()
+        env.rig.h.at(env.plane.clock.now() + timedelta(hours=1))
+    assert desk.learning.count() == 0
+    assert len(llm.requests) == 7  # three tries, four decisions
+
+
+def test_the_learning_curve_shows_losses_and_says_when_there_is_too_little_to_judge() -> None:
+    entries = [{"closed_at": i, "result": D(1 if i < 10 else -2)} for i in range(15)]
+    curve = learning_curve([*entries, {"closed_at": None, "result": None}], 4)
+    assert curve["closed_trades"] == 15 and curve["enough_to_judge"] is False
+    assert [b["trades"] for b in curve["blocks"]] == [10, 5]
+    assert [b["won_pct"] for b in curve["blocks"]] == [100, 0]
+    assert curve["blocks"][1]["average_result"] == D("-2.00")

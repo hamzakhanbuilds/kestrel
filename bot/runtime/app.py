@@ -41,6 +41,7 @@ from bot.ai.client import LlmClient
 from bot.ai.config import DEFAULT_MODELS, DEFAULT_PRICES, AiConfig, ModelPrice, Role
 from bot.ai.gateway import AiGateway
 from bot.ai.gemini import GeminiClient
+from bot.ai.lessons import LessonStore
 from bot.ai.proposer import MAX_BARS, ProposalInput, TradeProposer
 from bot.ai.safety import Scrubber
 from bot.ai.service import AiService, build_ai_service
@@ -78,7 +79,7 @@ from bot.interfaces.dashboard import (
     DashboardConfig,
     create_dashboard,
 )
-from bot.interfaces.hamza import BRAINS, HamzaDesk, desk_rules, training_cutoffs
+from bot.interfaces.hamza import BRAINS, STRATEGY_ID, HamzaDesk, desk_rules, training_cutoffs
 from bot.interfaces.hamza_agent import Brain, MeteredClient, RequestMeter
 from bot.interfaces.hamza_gate import GateStore, run_gate
 from bot.interfaces.modes import (
@@ -851,6 +852,9 @@ class TradingApp:
         for trade in self.journal.trades(since=since):
             if trade.closed_at <= since:
                 continue
+            if trade.strategy_id == STRATEGY_ID:  # the desk writes and counts its own
+                newest = max(newest, trade.closed_at)
+                continue
             if await ai.reflection.reflect_trade(trade) is not None:
                 written += 1
             newest = max(newest, trade.closed_at)
@@ -1430,6 +1434,7 @@ def build_app(
             account=desk_account,
             gate=GateStore(Path(config.data_dir) / "hamza_gate.json"),
             backtester=backtester,
+            lessons=ai.lessons if ai else LessonStore(Path(config.data_dir) / "ai_lessons.db"),
             rules=desk_rules(desk_settings),
             brains=brains,
         )
