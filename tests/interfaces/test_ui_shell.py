@@ -37,6 +37,8 @@ def live(plane: ControlPlane, tmp_path: Path) -> Iterator[tuple[Site, str]]:
 def sign_in(
     browser: Browser, site: Site, url: str, *, width: int = 1440, scheme: str = "light"
 ) -> None:
+    # leave the last test's page first: it polls a server that has stopped, and those refusals are not this test's errors
+    browser.go("about:blank")
     browser.errors.clear()
     browser.call("Network.clearBrowserCookies")
     browser.size(width, 900, mobile=width < 700)
