@@ -3,7 +3,7 @@
 // the same endpoint, authenticator code and seller ceilings as everywhere else, behind a plain-language confirmation.
 import { h, icon, Button, Toggle, StatusCard, EmptyState, ErrorState, Skeleton, confirmSheet, toast, money, fmt, setPrivacy } from "/static/components.js";
 import { ctx, openKillSheet, seeDetails, applyTheme } from "/static/shell.js";
-import { T } from "/static/learn.js";
+import { T } from "/static/glossary.js";
 import { celebrate } from "/static/moments.js";
 import { t, LANGUAGES, language, isDraft, rememberLanguage } from "/static/i18n.js";
 

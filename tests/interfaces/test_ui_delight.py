@@ -194,40 +194,18 @@ def test_the_mascot_blinks_but_not_when_motion_is_reduced(
 def test_only_set_up_and_learning_steps_are_ever_celebrated() -> None:
     moments = (STATIC / "moments.js").read_text(encoding="utf-8")
     kinds = set(re.findall(r"(\w+): \"", moments.split("MILESTONES = {")[1].split("};")[0]))
-    assert kinds == {"broker", "check", "lesson"}
+    assert kinds == {"broker", "check"}
     callers = {
         f.name
         for f in STATIC.glob("*.js")
         if re.search(r"celebrate\(\"", f.read_text(encoding="utf-8"))
     }
     assert callers == {
-        "learn.js",
         "connect.js",
         "safety.js",
     }  # the places where a set-up step finishes: no feed, fill or P&L code
     for name in ("app.js", "easy.js", "gate.js", "components.js"):
         assert "celebrate" not in (STATIC / name).read_text(encoding="utf-8"), name
-
-
-def test_finishing_the_first_lesson_gets_one_calm_acknowledgement_and_the_second_does_not(
-    browser: Browser, plane: ControlPlane, tmp_path: Path
-) -> None:
-    site = site_for(plane, tmp_path)
-    with serve(site.client.app) as url:
-        sign_in(browser, site, url)
-        for lesson, expect_mascot in (("kill-switch", True), ("margin", False)):
-            browser.js(f"location.hash = '#/learn/{lesson}'")
-            browser.wait("document.querySelector('#easy-learn .lesson-title')")
-            browser.js("document.querySelectorAll('.k-toast').forEach(t => t.remove())")
-            browser.js(
-                "[...document.querySelectorAll('#easy-learn .k-btn')].find(b => b.textContent === 'Mark as done').click()"
-            )
-            browser.wait("document.querySelector('.k-toast')")
-            toast = browser.js("document.querySelector('.k-toast').textContent")
-            assert (("Nice and steady" in toast) is expect_mascot) and bool(
-                browser.js("!!document.querySelector('.k-toast .k-mascot')")
-            ) is expect_mascot
-    site.client.close()
 
 
 # ------------------------------------------------------------------ quiet sounds, off unless asked for

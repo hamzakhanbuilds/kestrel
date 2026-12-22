@@ -95,15 +95,13 @@ def test_dark_is_designed_not_just_the_light_values() -> None:
     [
         "style.css",
         "components.css",
-        "design.css",
         "app.js",
         "components.js",
-        "design.js",
         "shell.js",
         "shell.css",
         "accounts.css",
         "easy.js",
-        "learn.js",
+        "glossary.js",
         "safety.js",
         "connect.js",
         "ask.js",
@@ -113,7 +111,6 @@ def test_dark_is_designed_not_just_the_light_values() -> None:
         "accounts.js",
         "index.html",
         "offline.html",
-        "design.html",
     ],
 )
 def test_no_colour_outside_the_token_file(name: str) -> None:
@@ -129,16 +126,14 @@ def test_every_token_a_stylesheet_uses_is_defined() -> None:
     for name in (
         "style.css",
         "components.css",
-        "design.css",
         "shell.css",
         "accounts.css",
         "accounts.js",
         "components.js",
-        "design.js",
         "shell.js",
         "easy.js",
         "ask.js",
-        "learn.js",
+        "glossary.js",
         "safety.js",
         "connect.js",
     ):

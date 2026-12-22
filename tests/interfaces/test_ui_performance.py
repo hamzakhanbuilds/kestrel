@@ -126,8 +126,8 @@ def test_first_load_stays_within_budget_on_a_throttled_phone(
             f.endswith(("connect.js", "gate.js", "ask.js", "brokers.json")) for f in cold["files"]
         )  # route-only code isn't loaded up front
         assert not any(
-            f.endswith(("design.js", "mascot.png")) for f in cold["files"]
-        )  # nor the gallery or the sign-in picture
+            f.endswith(("mascot.png",)) for f in cold["files"]
+        )  # nor the sign-in picture
     site.client.close()
 
 

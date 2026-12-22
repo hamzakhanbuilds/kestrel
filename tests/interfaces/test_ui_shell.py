@@ -238,7 +238,6 @@ def test_the_getting_started_card_follows_real_steps_and_disappears_when_done(
         "Run the start-up check",
         "Pick a risk profile",
         "Try practice mode",
-        "Finish your first lesson",
     ]
     broker_done = bool(plane.brokers())
     assert (
@@ -248,7 +247,7 @@ def test_the_getting_started_card_follows_real_steps_and_disappears_when_done(
         is broker_done
     )
     assert not browser.js(
-        "document.querySelectorAll('#easy-home .setup-list li.is-done').length === 5"
+        "document.querySelectorAll('#easy-home .setup-list li.is-done').length === 4"
     )  # nothing else is pre-ticked
     PreferencesStore(tmp_path / "auth").update(
         "owner",

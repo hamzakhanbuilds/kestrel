@@ -3,7 +3,7 @@
 import { h, icon, Button, GuideBubble, StatusCard, Meter, Private, EmptyState, ErrorState, Skeleton, Tabs, money } from "/static/components.js";
 import { ctx, seeDetails, openKillSheet, showEasyScreen } from "/static/shell.js";
 import { soundForActivity } from "/static/moments.js";
-import { T, renderLearn } from "/static/learn.js";
+import { T, renderGlossary } from "/static/glossary.js";
 import { renderSafety } from "/static/safety.js";
 import { t, locale } from "/static/i18n.js";
 
@@ -73,8 +73,7 @@ export function setupItems(status, setup = {}) {
     { id: "broker", label: t("setup.broker"), done: (status.brokers || []).length > 0, href: "#/connect" },
     { id: "check", label: t("setup.check"), done: !!setup.check_passed, href: "#/safety" },
     { id: "profile", label: t("setup.profile"), done: !!setup.profile_chosen, href: "#/safety" },
-    { id: "paper", label: t("setup.paper"), done: !!setup.tried_paper, href: "#/learn/paper-vs-live" },
-    { id: "lesson", label: t("setup.lesson"), done: !!setup.first_lesson_done, href: "#/learn" },
+    { id: "paper", label: t("setup.paper"), done: !!setup.tried_paper, href: "#/safety" },
   ];
 }
 
@@ -85,7 +84,6 @@ const TIPS = {
   check: "Next, run the start-up check so we know everything is in order.",
   profile: "Choose how much risk feels right for you. You can change it any time.",
   paper: "Practice mode is the gentle way to watch the bot work before any real money is involved.",
-  lesson: "A two-minute lesson shows how the bot thinks about risk.",
 };
 export function guideNote(status, sentence) {
   if (ctx.getPrefs().guide_visible === false) return null;
@@ -171,11 +169,10 @@ function timeOf(ts) {
 export function feedItem(i, { compact = false } = {}) {
   const facts = (i.facts || []).length
     ? h("dl", { class: "feed-facts" }, i.facts.flatMap(([k, v]) => [h("dt", {}, k), h("dd", {}, v)])) : null;
-  const lesson = i.lesson ? h("a", { href: "#/learn/" + i.lesson, class: "see-details", onclick: (e) => { e.preventDefault(); location.hash = "#/learn/" + i.lesson; } }, t("activity.learn"), " ›") : null;
   const why = h("details", { class: "feed-why" },
     h("summary", {}, t("activity.why")),
     h("div", { class: "feed-why-body" },
-      h("p", {}, i.why), h("p", {}, h("strong", {}, t("activity.todo")), i.what_to_do), facts, lesson,
+      h("p", {}, i.why), h("p", {}, h("strong", {}, t("activity.todo")), i.what_to_do), facts,
       h("button", { type: "button", class: "k-btn k-btn-quiet", onclick: async () => (await import("/static/ask.js")).openAsk({ eventSeq: i.seq }) }, icon("ask"), t("activity.ask")),
       h("p", { class: "feed-source" }, t("activity.source", { seq: i.source.seq, type: String(i.source.type).replace(/_/g, " ") }))));
   return h("li", { class: `feed-item feed-${i.tone}`, dataset: { seq: String(i.seq) } },
@@ -235,6 +232,6 @@ export function renderScreens() {
     root.replaceChildren(h("section", { class: "k-card" }, h("h2", {}, title), EmptyState({ title: body }), seeLink(section)));
   };
   if (!$("easy-activity").dataset.ready) { $("easy-activity").dataset.ready = "1"; renderActivity(); }
-  if (!$("easy-learn").dataset.ready) { $("easy-learn").dataset.ready = "1"; renderLearn(); }
+  if (!$("easy-learn").dataset.ready) { $("easy-learn").dataset.ready = "1"; renderGlossary(); }
   renderSafety();
 }

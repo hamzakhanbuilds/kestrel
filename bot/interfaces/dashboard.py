@@ -76,7 +76,7 @@ CONTENT_TYPES = {
     "shell.js": "text/javascript; charset=utf-8",
     "shell.css": "text/css; charset=utf-8",
     "easy.js": "text/javascript; charset=utf-8",
-    "learn.js": "text/javascript; charset=utf-8",
+    "glossary.js": "text/javascript; charset=utf-8",
     "safety.js": "text/javascript; charset=utf-8",
     "connect.js": "text/javascript; charset=utf-8",
     "ask.js": "text/javascript; charset=utf-8",
@@ -89,11 +89,7 @@ CONTENT_TYPES = {
     "msg-ar.json": "application/json",
     "msg-hi.json": "application/json",
     "brokers.json": "application/json",
-    "lessons.json": "application/json",
     "glossary.json": "application/json",
-    "design.html": "text/html; charset=utf-8",
-    "design.css": "text/css; charset=utf-8",
-    "design.js": "text/javascript; charset=utf-8",
     "sw.js": "text/javascript; charset=utf-8",
     "offline.html": "text/html; charset=utf-8",
     "icon-192.png": "image/png",
@@ -327,7 +323,7 @@ def create_dashboard(
         )
 
     pages = {name: (STATIC / name).read_bytes() for name in CONTENT_TYPES}
-    for templated in ("index.html", "design.html", "hamza.html"):
+    for templated in ("index.html", "hamza.html"):
         pages[templated] = pages[templated].replace(
             b"{{product_name}}", html.escape(cfg.product_name).encode()
         )
@@ -426,11 +422,6 @@ def create_dashboard(
         """The one-screen desk. The page holds no data; every read behind it needs a sign-in."""
         return page("hamza.html", request)
 
-    @app.get("/design", include_in_schema=False)
-    async def design(request: Request) -> Response:
-        """The component gallery (Task 8). Static and illustrative only: it reads no account data."""
-        return page("design.html", request)
-
     @app.get("/manifest.webmanifest", include_in_schema=False)
     async def manifest() -> Response:
         """The installable-app description.  Public and static in content (no account data); the name is the licensed
@@ -479,7 +470,7 @@ def create_dashboard(
 
     @app.get("/static/{name}", include_in_schema=False)
     async def static(name: str, request: Request) -> Response:
-        if name not in pages or name in ("index.html", "design.html", "hamza.html"):
+        if name not in pages or name in ("index.html", "hamza.html"):
             raise HTTPException(404, "not found")
         return page(name, request)
 
@@ -687,7 +678,7 @@ def create_dashboard(
 
     @app.get("/api/profiles")
     async def profiles(_: Session = Depends(current)) -> Any:
-        """The three built-in risk profiles (read only), for the lessons and the profile picker."""
+        """The three built-in risk profiles (read only), for the profile picker."""
         keys = (
             "risk_per_trade_pct",
             "max_daily_loss_pct",

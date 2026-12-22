@@ -1,4 +1,4 @@
-// Kestrel component library (Task 8, Phase 2). Dependency-free ES module; see DESIGN.md and the gallery at /design.
+// Kestrel component library (Task 8, Phase 2). Dependency-free ES module; see DESIGN.md.
 // Rules every component keeps: text is set with textContent (never parsed as markup), every control is keyboard operable with a
 // visible focus ring and a 44 px target, status is an icon plus a word (never colour alone), and motion comes from tokens so
 // prefers-reduced-motion turns it off. Data components accept state: "ready" | "loading" | "empty" | "error".

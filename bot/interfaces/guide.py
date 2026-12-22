@@ -91,22 +91,19 @@ def is_command(text: str) -> bool:
 
 # ------------------------------------------------------------------ fixed answers to the questions people ask most
 # Each states what the bot actually does (see docs/risk.md, bot/runtime/outage.py); none needs the AI.
-FAQ: list[tuple[re.Pattern[str], str, str, str]] = [
+FAQ: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"(internet|connection|wi-?fi|network|broker).{0,30}(drop|down|lost|lose|fail|out|disconnect)|(drop|lose|lost).{0,20}(internet|connection)", re.I),
      "If the connection drops, the bot stops opening new positions until it is back, tells you with a connection warning at the top of the page, and "
      "reconnects by itself. Stops that are placed at your broker keep working without your computer. A stop the bot watches itself needs the bot "
-     "running and connected, so there is a gap while it is down. Each position's stop type is shown in Standard under Positions.",
-     "your-bot-and-your-connection", "kill-switch"),
+     "running and connected, so there is a gap while it is down. Each position's stop type is shown in Standard under Positions."),
     (re.compile(r"(computer|pc|laptop|mac|server|power).{0,30}(off|shut|sleep|restart|crash|die|dies|turn)|turn(s)? off", re.I),
      "If the computer turns off or sleeps, the bot stops running. Stops placed at your broker stay in place and still protect those positions. "
      "A stop the bot watches itself stops with it. Keep the computer on and awake during market hours, and restart the bot when it is back; it "
-     "checks its records against your broker's before it allows new orders.",
-     "your-bot-and-your-computer", "stop-losses"),
+     "checks its records against your broker's before it allows new orders."),
     (re.compile(r"(is|are) my (money|funds|account) (safe|secure|protected)|can the bot (withdraw|take|move) (my )?(money|funds)|(steal|withdraw)", re.I),
      "The bot trades through the key you gave it and doesn't hold your money; it stays in your account at your broker. A key without withdrawal "
      "rights can't withdraw it, which is why the connection steps tell you to leave withdrawals off. Your broker keys are kept in this computer's "
-     "keychain or an owner-only file and are never sent anywhere but your broker. Trading still involves risk, including losing money you put in.",
-     "your-money-and-your-keys", "what-the-bot-does"),
+     "keychain or an owner-only file and are never sent anywhere but your broker. Trading still involves risk, including losing money you put in."),
 ]  # fmt: skip
 _WHY_STOPPED = re.compile(
     r"why .{0,40}(stop|stopp|paus|halt|not trad|isn'?t trad|no trades|nothing)", re.I
@@ -214,7 +211,6 @@ class GuideReply:
     refused: str | None = None  # "advice" or "command"
     note: str | None = None  # why a template is shown instead of an AI answer, in plain words
     needs_native_review: bool = False
-    lesson: str | None = None
 
 
 NOTES = {
@@ -237,10 +233,6 @@ class Guide:
         self.glossary = {
             t["id"]: t
             for t in json.loads((STATIC / "glossary.json").read_text(encoding="utf-8"))["terms"]
-        }
-        self.lessons = {
-            x["id"]: x
-            for x in json.loads((STATIC / "lessons.json").read_text(encoding="utf-8"))["lessons"]
         }
 
     def gateway(self) -> AiGateway | None:
@@ -333,9 +325,7 @@ class Guide:
                 return GuideReply(REFUSALS[lang]["advice"], "template", refused="advice", needs_native_review=lang in DRAFT_LANGS,
                                   based_on=[{"label": "What happened today", "href": "#/activity"}])  # fmt: skip
         if kind == "recap":
-            return await self._with_ai(
-                Role.RECAP, "Walk me through today.", await self._recap(), lesson=None
-            )
+            return await self._with_ai(Role.RECAP, "Walk me through today.", await self._recap())
         if event_seq is not None:
             hit = self._event_answer(event_seq)
             if hit is not None:
@@ -344,31 +334,18 @@ class Guide:
                     q or "Explain this to me.",
                     hit[0],
                     based_on=hit[1],
-                    lesson=hit[2],
-                    extra=hit[3],
+                    extra=hit[2],
                 )
-        for pattern, text, _name, lesson in FAQ:
+        for pattern, text in FAQ:
             if pattern.search(q):
-                return GuideReply(
-                    text,
-                    "template",
-                    lesson=lesson,
-                    based_on=[
-                        {
-                            "label": f"Lesson: {self.lessons[lesson]['title']}",
-                            "href": f"#/learn/{lesson}",
-                        }
-                    ],
-                )
+                return GuideReply(text, "template")
         if _WHY_STOPPED.search(q):
             f = await self.facts()
             return GuideReply(why_stopped(f), "template", based_on=self._based_on_facts(f))
         term = self._match_term(q)
         if term is not None:
-            see = term.get("see")
-            return GuideReply(f"{term['term']}: {term['definition']}", "template", lesson=see,
-                              based_on=[{"label": f"Glossary: {term['term']}", "href": "#/learn/glossary"}] + (
-                                  [{"label": f"Lesson: {self.lessons[see]['title']}", "href": f"#/learn/{see}"}] if see in self.lessons else []))  # fmt: skip
+            return GuideReply(f"{term['term']}: {term['definition']}", "template",
+                              based_on=[{"label": f"Glossary: {term['term']}", "href": "#/learn"}])  # fmt: skip
         if not q:
             return GuideReply(
                 "Ask me about anything on this page, or tap 'Walk me through today'.", "template"
@@ -387,9 +364,7 @@ class Guide:
         f = await self.facts()
         return self.recap_template(f), f
 
-    def _event_answer(
-        self, seq: int
-    ) -> tuple[str, list[dict[str, str]], str | None, list[str]] | None:
+    def _event_answer(self, seq: int) -> tuple[str, list[dict[str, str]], list[str]] | None:
         items = self.plane.activity(limit=200, include_hidden=True, before_seq=seq + 1)["items"]
         e = next((i for i in items if i["seq"] == seq), None)
         if e is None:
@@ -404,14 +379,7 @@ class Guide:
                 "href": "#/activity",
             }
         ]
-        if e.get("lesson") in self.lessons:
-            based.append(
-                {
-                    "label": f"Lesson: {self.lessons[e['lesson']]['title']}",
-                    "href": f"#/learn/{e['lesson']}",
-                }
-            )
-        return text, based, e.get("lesson"), quoted
+        return text, based, quoted
 
     def _match_term(self, q: str) -> dict[str, str] | None:
         low = q.lower()
@@ -442,7 +410,7 @@ class Guide:
 
     async def _with_ai(
         self, role: Role, question: str, base: str | tuple[str, dict[str, Any]], *, facts: Mapping[str, Any] | None = None,
-        based_on: list[dict[str, str]] | None = None, lesson: str | None = None, extra: list[str] | None = None,
+        based_on: list[dict[str, str]] | None = None, extra: list[str] | None = None,
     ) -> GuideReply:  # fmt: skip
         if isinstance(base, tuple):
             template, facts = base
@@ -452,7 +420,7 @@ class Guide:
         based_on = based_on or []
         g = self.gateway()
         if g is None or not g.config.enabled:
-            return GuideReply(template, "template", based_on, note=NOTES["off"], lesson=lesson)
+            return GuideReply(template, "template", based_on, note=NOTES["off"])
         gloss = [
             t
             for t in self.glossary.values()
@@ -482,21 +450,19 @@ class Guide:
                 timeout=25,
             )
         except AiDisabled:
-            return GuideReply(template, "template", based_on, note=NOTES["off"], lesson=lesson)
+            return GuideReply(template, "template", based_on, note=NOTES["off"])
         except BudgetExhausted:
-            return GuideReply(template, "template", based_on, note=NOTES["budget"], lesson=lesson)
+            return GuideReply(template, "template", based_on, note=NOTES["budget"])
         except LlmTimeout:
-            return GuideReply(template, "template", based_on, note=NOTES["slow"], lesson=lesson)
+            return GuideReply(template, "template", based_on, note=NOTES["slow"])
         except (LlmError, SecretLeakError, RuntimeError):
-            return GuideReply(
-                template, "template", based_on, note=NOTES["unavailable"], lesson=lesson
-            )
+            return GuideReply(template, "template", based_on, note=NOTES["unavailable"])
         text = clean_text(
             res.text, max_chars=1201
         )  # one over the limit, so an oversize reply is rejected rather than quietly cut
         if not reply_is_safe(text) or not numbers_ok(text, allowed_numbers(*material)):
-            return GuideReply(template, "template", based_on, note=NOTES["checked"], lesson=lesson)
-        return GuideReply(text, "ai", based_on, lesson=lesson)
+            return GuideReply(template, "template", based_on, note=NOTES["checked"])
+        return GuideReply(text, "ai", based_on)
 
 
 def _money(value: Any) -> str:
