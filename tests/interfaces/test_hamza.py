@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import tempfile
 from dataclasses import replace
 from datetime import timedelta
 from decimal import Decimal as D
@@ -12,13 +13,14 @@ from types import SimpleNamespace
 import pytest
 
 from bot.ai.budget import MemoryUsageStore, TokenBudget
-from bot.ai.config import AiConfig
+from bot.ai.config import AiConfig, Role
 from bot.ai.gateway import AiGateway
 from bot.ai.gemini import LlmQuota
 from bot.ai.proposer import ProposalInput, TradeProposer
 from bot.ai.safety import Scrubber
 from bot.core.enums import Mode
 from bot.interfaces.hamza import ENTRY_TTL, STRATEGY_ID, DeskRules, HamzaDesk, desk_rules
+from bot.interfaces.hamza_gate import GateStore
 from bot.interfaces.service import ControlError
 from tests.ai.fakes import FakeLlm
 from tests.interfaces.conftest import GOOD_CODE
@@ -59,6 +61,19 @@ def desk_for(e: Env, *script: str, rules: DeskRules | None = None) -> tuple[Hamz
     )
     e.plane.hamza = desk
     return desk, llm
+
+
+def passed_gate(e: Env, **change: object) -> GateStore:
+    """A backtest record that lets the configured model trade live."""
+    store = GateStore(Path(tempfile.mkdtemp()) / "gate.json")
+    record = {
+        "model": AiConfig(enabled=True).model_for(Role.PROPOSER),
+        "at": e.plane.clock.now().isoformat(),
+        "instruments": [KEY],
+        "passed": True,
+    }
+    store.save({**record, **change})
+    return store
 
 
 def paper_only(e: Env) -> None:
@@ -275,7 +290,8 @@ async def test_the_switch_needs_a_sign_in_and_the_csrf_token(env: Env, tmp_path:
 # ---------------------------------------------------------------------- live (simulated brokers only)
 def live_desk(env: Env, *script: str) -> tuple[HamzaDesk, FakeLlm]:
     """The desk set up for live, the bot in LIVE mode and the accounts recorded as LIVE."""
-    desk, llm = desk_for(env, *script, rules=DeskRules(live=True))
+    desk, llm = desk_for(env, *script, rules=DeskRules(live=True, survival_budget=D(1000)))
+    desk.gate = passed_gate(env)
     make_live(env)
     env.plane.modes._store.load = lambda: SimpleNamespace(mode=Mode.LIVE, changed_at=None)  # type: ignore  # noqa: SLF001
     return desk, llm

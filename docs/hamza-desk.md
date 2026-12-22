@@ -24,6 +24,41 @@ dashboard (Safety). The engine also halves size during its ramp-up days on a new
 
 The daily stop blocks **new** trades. Open positions, fast markets and price gaps can lose more than that.
 
+## Survival budget
+
+Set `survival_budget` to the most the desk may ever lose, in the base currency. Trading losses and AI costs both come out
+of it, including the loss on open positions. Winning trades fill it back up to the starting amount and no further.
+
+At zero the desk is **shut down**: auto trading and chat stop, unfilled entries are cancelled, open positions keep their
+stops and targets. A restart does not bring it back. Only you can, with `bot desk-reset` and an authenticator code.
+A trade that risks more than what is left is not sent. Without a budget the rule is off in paper mode, and live mode
+stays shut. Paper and live keep separate budgets.
+
+## Trade journal and cost meter
+
+`bot desk-journal` lists the desk's trades with the AI's reason, the model and how each ended. `bot desk` shows the
+budget left, the AI calls, tokens and cost, and the backtest results. All of it is kept in the journal across restarts,
+and the last trades return to the feed. Neither has a panel on the screen yet.
+
+## The backtest gate (needed before live)
+
+`bot desk-backtest` replays recent bars from your broker through the chosen model, with the same Risk Engine. It runs in
+the background; `bot desk` shows the result. To open live mode a run must have at least 20 trades, make money after fees,
+fall no more than 10% from its peak, and have the AI answer at least 95% of the time. It counts for 30 days, for that
+model and those instruments.
+
+A model may already know prices from before its training data ends, so a test on those dates proves nothing. Tell the
+desk the date for your model, from its maker's documentation; only later bars are used, and without it there is no run:
+
+```yaml
+  hamza:
+    survival_budget: 500
+    training_cutoffs: {gemini-3.5-flash-lite: "YYYY-MM-DD"}
+```
+
+A backtest makes up to 200 AI requests, which count against the free limit or your API bill. Passing does not predict
+profit, and fills in a backtest are simpler than real ones.
+
 ## The screen
 
 One screen at `/hamza`, for desktop and phone: equity, today's result, the share of the daily loss limit used and the AI
@@ -69,8 +104,10 @@ ai:
 Add `live: true` and name the account:
 
 ```yaml
-  hamza: {instruments: ["BINANCE:BTC/USDT"], account: binance-live, live: true}
+  hamza: {instruments: ["BINANCE:BTC/USDT"], account: binance-live, live: true, survival_budget: 500}
 ```
+
+Live also needs a passing backtest of the chosen model (above).
 
 The bot itself must be in live mode (with its usual 2FA and start-up checks). A person then arms the desk with an
 authenticator code, which also switches it on. It stays armed across days. A restart, a mode change, any use of the kill

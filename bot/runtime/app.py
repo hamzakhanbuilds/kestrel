@@ -26,7 +26,7 @@ import dataclasses
 import random
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from functools import partial
 from pathlib import Path
@@ -78,8 +78,9 @@ from bot.interfaces.dashboard import (
     DashboardConfig,
     create_dashboard,
 )
-from bot.interfaces.hamza import BRAINS, HamzaDesk, desk_rules
+from bot.interfaces.hamza import BRAINS, HamzaDesk, desk_rules, training_cutoffs
 from bot.interfaces.hamza_agent import Brain, MeteredClient, RequestMeter
+from bot.interfaces.hamza_gate import GateStore, run_gate
 from bot.interfaces.modes import (
     ModeController,
     ModeStore,
@@ -1374,12 +1375,61 @@ def build_app(
             bars.seed(key, done)  # the Risk Engine's volume and correlation checks read these
             return ProposalInput(key, quote.bid, quote.ask, quote.last, done)
 
+        desk_instruments = list(desk_settings.get("instruments", []))
+        desk_account = str(desk_settings.get("account") or next(iter(built)))
+        cutoffs = training_cutoffs(desk_settings)
+
+        async def backtester(asker: TradeProposer, model: str) -> dict[str, Any]:
+            cutoff = cutoffs.get(model)
+            if cutoff is None:
+                raise ValueError(
+                    f"set ai.hamza.training_cutoffs for {model}: without the date its training "
+                    "data ends, a backtest cannot be trusted"
+                )
+            tf = Timeframe(desk_settings.get("timeframe", "1h"))
+            now = clock.now()
+            start = max(
+                datetime.combine(cutoff, datetime.min.time(), UTC),
+                now - timedelta(days=int(desk_settings.get("backtest_days") or 120)),
+            )
+            handle = oms.handle(desk_account)
+            specs, history = [], {}
+            for key in desk_instruments:
+                spec = oms.spec_for(key)
+                if spec is None:
+                    continue
+                if spec.instrument.currency != config.base_currency:
+                    raise ValueError(f"{key} is not priced in {config.base_currency}")
+                specs.append(spec)
+                history[key] = await handle.call(
+                    partial(handle.adapter.history, spec.instrument, tf, start, now), op="history"
+                )
+            return await run_gate(
+                ask=asker.propose,
+                model=model,
+                registry=rules,
+                specs=specs,
+                bars=history,
+                cutoff=cutoff,
+                timeframe=tf,
+                config=BacktestConfig(
+                    start_equity=_equity(accounts, config.base_currency) or Decimal(100_000),
+                    base_currency=config.base_currency,
+                    limits=system.effective_limits(),
+                ),
+                now=now,
+                # Gemini's free tier also limits requests per minute
+                pause=5.0 if model.startswith("gemini") else 0.0,
+            )
+
         plane.hamza = HamzaDesk(
             plane=plane,
             proposer=proposer,
             market=market,
-            instruments=list(desk_settings.get("instruments", [])),
-            account=str(desk_settings.get("account") or next(iter(built))),
+            instruments=desk_instruments,
+            account=desk_account,
+            gate=GateStore(Path(config.data_dir) / "hamza_gate.json"),
+            backtester=backtester,
             rules=desk_rules(desk_settings),
             brains=brains,
         )

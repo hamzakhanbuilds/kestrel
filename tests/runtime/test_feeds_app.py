@@ -452,6 +452,43 @@ async def test_the_hamza_desk_is_wired_in_and_trades_only_when_switched_on(
         await app.stop()
 
 
+@pytest.mark.parametrize(
+    ("hamza", "why"),
+    [
+        ({}, "training_cutoffs"),
+        ({"training_cutoffs": {"claude-opus-5-6": "2000-01-01"}}, None),
+    ],
+)
+async def test_the_desk_backtest_reads_history_and_refuses_what_it_cannot_trust(
+    tmp_path: Path, registry: Any, hamza: dict[str, Any], why: str | None
+) -> None:
+    desk_config = {"instruments": [KEY], "timeframe": "1d", **hamza}
+    if why is None:
+        desk_config["training_cutoffs"] = {
+            "gemini-3.5-flash-lite": "2000-01-01",
+            "claude-opus-5-6": "2000-01-01",
+        }
+    app, broker = make_app(
+        tmp_path,
+        registry,
+        config={"ai": {"enabled": True, "hamza": desk_config}},
+        llm_client=FakeLlm('{"action": "pass", "reason": "no"}'),
+    )
+    await app.start()
+    try:
+        desk = app.plane.hamza
+        assert desk is not None
+        desk.start_backtest(by="owner", source="dashboard")
+        await desk.backtest_done()
+        if why is None:  # it ran on the broker's history and was judged, or said why it could not
+            assert broker.history_bars[KEY]
+            assert desk.report()["backtests"] or "bars" in desk.report()["backtest_error"]
+        else:
+            assert why in desk.report()["backtest_error"]
+    finally:
+        await app.stop()
+
+
 async def test_the_control_socket_is_up_so_the_kill_switch_works_from_the_cli(
     tmp_path: Path, registry: Any
 ) -> None:
