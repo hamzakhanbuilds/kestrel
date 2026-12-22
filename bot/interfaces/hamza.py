@@ -15,7 +15,7 @@ from __future__ import annotations
 import asyncio
 from collections import deque
 from collections.abc import Awaitable, Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any
@@ -26,6 +26,7 @@ from bot.ai.gemini import LlmQuota
 from bot.ai.proposer import ProposalInput, TradeProposer
 from bot.core.enums import Mode
 from bot.core.money import Money
+from bot.interfaces.hamza_agent import Brain, DeskChat
 from bot.interfaces.service import ControlError, ControlPlane
 from bot.interfaces.tickets import TicketError
 from bot.risk.switch_state import KillSwitchState
@@ -103,6 +104,7 @@ class HamzaDesk:
         instruments: Sequence[str],
         account: str,
         rules: DeskRules = DeskRules(),  # noqa: B008 - frozen
+        brains: Mapping[str, Brain] | None = None,
     ) -> None:
         """``market(instrument_key, account)`` returns the current prices and recent bars."""
         self.plane, self.proposer, self.market = plane, proposer, market
@@ -116,10 +118,85 @@ class HamzaDesk:
         self._next_look = self._since
         self._told: set[str] = set()  # closed trades already explained
         self._started = self._since
+        self.brains = dict(brains or {})
+        self.chat = DeskChat(plane.clock, self._chat_facts)
 
     # ------------------------------------------------------------------ helpers
-    def _note(self, who: str, text: str) -> None:
-        self._feed.appendleft({"at": self.plane.clock.now(), "who": who, "text": text})
+    def _note(self, who: str, text: str, **extra: Any) -> None:
+        self._feed.appendleft({"at": self.plane.clock.now(), "who": who, "text": text, **extra})
+
+    # ------------------------------------------------------------------ brain and chat
+    def _brain(self) -> Brain:
+        found = self.brains.get(self.rules.brain)
+        if found is not None:
+            return found
+        model = self.proposer.gateway.config.model_for(Role.PROPOSER)
+        return Brain(
+            self.rules.brain,
+            self.rules.brain.title(),
+            model,
+            self.rules.every_minutes,
+            self.proposer,
+            self.proposer.gateway,
+        )
+
+    def set_brain(self, key: str, *, by: str, source: str) -> None:
+        """A person picks which model decides.  Only while auto trading is off."""
+        brain = self.brains.get(key)
+        if brain is None:
+            raise ControlError("there is no such model on this desk")
+        if brain.proposer is None:
+            raise ControlError(brain.missing)
+        if self.is_on or self._lock.locked():
+            raise ControlError("turn auto trading OFF before changing the model")
+        self.plane.record("hamza_brain", by=by, source=source, brain=key, model=brain.model)
+        self.proposer = brain.proposer
+        self.rules = replace(
+            self.rules, brain=key, model=brain.model, every_minutes=brain.every_minutes
+        )
+        self._note("You", f"Changed the model to {brain.model}.")
+
+    async def ask(self, text: str) -> None:
+        await self.chat.ask(text, self._brain())
+
+    async def _chat_facts(self) -> str:
+        """What the chat may see.  No balances: on a free tier the provider may read this."""
+        on, armed, problem = self._state_now()
+        lines = [
+            f"mode={self.plane.current_mode().value} auto_trading={'on' if on else 'off'} "
+            f"armed={armed} blocked={problem or 'no'}",
+            f"instruments: {', '.join(self.instruments)}",
+            f"daily loss stop {self.rules.daily_loss_limit_pct}%, stops after "
+            f"{self.rules.max_losses_in_a_row} losses in a row, Risk Engine can veto",
+            "open positions:",
+        ]
+        lines += [
+            f"{p['instrument']} qty={p['quantity']} avg={p['avg_price']} stop={p['stop_price']} "
+            f"open_result={p['pnl']}"
+            for p in self._positions()[0]
+        ] or ["none"]
+        lines.append("recent feed, newest first:")
+        lines += [f"{f['who']}: {f['text']}" for f in list(self._feed)[:12]] or ["nothing yet"]
+        for key in self.instruments[:3]:
+            try:
+                data = await self.market(key, self.account)
+            except Exception:  # the chat answers without prices rather than not at all
+                data = None
+            if data is not None:
+                lines.append(f"{key} bid={data.bid} ask={data.ask} last={data.last}")
+                lines.append("recent closes: " + ", ".join(str(b.close) for b in data.bars[-12:]))
+        return "\n".join(lines)
+
+    def _usage(self) -> dict[str, Any]:
+        brain = self._brain()
+        if brain.meter is not None:
+            return brain.meter.view()
+        gateway = self.proposer.gateway
+        return {
+            "kind": "spend",
+            "used": gateway.budget.used(self.plane.clock.now().date()).cost_usd,
+            "limit": gateway.config.daily_cost_cap_usd,
+        }
 
     def _key(self) -> tuple[Any, ...]:
         """Changes whenever a switch-on or an arming must stop counting."""
@@ -222,8 +299,25 @@ class HamzaDesk:
         on, armed, problem = self._state_now()
         mode = self.plane.current_mode()
         positions, open_pnl = self._positions()
+        day = self.plane.system.breaker_state(self.plane.today())
+        brains = [
+            {
+                "key": b.key,
+                "label": b.label,
+                "model": b.model,
+                "available": b.proposer is not None,
+                "missing": b.missing,
+            }
+            for b in (self.brains.values() or [self._brain()])
+        ]
         return {
             "mode": mode.value,
+            "brain": self.rules.brain,
+            "brains": brains,
+            "usage": self._usage(),
+            "chat": list(self.chat.history),
+            "day_start_equity": day.day_start_equity,
+            "engine_daily_loss_pct": self.plane.system.effective_limits().max_daily_loss_pct,
             "kill_switch": self.plane.system.kill_holder.state.value,
             "on": on,
             "armed": armed,
@@ -367,7 +461,11 @@ class HamzaDesk:
             if switched is None or not self.is_on or self._on is not switched:
                 return  # switched off while the AI was thinking
             if out.action != "propose":
-                self._note("AI", f"{key}: passed. {out.reason} ({self.proposer.last_model})")
+                self._note(
+                    "AI",
+                    f"{key}: passed. {out.reason} ({self.proposer.last_model})",
+                    model=self.proposer.last_model,
+                )
                 return
             assert out.side and out.entry and out.stop and out.target
             form = {
@@ -394,6 +492,7 @@ class HamzaDesk:
                 "Risk Engine",
                 f"Vetoed the {side} {key} idea: {row['plain'] or row['reason']} "
                 f"{self.proposer.last_model}'s reason was: {reason}",
+                model=self.proposer.last_model,
             )
             return
         basket = await self.plane.hamza_send(result["ticket_id"], by=_USER)
@@ -407,6 +506,19 @@ class HamzaDesk:
             f"({leg['outcome']}). Entry {form['limit_price']}, stop {form['stop_price']}, target "
             f"{form['target_price']}, about {row['risk_at_stop']} {row['currency']} at risk. "
             f"Why, from {self.proposer.last_model}: {reason}",
+            model=self.proposer.last_model,
+            trade={
+                "side": side,
+                "instrument": key,
+                "quantity": row["quantity"],
+                "outcome": leg["outcome"],
+                "entry": form["limit_price"],
+                "stop": form["stop_price"],
+                "target": form["target_price"],
+                "risk": row["risk_at_stop"],
+                "currency": row["currency"],
+                "reason": reason,
+            },
         )
         self.plane.record(
             "hamza_trade",

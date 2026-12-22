@@ -78,7 +78,8 @@ from bot.interfaces.dashboard import (
     DashboardConfig,
     create_dashboard,
 )
-from bot.interfaces.hamza import HamzaDesk, desk_rules
+from bot.interfaces.hamza import BRAINS, HamzaDesk, desk_rules
+from bot.interfaces.hamza_agent import Brain, MeteredClient, RequestMeter
 from bot.interfaces.modes import (
     ModeController,
     ModeStore,
@@ -1340,11 +1341,12 @@ def build_app(
     if ai is not None:
         runner.reviewer = ai.reviewer  # SPEC §12.1: rule-approved candidates of opted-in strategies
     desk_settings = dict(config.ai.get("hamza") or {})
-    proposer = (
-        _desk_brain(config, secrets, ai, clock, llm_client)
+    brains = (
+        _desk_brains(config, secrets, ai, clock, llm_client)
         if config.ai.get("enabled") and desk_settings
-        else None
+        else {}
     )
+    proposer = brains[desk_rules(desk_settings).brain].proposer if brains else None
     if proposer is not None:
 
         async def market(key: str, account: str) -> ProposalInput | None:
@@ -1377,6 +1379,7 @@ def build_app(
             instruments=list(desk_settings.get("instruments", [])),
             account=str(desk_settings.get("account") or next(iter(built))),
             rules=desk_rules(desk_settings),
+            brains=brains,
         )
 
     learning = None
@@ -1760,46 +1763,64 @@ def _ai(
     )  # fmt: skip
 
 
-def _desk_brain(
+def _desk_brains(
     config: AppConfig,
     secrets: SecretsProvider,
     ai: AiService | None,
     clock: Clock,
     client: LlmClient | None,
-) -> TradeProposer | None:
-    """The model behind the Hamza desk, chosen by ``ai.hamza.brain``.  ``None`` without its key."""
-    rules = desk_rules(dict(config.ai.get("hamza") or {}))
-    if rules.brain == "claude":
-        if ai is None:
-            return None
-        base = ai.gateway.config
-        settings = base.model_copy(update={"models": {**base.models, Role.PROPOSER: rules.model}})
-        settings.price_for(rules.model)  # an unpriced model would dodge the daily cost cap
-        gateway = ai.gateway
-        return TradeProposer(
-            AiGateway(gateway.client, settings, gateway.budget, gateway.scrubber, clock)
+) -> dict[str, Brain]:
+    """Both brains for the Hamza desk.  One without its key is listed, but cannot be picked."""
+    settings = dict(config.ai.get("hamza") or {})
+    rules = desk_rules(settings)
+    brains: dict[str, Brain] = {}
+    for name, (default_model, default_minutes) in BRAINS.items():
+        chosen = name == rules.brain
+        model = rules.model if chosen else default_model
+        minutes = int(settings.get("every_minutes") or default_minutes)
+        if name == "claude":
+            label = "Claude"
+            if ai is None:
+                brains[name] = Brain(
+                    name, label, model, minutes, missing="Add the secret anthropic_api_key."
+                )
+                continue
+            base = ai.gateway.config
+            paid = base.model_copy(update={"models": {**base.models, Role.PROPOSER: model}})
+            paid.price_for(model)  # an unpriced model would dodge the daily cost cap
+            g = ai.gateway
+            gateway = AiGateway(g.client, paid, g.budget, g.scrubber, clock)
+            brains[name] = Brain(name, label, model, minutes, TradeProposer(gateway), gateway)
+            continue
+        label = "Gemini free"
+        key = secrets.get("gemini_api_key")
+        if key is None and not (chosen and client is not None):
+            brains[name] = Brain(
+                name, label, model, minutes, missing="Add the secret gemini_api_key."
+            )
+            continue
+        free = ModelPrice(input=Decimal(0), output=Decimal(0))  # set real prices if billed
+        cfg = AiConfig(
+            enabled=True,
+            models={**DEFAULT_MODELS, Role.PROPOSER: model},
+            prices={**DEFAULT_PRICES, model: free},
         )
-    key = secrets.get("gemini_api_key")
-    if client is None and key is None:
-        return None
-    free = ModelPrice(
-        input=Decimal(0), output=Decimal(0)
-    )  # the free tier; set real prices if billed
-    settings = AiConfig(
-        enabled=True,
-        models={**DEFAULT_MODELS, Role.PROPOSER: rules.model},
-        prices={**DEFAULT_PRICES, rules.model: free},
-    )
-    brain = client if client is not None else GeminiClient(cast(Any, key).reveal)
-    return TradeProposer(
-        AiGateway(
-            brain,
-            settings,
-            TokenBudget(settings, MemoryUsageStore()),
-            Scrubber([key.reveal()] if key else []),
-            clock,
+        inner = client if client is not None else GeminiClient(cast(Any, key).reveal)
+        meter = RequestMeter(clock, int(settings.get("free_requests_per_day") or 500))
+        scrubber = Scrubber([key.reveal()] if key else [])
+        # separate token counts, so chatting cannot use up what trading needs
+        trading, chat = (
+            AiGateway(
+                MeteredClient(inner, meter, kind),
+                cfg,
+                TokenBudget(cfg, MemoryUsageStore()),
+                scrubber,
+                clock,
+            )
+            for kind in ("trading", "chat")
         )
-    )
+        brains[name] = Brain(name, label, model, minutes, TradeProposer(trading), chat, meter)
+    return brains
 
 
 def _telegram(

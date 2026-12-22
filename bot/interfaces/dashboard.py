@@ -51,6 +51,7 @@ from bot.interfaces.auth import (
 from bot.interfaces.connect import BrokerConnector, ConnectError
 from bot.interfaces.explain import describe_preflight
 from bot.interfaces.guide import Guide
+from bot.interfaces.hamza_agent import ChatError
 from bot.interfaces.metrics import CONTENT_TYPE as METRICS_TYPE
 from bot.interfaces.metrics import render_metrics
 from bot.interfaces.pdf_reports import write_report_pdf
@@ -150,6 +151,14 @@ class ScopeBody(_Strict):
 
 class ArmBody(_Strict):
     code: str = Field(max_length=10)
+
+
+class BrainBody(_Strict):
+    brain: str = Field(max_length=20)
+
+
+class ChatBody(_Strict):
+    text: str = Field(max_length=500)
 
 
 class TicketBody(_Strict):
@@ -859,6 +868,20 @@ def create_dashboard(
     @app.post("/api/hamza/arm")
     async def hamza_arm(body: ArmBody, s: Session = Depends(writer)) -> dict[str, bool]:
         run(lambda: need_desk().arm(body.code, by=s.user, source=source()))
+        return {"ok": True}
+
+    @app.post("/api/hamza/brain")
+    async def hamza_brain(body: BrainBody, s: Session = Depends(writer)) -> dict[str, bool]:
+        run(lambda: need_desk().set_brain(body.brain, by=s.user, source=source()))
+        return {"ok": True}
+
+    @app.post("/api/hamza/chat")
+    async def hamza_chat(body: ChatBody, s: Session = Depends(writer)) -> dict[str, bool]:
+        desk = need_desk()
+        try:
+            await arun(lambda: desk.ask(body.text))
+        except ChatError as exc:
+            raise HTTPException(409, str(exc)) from exc
         return {"ok": True}
 
     @app.post("/api/hamza/disarm")

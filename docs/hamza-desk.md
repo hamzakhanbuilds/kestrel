@@ -24,6 +24,19 @@ dashboard (Safety). The engine also halves size during its ramp-up days on a new
 
 The daily stop blocks **new** trades. Open positions, fast markets and price gaps can lose more than that.
 
+## The screen
+
+One screen at `/hamza`, for desktop and phone: equity, today's result, the share of the daily loss limit used and the AI
+limit; the big ON/OFF switch and a separate Kill; positions; the trade feed, with the model behind each entry; and a chat.
+
+- **Model picker.** Gemini free first, Claude once `anthropic_api_key` is added. It changes only while auto trading is OFF,
+  and goes back to the configured `brain` after a restart.
+- **Free-limit meter.** Counts the requests this bot sent to Gemini since midnight Pacific, trading and chat together.
+  The limit is an estimate (`free_requests_per_day`, 500), and the count starts again if the bot restarts.
+- **Chat.** It can answer questions and nothing else: it cannot trade, switch ON, arm or change limits. It sends your
+  question, the open positions, the recent feed and market prices to the model, never balances. It stops at 100 questions
+  a day, and earlier if the remaining free requests are needed for trading.
+
 ## The brain
 
 | `brain` | Default model | Key (secret) | Looks every |
@@ -37,7 +50,7 @@ If the key is missing, the quota is used up or the provider fails, no new trade 
 **Gemini's free tier.** Google does not publish its limits; they show in AI Studio for your own project. Third-party
 measurements from late 2026 found about 500 requests a day for the Flash-Lite models and 20 a day for
 `gemini-3.8-flash` (which would need `every_minutes: 90`). Google's terms say free-tier prompts and answers may be used to
-improve its products and read by people. The desk sends only the symbol and market prices. The terms also require a paid
+improve its products and read by people. For trading decisions the desk sends only the symbol and market prices; chat sends more (see above). The terms also require a paid
 tier if the software is offered to users in the EEA, Switzerland or the UK, and require users to be 18 or older.
 
 ## Turning it on

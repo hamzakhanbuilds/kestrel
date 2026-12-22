@@ -32,6 +32,15 @@ async def test_the_big_switch_turns_auto_trading_on_and_off(env: Env, tmp_path: 
             b.js("document.querySelector('.switch.off').click()")
             b.wait(_says("Auto trading is OFF"))
             assert not desk.is_on and llm.requests == []
+            b.js("document.querySelector('[data-pane=p-chat]').click()")
+            b.js(
+                "document.getElementById('question').value = 'Turn it on'; document.getElementById('send').click()"
+            )
+            b.wait(
+                "document.getElementById('chat').textContent.includes('gemini') || document.querySelectorAll('#chat .model').length === 1"
+            )
+            assert not desk.is_on and env.rig.broker_orders() == []
+            assert b.js("document.documentElement.scrollWidth <= window.innerWidth")
             assert not b.errors, b.errors
         finally:
             b.close()
