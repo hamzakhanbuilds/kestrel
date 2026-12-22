@@ -82,21 +82,27 @@ function panel(d) {
   shown = key;
   const money = live ? "real money" : "practice money";
   const rules = `Stops for the day at a ${d.daily_loss_limit_pct}% loss or after ${d.max_losses_in_a_row} losses in a row. The Risk Engine can veto any trade.`;
-  const parts = [h("p", { class: "status" }, h("span", { class: d.on ? "lamp lit" : "lamp", "aria-hidden": "true" }),
-    d.on ? "Auto trading is ON" : "Auto trading is OFF")];
+  // one control for both states: the lit side is where the desk is now
+  const side = (name, lit, press) => h("button", { type: "button", class: `switch ${name.toLowerCase()}`, "aria-pressed": String(lit), onclick: press }, name);
+  const field = state === "arm" ? code() : null;
+  const pressOn = () => { if (d.on) return; if (field) act("/api/hamza/arm", { code: field.value }); else act("/api/hamza/on", {}); };
+  const on = side("ON", d.on, pressOn);
+  on.disabled = state === "blocked";
+  const control = h("div", { class: "toggle", role: "group", "aria-label": "Auto trading" },
+    side("OFF", !d.on, () => { if (d.on) turnOff(); }), on);
+  const head = h("p", { class: "status" }, h("span", { class: d.on ? "lamp lit" : "lamp", "aria-hidden": "true" }),
+    d.on ? "Auto trading is ON" : "Auto trading is OFF");
+  const parts = [head, control];
   if (state === "blocked") {
     parts.push(h("p", { class: "muted" }, `It cannot be switched on: ${d.blocked}.`), h("a", { href: "/" }, "Open the main dashboard"));
   } else if (state === "on") {
-    parts.push(h("button", { type: "button", class: "switch off", onclick: turnOff }, "Turn OFF"),
-      h("p", { class: "muted" }, `Looking at ${d.instruments.map(symbol).join(", ")} every ${d.every_minutes} minutes and trading ${money} on its own. ${rules}`),
+    parts.push(h("p", { class: "muted" }, `Looking at ${d.instruments.map(symbol).join(", ")} every ${d.every_minutes} minutes and trading ${money} on its own. ${rules}`),
       h("p", { class: "fine" }, "OFF stops new trades at once. Open positions keep their stops and targets."));
   } else if (state === "arm") {
-    const field = code();
-    parts.push(h("p", { class: "money" }, `Turning on lets the AI trade real money without asking you each time. ${rules} Open positions and price gaps can lose more than that.`),
-      field, h("button", { type: "button", class: "switch on", onclick: () => act("/api/hamza/arm", { code: field.value }) }, "Turn ON with code"));
+    parts.splice(1, 0, h("p", { class: "money" }, `ON lets the AI trade real money without asking you each time. ${rules} Open positions and price gaps can lose more than that.`), field);
+    parts.push(h("p", { class: "fine" }, "Type your authenticator code, then press ON."));
   } else {
-    parts.push(h("button", { type: "button", class: "switch on", onclick: () => act("/api/hamza/on", {}) }, "Turn ON"),
-      h("p", { class: "muted" }, `The AI then trades ${money} on its own. ${rules}`));
+    parts.push(h("p", { class: "muted" }, `When ON, the AI trades ${money} on its own. ${rules}`));
   }
   $("trade").replaceChildren(...parts);
 }

@@ -46,7 +46,12 @@ def _block(selector_pattern: str) -> dict[str, str]:
 LIGHT = _block(r"^:root")
 DARK_SYSTEM = _block(r':root:not\(\[data-theme="light"\]\)')
 DARK_CHOSEN = _block(r':root\[data-theme="dark"\]')
-THEMES = {"light": LIGHT, "dark": {**LIGHT, **DARK_CHOSEN}}
+DESK = _block(r"^:root\[data-desk\]")
+THEMES = {
+    "light": LIGHT,
+    "dark": {**LIGHT, **DARK_CHOSEN},
+    "desk": {**LIGHT, **DARK_CHOSEN, **DESK},
+}
 
 
 def _luminance(hex_colour: str) -> float:
