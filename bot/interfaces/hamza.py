@@ -16,15 +16,15 @@ import asyncio
 from collections import deque
 from collections.abc import Awaitable, Callable, Coroutine, Mapping, Sequence
 from dataclasses import dataclass, replace
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from bot.ai.budget import BudgetExhausted
-from bot.ai.client import LlmError
+from bot.ai.client import LlmError, LlmQuota
 from bot.ai.config import Role
-from bot.ai.gemini import LlmQuota
 from bot.ai.lessons import LessonStore
+from bot.ai.openrouter import FREE_ROUTER
 from bot.ai.proposer import ProposalInput, TradeProposer
 from bot.ai.schemas import ProposalOutput
 from bot.core.enums import Mode
@@ -35,6 +35,7 @@ from bot.interfaces.hamza_guard import CostedClient, DeskLedger, money_left, tra
 from bot.interfaces.hamza_learning import DeskLearning, as_prompt, learning_curve
 from bot.interfaces.service import ControlError, ControlPlane
 from bot.interfaces.tickets import TicketError
+from bot.markets.localtime import day_and_time_left
 from bot.risk.switch_state import KillSwitchState
 
 __all__ = ["ENTRY_TTL", "STRATEGY_ID", "DeskRules", "HamzaDesk", "desk_rules"]
@@ -154,6 +155,8 @@ class HamzaDesk:
         self._since = plane.clock.now()  # losses in a row are counted from here
         self._next_look = self._since
         self._warned = ""
+        self._resting: dict[str, datetime] = {}  # brain -> not to be asked again before this
+        self._said_quota = False
         self._told: set[str] = set()  # closed trades already explained
         self._started = self._since
         self.brains = dict(brains or {})
@@ -274,9 +277,19 @@ class HamzaDesk:
         }
 
     # ------------------------------------------------------------------ the backtest gate
-    def start_backtest(self, *, by: str, source: str) -> str:
-        """Test the chosen model on recent bars, in the background."""
+    def start_backtest(self, *, by: str, source: str, stand_in: bool = False) -> str:
+        """Test the chosen model, or the stand-in, on recent bars, in the background."""
         brain = self._brain()
+        if stand_in:
+            found = next((b for b in self.brains.values() if b.stand_in), None)
+            if found is None:
+                raise ControlError("there is no stand-in model on this desk")
+            if found.model == FREE_ROUTER:
+                raise ControlError(
+                    f"{FREE_ROUTER} picks a different model each time, so it cannot be backtested. "
+                    "Set ai.hamza.openrouter_model to one model first"
+                )
+            brain = found
         if self.backtester is None or self.gate is None or brain.proposer is None:
             raise ControlError(brain.missing or "the backtest is not set up on this desk")
         if self._backtest is not None and not self._backtest.done():
@@ -330,7 +343,7 @@ class HamzaDesk:
     def set_brain(self, key: str, *, by: str, source: str) -> None:
         """A person picks which model decides.  Only while auto trading is off."""
         brain = self.brains.get(key)
-        if brain is None:
+        if brain is None or brain.stand_in:
             raise ControlError("there is no such model on this desk")
         if brain.proposer is None:
             raise ControlError(brain.missing)
@@ -348,6 +361,8 @@ class HamzaDesk:
         if dead:
             raise ChatError(f"No answer: {dead}.")
         brain = self._brain()
+        if self._is_resting(brain):
+            raise ChatError("The free quota is used up, so there is no answer now.")
         await self.chat.ask(text, brain, self._fallback(brain))
 
     async def _chat_facts(self) -> str:
@@ -447,23 +462,61 @@ class HamzaDesk:
         other = self.brains.get(brain.fallback)
         if other is None or other.proposer is None:
             return None
-        if self.plane.current_mode() is Mode.LIVE and self._gate_problem(other.model):
+        if self.plane.current_mode() is Mode.LIVE and (
+            other.model == FREE_ROUTER or self._gate_problem(other.model)
+        ):
+            return None
+        if other.paid and self._spent_today() >= other.proposer.gateway.config.daily_cost_cap_usd:
             return None
         return other
 
+    def _spent_today(self) -> Decimal:
+        costs = self.ledger.read()
+        today = self.plane.clock.now().date().isoformat()
+        return Decimal(costs["day_cost_usd"] if costs["day"] == today else "0")
+
+    def _is_resting(self, brain: Brain) -> bool:
+        until = self._resting.get(brain.key)
+        return until is not None and self.plane.clock.now() < until
+
+    def _rest(self, brain: Brain, exc: LlmQuota) -> None:
+        """Its limit is used up: leave it alone until the limit starts again."""
+        wait = timedelta(seconds=exc.retry_after) if exc.retry_after else QUOTA_WAIT
+        if exc.daily:  # Google's day ends at midnight Pacific
+            wait = day_and_time_left(self.plane.clock.now(), "America/Los_Angeles")[1]
+        self._resting[brain.key] = self.plane.clock.now() + wait
+
     async def _propose(self, data: ProposalInput, lessons: str) -> tuple[ProposalOutput, str]:
-        """The idea, and the model that had it.  Asks the fallback brain if the chosen one fails."""
+        """The idea, and the model that had it.  At most one stand-in is asked, once."""
         brain = self._brain()
+        other = self._fallback(brain)
+        if other is not None and self._is_resting(other):
+            other = None
         try:
-            out = await self.proposer.propose(data, lessons=lessons)
-            return out, self.proposer.last_model
-        except LlmError as exc:
-            other = self._fallback(brain)
-            if other is None or other.proposer is None:
+            if self._is_resting(brain):
+                if other is None or other.proposer is None:
+                    raise LlmQuota(f"{brain.label}'s quota is used up")
+            else:
+                try:
+                    out = await self.proposer.propose(data, lessons=lessons)
+                    self._said_quota = False
+                    return out, self.proposer.last_model
+                except LlmError as exc:
+                    if isinstance(exc, LlmQuota):
+                        self._rest(brain, exc)
+                    if other is None or other.proposer is None:
+                        raise
+                    why = str(exc) if brain.key == "claude_code" else type(exc).__name__
+                    if isinstance(exc, LlmQuota):
+                        why = "its free quota is used up"
+                    self._note(
+                        "Desk", f"{brain.label} could not answer ({why}). Asking {other.label}."
+                    )
+            try:
+                out = await other.proposer.propose(data, lessons=lessons)
+            except LlmQuota as exc:
+                self._rest(other, exc)
                 raise
-            why = str(exc) if brain.key == "claude_code" else type(exc).__name__
-            self._note("Desk", f"{brain.label} could not answer ({why}). Asking {other.label}.")
-            out = await other.proposer.propose(data, lessons=lessons)
             return out, other.proposer.last_model
         finally:
             self._pass_on_warning(brain)
@@ -549,6 +602,7 @@ class HamzaDesk:
                 "missing": b.missing,
             }
             for b in (self.brains.values() or [self._brain()])
+            if not b.stand_in
         ]
         return {
             "mode": mode.value,
@@ -673,6 +727,8 @@ class HamzaDesk:
     async def _learn(self) -> None:
         """Review one closed trade.  A lesson that cannot be written never stops trading."""
         async with self._lock:
+            if self._is_resting(self._brain()):
+                return
             trade = self.learning.next_to_review(self.plane.journal.trades(strategy_id=STRATEGY_ID))
             if trade is None:
                 return
@@ -686,7 +742,7 @@ class HamzaDesk:
             )
             written = await self.learning.review(self.proposer.gateway, trade, reason)
             other = self._fallback(self._brain())
-            if not written and other is not None and other.proposer is not None:
+            if not written and other is not None and other.proposer and not other.stand_in:
                 written = await self.learning.review(other.proposer.gateway, trade, reason)
             if written:
                 self._note("Desk", f"Wrote a lesson from the closed {trade.instrument_key} trade.")
@@ -710,10 +766,9 @@ class HamzaDesk:
                 lessons = self.learning.relevant(key)
                 out, model = await self._propose(data, as_prompt(lessons))
             except LlmQuota:
-                self._next_look = self.plane.clock.now() + max(
-                    QUOTA_WAIT, timedelta(minutes=self.rules.every_minutes)
-                )
-                self._note("Desk", "The AI's free quota is used up, so no new trades for now.")
+                if not self._said_quota:  # once, not at every look until it starts again
+                    self._note("Desk", "The AI's free quota is used up, so no new trades for now.")
+                self._said_quota = True
                 return
             except BudgetExhausted:
                 self._note("Desk", "Today's AI budget is used up, so no new trades are looked for.")

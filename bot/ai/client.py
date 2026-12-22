@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import Any, Protocol
 
 from bot.core.extras import missing_extra
@@ -26,6 +27,7 @@ __all__ = [
     "BatchStatus",
     "LlmClient",
     "LlmError",
+    "LlmQuota",
     "LlmRequest",
     "LlmResponse",
     "LlmTimeout",
@@ -39,10 +41,26 @@ class LlmError(RuntimeError):
     def __init__(self, message: str, *, retryable: bool = False) -> None:
         super().__init__(message)
         self.retryable = retryable
+        self.billed: LlmResponse | None = None  # tokens used by an answer that then failed
 
 
 class LlmTimeout(LlmError):
     pass
+
+
+class LlmQuota(LlmError):
+    """The provider's request limit or credit is used up."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        retryable: bool = False,
+        retry_after: float | None = None,
+        daily: bool = False,
+    ) -> None:
+        super().__init__(message, retryable=retryable)
+        self.retry_after, self.daily = retry_after, daily
 
 
 @dataclass(frozen=True)
@@ -78,6 +96,7 @@ class LlmResponse:
     model: str
     usage: Usage
     stop_reason: str | None = None
+    cost_usd: Decimal | None = None  # what the provider says it charged; else priced by model
 
 
 @dataclass(frozen=True)

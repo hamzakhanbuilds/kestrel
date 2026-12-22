@@ -19,6 +19,7 @@ from bot.ai.client import (
     BatchOutcome,
     BatchStatus,
     LlmClient,
+    LlmError,
     LlmRequest,
     LlmResponse,
 )
@@ -96,11 +97,22 @@ class CostedClient:
         self.inner, self.config, self.ledger = inner, config, ledger
 
     async def complete(self, request: LlmRequest, *, timeout: float | None = None) -> LlmResponse:
-        response = await self.inner.complete(request, timeout=timeout)
-        model = response.model or request.model
-        price = self.config.prices.get(model) or self.config.price_for(request.model)
-        self.ledger.add_cost(model, response.usage.total, cost_usd(price, response.usage))
+        try:
+            response = await self.inner.complete(request, timeout=timeout)
+        except LlmError as exc:
+            if exc.billed is not None:
+                self._count(request, exc.billed)
+            raise
+        self._count(request, response)
         return response
+
+    def _count(self, request: LlmRequest, response: LlmResponse) -> None:
+        model = response.model or request.model
+        charged = response.cost_usd
+        if charged is None:
+            price = self.config.prices.get(model) or self.config.price_for(request.model)
+            charged = cost_usd(price, response.usage)
+        self.ledger.add_cost(model, response.usage.total, charged)
 
     async def submit_batch(self, items: Sequence[BatchItem]) -> str:
         return await self.inner.submit_batch(items)

@@ -127,9 +127,20 @@ class TokenBudget:
             raise BudgetExhausted(role, "soft budget spent; only essential roles run")
 
     def record(
-        self, role: Role, model: str, usage: Usage, day: date, *, batch: bool = False
+        self,
+        role: Role,
+        model: str,
+        usage: Usage,
+        day: date,
+        *,
+        batch: bool = False,
+        charged: Decimal | None = None,
     ) -> Decimal:
-        cost = cost_usd(self._config.price_for(model), usage, batch=batch)
+        cost = (
+            cost_usd(self._config.price_for(model), usage, batch=batch)
+            if charged is None
+            else charged
+        )
         used = self._today(day)
         used.calls += 1
         used.tokens += usage.total

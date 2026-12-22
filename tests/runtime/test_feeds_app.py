@@ -9,6 +9,7 @@ import sys
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal as D
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -512,6 +513,50 @@ async def test_claude_code_is_offered_only_when_asked_for_and_only_if_installed(
         assert app.plane.hamza.brains["claude_code"].warning is not None
     finally:
         await app.stop()
+
+
+@pytest.mark.parametrize(
+    ("settings", "model"),
+    [
+        ({}, "openrouter/free"),
+        ({"openrouter_model": "some/model", "openrouter_paid": True}, "some/model"),
+    ],
+)
+async def test_openrouter_joins_only_as_geminis_stand_in(
+    tmp_path: Path, registry: Any, settings: dict[str, Any], model: str
+) -> None:
+    app, _ = make_app(
+        tmp_path,
+        registry,
+        config={"ai": {"enabled": True, "hamza": {"instruments": [KEY], **settings}}},
+        secrets=keys(gemini_api_key="g-key", openrouter_api_key="or-key"),
+    )
+    await app.start()
+    try:
+        desk = app.plane.hamza
+        assert desk is not None
+        assert desk.brains["gemini"].fallback == "openrouter"
+        assert desk.brains["openrouter"].model == model and desk.brains["openrouter"].stand_in
+        assert "openrouter" not in {b["key"] for b in desk.state()["brains"]}
+        assert desk.state()["brain"] == "gemini"
+    finally:
+        await app.stop()
+
+
+def keys(**values: str) -> SimpleNamespace:
+    found = {k: SimpleNamespace(reveal=lambda v=v: v) for k, v in values.items()}
+    return SimpleNamespace(get=found.get)
+
+
+def test_a_paid_openrouter_model_needs_the_opt_in(tmp_path: Path, registry: Any) -> None:
+    hamza = {"instruments": [KEY], "openrouter_model": "some/model"}
+    with pytest.raises(ValueError, match="openrouter_paid"):
+        make_app(
+            tmp_path,
+            registry,
+            config={"ai": {"enabled": True, "hamza": hamza}},
+            secrets=keys(gemini_api_key="g-key", openrouter_api_key="or-key"),
+        )
 
 
 async def test_the_control_socket_is_up_so_the_kill_switch_works_from_the_cli(

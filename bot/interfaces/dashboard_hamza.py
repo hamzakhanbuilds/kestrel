@@ -60,11 +60,13 @@ def register_hamza_routes(
         return {"ok": True}
 
     @app.post("/api/hamza/backtest")
-    async def hamza_backtest(s: Session = Depends(writer)) -> dict[str, bool]:
+    async def hamza_backtest(
+        stand_in: bool = False, s: Session = Depends(writer)
+    ) -> dict[str, bool]:
         desk = need_desk()
 
         async def start() -> None:
-            desk.start_backtest(by=s.user, source=source())
+            desk.start_backtest(by=s.user, source=source(), stand_in=stand_in)
 
         await arun(start)
         return {"ok": True}

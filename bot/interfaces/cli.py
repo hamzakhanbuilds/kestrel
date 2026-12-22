@@ -116,7 +116,11 @@ COMMANDS: dict[str, Command] = {
     "desk": Command("desk", "the desk's survival budget, AI costs and backtests"),
     "desk-journal": Command("desk_journal", "the desk's trades and why they were made"),
     "desk-reset": Command("desk_reset", "start the survival budget again", (CODE,), True),
-    "desk-backtest": Command("desk_backtest", "backtest the desk's model (needed before live)"),
+    "desk-backtest": Command(
+        "desk_backtest",
+        "backtest the desk's model (needed before live)",
+        (_a("--stand-in", action="store_true", help="test the OpenRouter stand-in instead"),),
+    ),
     "pause": Command("pause", "pause a strategy", (_a("strategy_id"), _a("--reason", default=""))),
     "resume": Command("resume", "resume a strategy", (_a("strategy_id"),)),
     "close": Command(

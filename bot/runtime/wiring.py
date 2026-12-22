@@ -22,6 +22,7 @@ from bot.ai.client import LlmClient
 from bot.ai.config import DEFAULT_MODELS, DEFAULT_PRICES, AiConfig, ModelPrice, Role
 from bot.ai.gateway import AiGateway
 from bot.ai.gemini import GeminiClient
+from bot.ai.openrouter import FREE_ROUTER, OpenRouterClient, is_free
 from bot.ai.proposer import TradeProposer
 from bot.ai.safety import Scrubber
 from bot.ai.service import AiService, build_ai_service
@@ -430,6 +431,9 @@ def _desk_brains(
             prices={**DEFAULT_PRICES, model: free},
         )
         inner = client if client is not None else GeminiClient(cast(Any, key).reveal)
+        stand_in = _openrouter_brain(config, secrets, settings, clock, minutes)
+        if stand_in is not None:
+            brains[stand_in.key] = stand_in
         meter = RequestMeter(clock, int(settings.get("free_requests_per_day") or 500))
         scrubber = Scrubber([key.reveal()] if key else [])
         # separate token counts, so chatting cannot use up what trading needs
@@ -443,8 +447,62 @@ def _desk_brains(
             )
             for kind in ("trading", "chat")
         )
-        brains[name] = Brain(name, label, model, minutes, TradeProposer(trading), chat, meter)
+        brains[name] = Brain(
+            name,
+            label,
+            model,
+            minutes,
+            TradeProposer(trading),
+            chat,
+            meter,
+            fallback="openrouter",
+        )
     return brains
+
+
+def _openrouter_brain(
+    config: AppConfig,
+    secrets: SecretsProvider,
+    settings: Mapping[str, Any],
+    clock: Clock,
+    minutes: int,
+) -> Brain | None:
+    """The stand-in for Gemini.  Present only when its key has been added."""
+    key = secrets.get("openrouter_api_key")
+    if key is None:
+        return None
+    model = str(settings.get("openrouter_model") or FREE_ROUTER)
+    paid = not is_free(model)
+    if paid and settings.get("openrouter_paid") is not True:
+        raise ValueError(
+            "ai.hamza.openrouter_model costs money: add ai.hamza.openrouter_paid: true to allow it"
+        )
+    extra: dict[str, Any] = {}
+    if config.ai.get("daily_cost_cap_usd") is not None:
+        extra["daily_cost_cap_usd"] = config.ai["daily_cost_cap_usd"]
+    cfg = AiConfig(
+        enabled=True,
+        models={**DEFAULT_MODELS, Role.PROPOSER: model},
+        # the client reports what each answer cost; this entry only lets the model be looked up
+        prices={**DEFAULT_PRICES, model: ModelPrice(input=Decimal(0), output=Decimal(0))},
+        **extra,
+    )
+    gateway = AiGateway(
+        OpenRouterClient(key.reveal),
+        cfg,
+        TokenBudget(cfg, MemoryUsageStore()),
+        Scrubber([key.reveal()]),
+        clock,
+    )
+    return Brain(
+        "openrouter",
+        "OpenRouter",
+        model,
+        minutes,
+        TradeProposer(gateway),
+        stand_in=True,
+        paid=paid,
+    )
 
 
 def _telegram(
