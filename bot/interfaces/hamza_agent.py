@@ -21,6 +21,7 @@ from bot.ai.client import (
     BatchOutcome,
     BatchStatus,
     LlmClient,
+    LlmError,
     LlmRequest,
     LlmResponse,
 )
@@ -128,6 +129,8 @@ class Brain:
     chat: AiGateway | None = None
     meter: RequestMeter | None = None  # the free tier only; a paid brain shows its spend
     missing: str = ""
+    fallback: str = ""  # the brain to ask when this one cannot answer
+    warning: Callable[[], str] | None = None  # something about its limits the owner should know
 
 
 class ChatError(Exception):
@@ -141,7 +144,7 @@ class DeskChat:
         self._lock = asyncio.Lock()
         self._last: datetime | None = None
 
-    async def ask(self, text: str, brain: Brain) -> None:
+    async def ask(self, text: str, brain: Brain, fallback: Brain | None = None) -> None:
         text = text.strip()
         if not text or len(text) > 500:
             raise ChatError("Write a question of up to 500 characters.")
@@ -169,9 +172,19 @@ class DeskChat:
                 + f"\n\nOwner's question: {text}"
             )
             try:
-                out = await brain.chat.call(
-                    Role.PROPOSER, _CHAT_SYSTEM, prompt, max_tokens=4000, timeout=60
-                )
+                try:
+                    out = await brain.chat.call(
+                        Role.PROPOSER, _CHAT_SYSTEM, prompt, max_tokens=4000, timeout=60
+                    )
+                except LlmError:
+                    if fallback is None or fallback.chat is None:
+                        raise
+                    if fallback.meter and fallback.meter.chat_refusal(fallback.every_minutes):
+                        raise
+                    brain = fallback
+                    out = await fallback.chat.call(
+                        Role.PROPOSER, _CHAT_SYSTEM, prompt, max_tokens=4000, timeout=60
+                    )
             except LlmQuota as exc:
                 raise ChatError("The free quota is used up, so there is no answer now.") from exc
             except BudgetExhausted as exc:

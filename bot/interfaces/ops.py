@@ -274,6 +274,37 @@ async def _rearm_dd(p: ControlPlane, a: Mapping[str, Any], c: Caller) -> Any:
     }
 
 
+# --------------------------------------------------------------------------- the Hamza desk
+def _desk(p: ControlPlane) -> Any:
+    if p.hamza is None:
+        raise ControlError(
+            "the Hamza desk is off: turn on `ai` and `ai.hamza` in the configuration"
+        )
+    return p.hamza
+
+
+@_op("desk", "the desk's survival budget, AI costs and backtests")
+async def _desk_report(p: ControlPlane, a: Mapping[str, Any], c: Caller) -> Any:
+    return jsonable(_desk(p).report())
+
+
+@_op("desk_journal", "the desk's trades, with the AI's reason and how each ended")
+async def _desk_journal(p: ControlPlane, a: Mapping[str, Any], c: Caller) -> Any:
+    return jsonable(_desk(p).journal_entries())
+
+
+@_op("desk_reset", "start the survival budget again after a shutdown (2FA)", writes=True)
+async def _desk_reset(p: ControlPlane, a: Mapping[str, Any], c: Caller) -> Any:
+    _desk(p).reset(_text(a, "code"), by=c.user, source=c.source)
+    return {"ok": True}
+
+
+@_op("desk_backtest", "backtest the desk's chosen model (needed before live)", writes=True)
+async def _desk_backtest(p: ControlPlane, a: Mapping[str, Any], c: Caller) -> Any:
+    model = _desk(p).start_backtest(by=c.user, source=c.source)
+    return {"ok": True, "started": model}
+
+
 # --------------------------------------------------------------------------- strategies and positions
 @_op("pause", "pause a strategy", writes=True)
 async def _pause(p: ControlPlane, a: Mapping[str, Any], c: Caller) -> Any:
@@ -462,6 +493,10 @@ PARITY: dict[str, tuple[str, str]] = {
     "flatten": ("POST /api/flatten", "flatten"),
     "rearm_kill_switch": ("POST /api/rearm/kill-switch", "rearm"),
     "rearm_drawdown": ("POST /api/rearm/drawdown", "rearm-drawdown"),
+    "desk": ("GET /api/hamza/report", "desk"),
+    "desk_journal": ("GET /api/hamza/journal", "desk-journal"),
+    "desk_reset": ("POST /api/hamza/reset", "desk-reset"),
+    "desk_backtest": ("POST /api/hamza/backtest", "desk-backtest"),
     "pause": ("POST /api/pause", "pause"),
     "resume": ("POST /api/resume", "resume"),
     "close_position": ("POST /api/close-position", "close"),

@@ -845,6 +845,29 @@ def create_dashboard(
     async def hamza_state(_: Session = Depends(current)) -> Any:
         return jsonable(run(need_desk().state))
 
+    @app.get("/api/hamza/report")
+    async def hamza_report(_: Session = Depends(current)) -> Any:
+        return jsonable(run(need_desk().report))
+
+    @app.get("/api/hamza/journal")
+    async def hamza_journal(_: Session = Depends(current)) -> Any:
+        return jsonable(run(need_desk().journal_entries))
+
+    @app.post("/api/hamza/reset")
+    async def hamza_reset(body: ArmBody, s: Session = Depends(writer)) -> dict[str, bool]:
+        run(lambda: need_desk().reset(body.code, by=s.user, source=source()))
+        return {"ok": True}
+
+    @app.post("/api/hamza/backtest")
+    async def hamza_backtest(s: Session = Depends(writer)) -> dict[str, bool]:
+        desk = need_desk()
+
+        async def start() -> None:
+            desk.start_backtest(by=s.user, source=source())
+
+        await arun(start)
+        return {"ok": True}
+
     @app.post("/api/hamza/on")
     async def hamza_on(s: Session = Depends(writer)) -> dict[str, bool]:
         run(lambda: need_desk().on(by=s.user, source=source()))

@@ -24,9 +24,10 @@ import asyncio
 import contextlib
 import dataclasses
 import random
+import shutil
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from functools import partial
 from pathlib import Path
@@ -37,10 +38,12 @@ import httpx
 from bot.accounts import AccountRegistry
 from bot.accounts.models import ACCOUNT_COLORS
 from bot.ai.budget import MemoryUsageStore, TokenBudget
+from bot.ai.claude_cli import ClaudeCliClient
 from bot.ai.client import LlmClient
 from bot.ai.config import DEFAULT_MODELS, DEFAULT_PRICES, AiConfig, ModelPrice, Role
 from bot.ai.gateway import AiGateway
 from bot.ai.gemini import GeminiClient
+from bot.ai.lessons import LessonStore
 from bot.ai.proposer import MAX_BARS, ProposalInput, TradeProposer
 from bot.ai.safety import Scrubber
 from bot.ai.service import AiService, build_ai_service
@@ -78,8 +81,9 @@ from bot.interfaces.dashboard import (
     DashboardConfig,
     create_dashboard,
 )
-from bot.interfaces.hamza import BRAINS, HamzaDesk, desk_rules
+from bot.interfaces.hamza import BRAINS, STRATEGY_ID, HamzaDesk, desk_rules, training_cutoffs
 from bot.interfaces.hamza_agent import Brain, MeteredClient, RequestMeter
+from bot.interfaces.hamza_gate import GateStore, run_gate
 from bot.interfaces.modes import (
     ModeController,
     ModeStore,
@@ -850,6 +854,9 @@ class TradingApp:
         for trade in self.journal.trades(since=since):
             if trade.closed_at <= since:
                 continue
+            if trade.strategy_id == STRATEGY_ID:  # the desk writes and counts its own
+                newest = max(newest, trade.closed_at)
+                continue
             if await ai.reflection.reflect_trade(trade) is not None:
                 written += 1
             newest = max(newest, trade.closed_at)
@@ -1374,12 +1381,62 @@ def build_app(
             bars.seed(key, done)  # the Risk Engine's volume and correlation checks read these
             return ProposalInput(key, quote.bid, quote.ask, quote.last, done)
 
+        desk_instruments = list(desk_settings.get("instruments", []))
+        desk_account = str(desk_settings.get("account") or next(iter(built)))
+        cutoffs = training_cutoffs(desk_settings)
+
+        async def backtester(asker: TradeProposer, model: str) -> dict[str, Any]:
+            cutoff = cutoffs.get(model)
+            if cutoff is None:
+                raise ValueError(
+                    f"set ai.hamza.training_cutoffs for {model}: without the date its training "
+                    "data ends, a backtest cannot be trusted"
+                )
+            tf = Timeframe(desk_settings.get("timeframe", "1h"))
+            now = clock.now()
+            start = max(
+                datetime.combine(cutoff, datetime.min.time(), UTC),
+                now - timedelta(days=int(desk_settings.get("backtest_days") or 120)),
+            )
+            handle = oms.handle(desk_account)
+            specs, history = [], {}
+            for key in desk_instruments:
+                spec = oms.spec_for(key)
+                if spec is None:
+                    continue
+                if spec.instrument.currency != config.base_currency:
+                    raise ValueError(f"{key} is not priced in {config.base_currency}")
+                specs.append(spec)
+                history[key] = await handle.call(
+                    partial(handle.adapter.history, spec.instrument, tf, start, now), op="history"
+                )
+            return await run_gate(
+                ask=asker.propose,
+                model=model,
+                registry=rules,
+                specs=specs,
+                bars=history,
+                cutoff=cutoff,
+                timeframe=tf,
+                config=BacktestConfig(
+                    start_equity=_equity(accounts, config.base_currency) or Decimal(100_000),
+                    base_currency=config.base_currency,
+                    limits=system.effective_limits(),
+                ),
+                now=now,
+                # Gemini's free tier also limits requests per minute
+                pause=5.0 if model.startswith("gemini") else 0.0,
+            )
+
         plane.hamza = HamzaDesk(
             plane=plane,
             proposer=proposer,
             market=market,
-            instruments=list(desk_settings.get("instruments", [])),
-            account=str(desk_settings.get("account") or next(iter(built))),
+            instruments=desk_instruments,
+            account=desk_account,
+            gate=GateStore(Path(config.data_dir) / "hamza_gate.json"),
+            backtester=backtester,
+            lessons=ai.lessons if ai else LessonStore(Path(config.data_dir) / "ai_lessons.db"),
             rules=desk_rules(desk_settings),
             brains=brains,
         )
@@ -1781,6 +1838,10 @@ def _desk_brains(
         chosen = name == rules.brain
         model = rules.model if chosen else default_model
         minutes = int(settings.get("every_minutes") or default_minutes)
+        if name == "claude_code":
+            if chosen or settings.get("claude_code") is True:  # off unless the owner sets it up
+                brains[name] = _claude_code_brain(settings, clock, model, minutes, client)
+            continue
         if name == "claude":
             label = "Claude"
             if ai is None:
@@ -1843,6 +1904,54 @@ def _telegram(
         api = HttpTelegramApi(token, http)
     return TelegramBot(
         plane, api, allowed_user_ids=frozenset(config.telegram.allowed_user_ids), clock=clock
+    )
+
+
+def _claude_code_brain(
+    settings: Mapping[str, Any],
+    clock: Clock,
+    model: str,
+    minutes: int,
+    client: LlmClient | None,
+) -> Brain:
+    """Claude through the Claude Code installed on this machine, with Gemini standing by."""
+    program = shutil.which(str(settings.get("claude_program") or "claude"))
+    if program is None and client is None:
+        return Brain(
+            "claude_code",
+            "Claude Code",
+            model,
+            minutes,
+            missing="Install Claude Code on this machine and sign in.",
+            fallback="gemini",
+        )
+    cli = ClaudeCliClient(
+        clock,
+        program=program or "claude",
+        daily_limit=int(settings.get("claude_code_requests_per_day") or 100),
+    )
+    included = ModelPrice(input=Decimal(0), output=Decimal(0))  # part of the owner's plan
+    cfg = AiConfig(
+        enabled=True,
+        models={**DEFAULT_MODELS, Role.PROPOSER: model},
+        prices={**DEFAULT_PRICES, model: included},
+    )
+    gateway = AiGateway(
+        client if client is not None else cli,
+        cfg,
+        TokenBudget(cfg, MemoryUsageStore()),
+        Scrubber(),
+        clock,
+    )
+    return Brain(
+        "claude_code",
+        "Claude Code",
+        model,
+        minutes,
+        TradeProposer(gateway),
+        gateway,
+        fallback="gemini",
+        warning=lambda: cli.warning,
     )
 
 
