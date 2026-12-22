@@ -426,7 +426,9 @@ async def test_the_paper_bot_starts_trades_and_stops_without_closing_anything(
     assert all(s.state in ("stopped", "done") for s in app.supervisor.status().values())
 
 
-async def test_the_hamza_desk_is_wired_in_and_only_suggests(tmp_path: Path, registry: Any) -> None:
+async def test_the_hamza_desk_is_wired_in_and_trades_only_when_switched_on(
+    tmp_path: Path, registry: Any
+) -> None:
     idea = (
         '{"action": "propose", "reason": "test", "side": "buy",'
         ' "entry": 189.35, "stop": 180.35, "target": 210}'
@@ -437,19 +439,15 @@ async def test_the_hamza_desk_is_wired_in_and_only_suggests(tmp_path: Path, regi
     result = await app.start()
     try:
         assert result.trading and app.plane.hamza is not None
-        for _ in range(100):
-            await asyncio.sleep(0.05)
-            if app.plane.hamza.state()["proposal"]:
-                break
-        pending = app.plane.hamza.state()["proposal"]
-        assert pending, app.plane.hamza.state()["feed"]
-        assert broker.history_bars[KEY] and not app.oms.positions()
-        await app.plane.hamza.approve(pending["id"], by="owner", source="dashboard")
+        assert app.plane.hamza.state()["on"] is False and llm.requests == []
+        app.plane.hamza.on(by="owner", source="dashboard")
+        await app.plane.hamza.tick()
         for _ in range(100):
             await asyncio.sleep(0.05)
             if app.oms.positions():
                 break
-        assert app.plane.positions()[0].stop_price is not None
+        assert app.plane.positions(), app.plane.hamza.state()["feed"]
+        assert broker.history_bars[KEY] and app.plane.positions()[0].stop_price is not None
     finally:
         await app.stop()
 

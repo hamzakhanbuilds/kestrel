@@ -316,8 +316,16 @@ class ControlPlane:
         self._check_2fa(user, code)
         self._audit(action, user, source)
 
-    def record(self, action: str, *, by: str, source: str) -> None:
-        self._audit(action, by, source)
+    def record(self, action: str, *, by: str, source: str, **details: Any) -> None:
+        self._audit(action, by, source, **details)
+
+    async def hamza_send(self, ticket_id: str, *, by: str) -> dict[str, Any]:
+        """The Hamza desk's own trade: only while a person has it switched on (the desk checks)."""
+        self._audit("hamza_send", by, "ai", ticket=ticket_id)
+        try:
+            return await self._need_tickets().send_from_desk(ticket_id, user=by)
+        except TicketError as exc:
+            raise ControlError(str(exc)) from exc
 
     def today(self) -> date:
         """The trading day the loss limits are counted over."""

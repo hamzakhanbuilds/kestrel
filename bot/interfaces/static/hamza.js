@@ -4,8 +4,6 @@ let csrf = "";
 let busy = false;
 let shown = "";
 let live = false;
-// one field, kept across redraws so a half-typed code is not wiped
-let codeField = null;
 
 function h(tag, attrs = {}, ...children) {
   const el = document.createElement(tag);
@@ -39,89 +37,59 @@ function signed(v, currency) {
 }
 
 function code() {
-  if (!codeField) {
-    codeField = h("input", {
-      class: "code", type: "text", inputmode: "numeric", autocomplete: "one-time-code",
-      maxlength: "6", placeholder: "6-digit code", "aria-label": "Authenticator code",
-    });
-  }
-  return codeField;
-}
-const typing = () => codeField && codeField.isConnected && (codeField.value || document.activeElement === codeField);
-
-function arming(d) {
-  if (shown === "arm") return;
-  codeField = null;
-  message("Live trading is off",
-    `Arming lets you approve real-money trades until the day ends. The daily loss limit is ${d.daily_loss_limit_pct}%: it stops new trades, but open positions and price gaps can lose more.`,
-    code(), h("button", { type: "button", class: "primary", onclick: arm }, "Arm live trading"));
-  shown = "arm";
+  return h("input", {
+    class: "code", type: "text", inputmode: "numeric", autocomplete: "one-time-code",
+    maxlength: "6", placeholder: "6-digit code", "aria-label": "Authenticator code",
+  });
 }
 
-async function arm() {
+async function act(path, body) {
   if (busy) return;
   busy = true;
-  try { await api("/api/hamza/arm", { code: code().value }); } catch (e) { message("Not armed", e.message); setTimeout(() => { busy = false; refresh(); }, 4000); return; }
-  codeField = null;
+  $("error").textContent = "";
+  try { await api(path, body); } catch (e) { $("error").textContent = e.message; }
   busy = false;
+  shown = "";
   refresh();
+}
+
+// The big switch. OFF goes through even while another request is running.
+async function turnOff() {
+  $("error").textContent = "";
+  try { await api("/api/hamza/off", {}); } catch (e) { $("error").textContent = `${e.message} Use Kill now.`; }
+  shown = "";
+  refresh();
+}
+
+function panel(d) {
+  const live = d.mode === "live";
+  const state = d.blocked ? "blocked" : d.on ? "on" : d.needs_arming ? "arm" : "off";
+  const key = `${state}:${d.mode}:${d.blocked}`;
+  if (shown === key) return;  // keep a half-typed code on screen
+  shown = key;
+  const money = live ? "real money" : "practice money";
+  const rules = `Stops for the day at a ${d.daily_loss_limit_pct}% loss, or after ${d.max_losses_in_a_row} losses in a row. The Risk Engine can veto any trade.`;
+  const parts = [h("p", { class: "status" }, d.on ? "Auto trading is ON" : "Auto trading is OFF")];
+  if (state === "blocked") {
+    parts.push(h("p", { class: "muted" }, `It cannot be switched on: ${d.blocked}.`), h("a", { href: "/" }, "Open the main dashboard"));
+  } else if (state === "on") {
+    parts.push(h("p", { class: "muted" }, `${d.model} looks at ${d.instruments.map((k) => k.split(":").pop()).join(", ")} every ${d.every_minutes} minutes and trades ${money} on its own. ${rules}`),
+      h("button", { type: "button", class: "switch off", onclick: turnOff }, "Turn OFF"),
+      h("p", { class: "muted" }, "OFF stops new trades at once. Open positions keep their stops and targets."));
+  } else if (state === "arm") {
+    const field = code();
+    parts.push(h("p", { class: "money" }, `Turning on lets the AI trade real money without asking you each time. ${rules} Open positions and price gaps can lose more than that.`),
+      field, h("button", { type: "button", class: "switch on", onclick: () => act("/api/hamza/arm", { code: field.value }) }, "Turn ON with code"));
+  } else {
+    parts.push(h("p", { class: "muted" }, `Turn it on and the AI trades ${money} on its own. ${rules}`),
+      h("button", { type: "button", class: "switch on", onclick: () => act("/api/hamza/on", {}) }, "Turn ON"));
+  }
+  $("trade").replaceChildren(...parts);
 }
 
 function message(title, text, ...extra) {
   shown = "";
   $("trade").replaceChildren(h("div", { class: "empty" }, h("strong", {}, title), h("span", { class: "muted" }, text), ...extra));
-}
-
-function proposal(p) {
-  if (shown === `${p.id}:${p.last}` || (shown.startsWith(`${p.id}:`) && typing())) return;
-  if (!shown.startsWith(`${p.id}:`)) codeField = null;
-  shown = `${p.id}:${p.last}`;
-  const [entry, stop, target] = [p.entry, p.stop, p.target].map(Number);
-  const at = (v) => Math.min(100, Math.max(0, ((v - stop) / (target - stop)) * 100));
-  const risk = h("span", { class: "risk" });
-  risk.style.width = `${at(entry)}%`;
-  const now = p.last === null ? null : h("img", { class: "now", src: "/static/logo.svg", alt: "" });
-  if (now) now.style.left = `${at(Number(p.last))}%`;
-  const cell = (label, value, note) => h("div", {}, label, h("b", {}, price(value)), note || "");
-  $("trade").replaceChildren(
-    h("div", { class: "head" },
-      h("span", { class: "sym" }, p.instrument.split(":").pop()),
-      h("span", { class: "side" }, p.side === "buy" ? "Buy (long)" : "Sell (short)"),
-      h("span", { class: "rr" }, `Reward ${num((target - entry) / (entry - stop), 1)} times the risk`)),
-    h("p", { class: "reason" }, p.reason),
-    h("div", { class: "ladder" }, now, h("div", { class: "bar" }, risk, h("span", { class: "reward" })),
-      h("div", { class: "legend" }, cell("Stop", stop), cell("Entry", entry, p.last === null ? "" : `now ${price(p.last)}`), cell("Target", target))),
-    h("p", { class: "verdict" }, h("b", {}, "✓ Risk Engine passed it. "),
-      `Size ${num(p.quantity, 8)}. Loss at the stop about ${num(p.risk_at_stop)} ${p.currency}, more if the price gaps past it.`),
-    live ? h("p", { class: "money" }, "Real money. Enter your authenticator code to send this one trade.", code()) : null,
-    h("div", { class: "actions" },
-      h("button", { type: "button", class: "skip", onclick: () => answer("skip", p.id) }, "Skip"),
-      h("button", { type: "button", class: "approve", onclick: () => answer("approve", p.id) }, live ? "Approve live trade" : "Approve paper trade")));
-}
-
-async function answer(what, id) {
-  if (busy) return;
-  busy = true;
-  for (const b of $("trade").querySelectorAll("button")) b.disabled = true;
-  try {
-    const body = { idea_id: id };
-    if (what === "approve" && live) body.code = code().value;
-    const result = await api(`/api/hamza/${what}`, body);
-    message(what === "approve" ? (live ? "Sent to your broker" : "Sent to paper") : "Skipped", what === "approve" ? result.summary : "Nothing was opened.");
-  } catch (e) {
-    message("Not sent", e.message);
-  }
-  codeField = null;
-  // keep the answer on screen for a moment before the next refresh replaces it
-  setTimeout(() => { busy = false; refresh(); }, 4000);
-}
-
-async function think() {
-  message("Looking…", "The AI is reading the latest prices. This can take a minute.");
-  busy = true;
-  try { await api("/api/hamza/think", {}); } catch (e) { busy = false; message("Could not ask", e.message); return; }
-  busy = false;
-  refresh();
 }
 
 function draw(d, pnl) {
@@ -139,13 +107,7 @@ function draw(d, pnl) {
   $("closed").textContent = signed(pnl.realized_today, d.currency);
   $("open").textContent = signed(d.open_pnl, d.currency);
 
-  if (!busy) {
-    if (d.can_arm) arming(d);
-    else if (d.proposal && !d.blocked) proposal(d.proposal);
-    else if (d.blocked) message("The desk is paused", `No ideas and no orders: ${d.blocked}.`, h("a", { href: "/" }, "Open the main dashboard"));
-    else message("No idea waiting", `${d.model} looks at ${d.instruments.map((k) => k.split(":").pop()).join(", ")} and passes unless it sees a setup.`,
-      h("button", { type: "button", class: "primary", onclick: think }, "Look now"));
-  }
+  panel(d);
 
   $("count").textContent = String(d.positions.length);
   $("positions").replaceChildren(...(d.positions.length ? d.positions.map((p) => h("li", {},

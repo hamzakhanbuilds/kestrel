@@ -30,15 +30,19 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal
 from functools import partial
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import httpx
 
 from bot.accounts import AccountRegistry
 from bot.accounts.models import ACCOUNT_COLORS
+from bot.ai.budget import MemoryUsageStore, TokenBudget
 from bot.ai.client import LlmClient
-from bot.ai.config import AiConfig
+from bot.ai.config import DEFAULT_MODELS, DEFAULT_PRICES, AiConfig, ModelPrice, Role
+from bot.ai.gateway import AiGateway
+from bot.ai.gemini import GeminiClient
 from bot.ai.proposer import MAX_BARS, ProposalInput, TradeProposer
+from bot.ai.safety import Scrubber
 from bot.ai.service import AiService, build_ai_service
 from bot.backtest.engine import BacktestConfig
 from bot.brokers.base import AdapterError, BrokerAdapter
@@ -74,7 +78,7 @@ from bot.interfaces.dashboard import (
     DashboardConfig,
     create_dashboard,
 )
-from bot.interfaces.hamza import HamzaDesk, live_loss_limit
+from bot.interfaces.hamza import HamzaDesk, desk_rules
 from bot.interfaces.modes import (
     ModeController,
     ModeStore,
@@ -479,12 +483,11 @@ class TradingApp:
             self.supervisor.spawn("hamza", self._hamza_loop)
 
     async def _hamza_loop(self) -> None:
-        """Ask the Hamza desk for an idea now and then. It only suggests; a person approves."""
+        """Run the Hamza desk: it trades only while a person has it switched on."""
         assert self.plane.hamza is not None
-        minutes = max(1, int((self.config.ai.get("hamza") or {}).get("every_minutes", 15)))
         while not self.stop_event.is_set():
-            await self.plane.hamza.think()
-            await self.sleep(minutes * 60)
+            await self.plane.hamza.tick()
+            await self.sleep(5)
 
     async def _warm_up(self) -> None:
         """Give the feeds a moment to deliver a first quote and account snapshot before the preflight looks for them."""
@@ -1337,7 +1340,12 @@ def build_app(
     if ai is not None:
         runner.reviewer = ai.reviewer  # SPEC §12.1: rule-approved candidates of opted-in strategies
     desk_settings = dict(config.ai.get("hamza") or {})
-    if ai is not None and desk_settings:
+    proposer = (
+        _desk_brain(config, secrets, ai, clock, llm_client)
+        if config.ai.get("enabled") and desk_settings
+        else None
+    )
+    if proposer is not None:
 
         async def market(key: str, account: str) -> ProposalInput | None:
             spec, quote = oms.spec_for(key), quotes.get(key)
@@ -1364,11 +1372,11 @@ def build_app(
 
         plane.hamza = HamzaDesk(
             plane=plane,
-            proposer=TradeProposer(ai.gateway),
+            proposer=proposer,
             market=market,
             instruments=list(desk_settings.get("instruments", [])),
             account=str(desk_settings.get("account") or next(iter(built))),
-            live_loss_limit_pct=live_loss_limit(desk_settings),
+            rules=desk_rules(desk_settings),
         )
 
     learning = None
@@ -1750,6 +1758,48 @@ def _ai(
         client=client, journal=plane.journal, secrets_in_use=[key.reveal()] if key else [],
         lessons_path=Path(config.data_dir) / "ai_lessons.db",  # BUG-045: lessons survive a restart
     )  # fmt: skip
+
+
+def _desk_brain(
+    config: AppConfig,
+    secrets: SecretsProvider,
+    ai: AiService | None,
+    clock: Clock,
+    client: LlmClient | None,
+) -> TradeProposer | None:
+    """The model behind the Hamza desk, chosen by ``ai.hamza.brain``.  ``None`` without its key."""
+    rules = desk_rules(dict(config.ai.get("hamza") or {}))
+    if rules.brain == "claude":
+        if ai is None:
+            return None
+        base = ai.gateway.config
+        settings = base.model_copy(update={"models": {**base.models, Role.PROPOSER: rules.model}})
+        settings.price_for(rules.model)  # an unpriced model would dodge the daily cost cap
+        gateway = ai.gateway
+        return TradeProposer(
+            AiGateway(gateway.client, settings, gateway.budget, gateway.scrubber, clock)
+        )
+    key = secrets.get("gemini_api_key")
+    if client is None and key is None:
+        return None
+    free = ModelPrice(
+        input=Decimal(0), output=Decimal(0)
+    )  # the free tier; set real prices if billed
+    settings = AiConfig(
+        enabled=True,
+        models={**DEFAULT_MODELS, Role.PROPOSER: rules.model},
+        prices={**DEFAULT_PRICES, rules.model: free},
+    )
+    brain = client if client is not None else GeminiClient(cast(Any, key).reveal)
+    return TradeProposer(
+        AiGateway(
+            brain,
+            settings,
+            TokenBudget(settings, MemoryUsageStore()),
+            Scrubber([key.reveal()] if key else []),
+            clock,
+        )
+    )
 
 
 def _telegram(

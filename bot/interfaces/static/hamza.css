@@ -30,7 +30,14 @@ header .kill, .disarm { margin-left: auto; }
 .pnl dl div { display: flex; gap: 6px; }
 dt { color: var(--c-muted); } dd { font-weight: 600; font-variant-numeric: tabular-nums; }
 
-.trade { grid-area: trade; background: var(--c-surface); border: 1px solid var(--c-line); border-radius: var(--r-l); padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+.control { grid-area: trade; align-self: start; }
+.error { color: var(--c-live-text); font-weight: 600; padding-top: 6px; }
+.error:empty { display: none; }
+.status { font: 700 1.5rem var(--font-display); }
+.switch { width: 100%; min-height: 88px; border-radius: var(--r-l); font: 700 1.5rem var(--font-display); }
+.switch.on { background: var(--c-accent); color: var(--c-on-accent); }
+.switch.off { background: var(--c-live); color: var(--c-on-live); }
+.trade { background: var(--c-surface); border: 1px solid var(--c-line); border-radius: var(--r-l); padding: 14px; display: flex; flex-direction: column; gap: 10px; }
 .head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; }
 .sym { font: 700 1.5rem var(--font-display); }
 .side { font-weight: 700; }
@@ -89,7 +96,8 @@ dialog .plain { border-radius: var(--r-m); }
     grid-template-rows: auto auto minmax(0, 1fr) auto;
     grid-template-areas: "top top top" "pnl pnl pnl" "pos trade think" "foot foot foot"; }
   .big { font-size: 3.25rem; }
-  .trade { align-self: start; padding: 22px; gap: 18px; max-height: 100%; overflow: auto; }
+  .control { max-height: 100%; overflow: auto; }
+  .trade { padding: 22px; gap: 18px; }
   .lower { display: contents; }
   .tabs { display: none; }
   .pane { display: block; }

@@ -1,43 +1,71 @@
 # The Hamza desk
 
-One screen at `/hamza` on the dashboard. It works in **paper mode** unless you opt in to live, below.
+One screen at `/hamza` on the dashboard. A big switch turns **auto trading** ON or OFF. While it is ON, an AI model
+looks at the listed instruments and trades on its own. Nobody approves each trade.
 
-1. Claude (Opus 5.6) reads the latest prices for one instrument and either passes or suggests one trade with a reason, entry, stop
-   and target. It cannot choose a size, send an order or change the mode.
-2. The Risk Engine sizes the idea and checks it. A refused idea is shown in the feed and cannot be approved.
-3. You press **Approve** or **Skip**. Approving runs the Risk Engine again with fresh prices, then sends once.
-4. **Kill** offers Freeze (no new orders) or Close everything. Re-arming is done on the main dashboard.
+- **OFF** works at once. No new trades, and entry orders that have not filled are cancelled. Open positions keep their stops
+  and targets. **Kill** is the separate emergency control (freeze, or close everything).
+- **The Risk Engine** sizes every trade and can veto it. The AI cannot choose a size or change the mode.
+- **Every trade is explained** in the feed (size, entry, stop, target, money at risk and why) and recorded in the journal.
+- An entry that has not filled after 15 minutes is cancelled.
+- The desk starts OFF, also after a restart. It can never switch itself on.
 
-An unanswered idea expires after 15 minutes. Nothing here promises a profit.
+## The stops
+
+| Stop | Default | Setting |
+| --- | --- | --- |
+| Loss in one day | 2% | `daily_loss_limit_pct` |
+| Risk on one trade | 1% at most | `max_risk_per_trade_pct` |
+| Losses in a row | 3 | `max_losses_in_a_row` |
+
+The two percentages are ceilings the desk checks against the Risk Engine's own limits: if the engine allows more, the desk
+will not switch on. Sizing comes from the engine. Its default risk per trade is 0.5%. To risk 1%, set it on the main
+dashboard (Safety). The engine also halves size during its ramp-up days on a new live account.
+
+The daily stop blocks **new** trades. Open positions, fast markets and price gaps can lose more than that.
+
+## The brain
+
+| `brain` | Default model | Key (secret) | Looks every |
+| --- | --- | --- | --- |
+| `gemini` (default) | `gemini-3.5-flash-lite` | `gemini_api_key` | 10 minutes |
+| `claude` | `claude-opus-5-6` | `anthropic_api_key` | 30 minutes |
+
+Change `brain` (and optionally `model`, `every_minutes`) and restart. The feed names the model behind each decision.
+If the key is missing, the quota is used up or the provider fails, no new trade is opened.
+
+**Gemini's free tier.** Google does not publish its limits; they show in AI Studio for your own project. Third-party
+measurements from late 2026 found about 500 requests a day for the Flash-Lite models and 20 a day for
+`gemini-3.8-flash` (which would need `every_minutes: 90`). Google's terms say free-tier prompts and answers may be used to
+improve its products and read by people. The desk sends only the symbol and market prices. The terms also require a paid
+tier if the software is offered to users in the EEA, Switzerland or the UK, and require users to be 18 or older.
 
 ## Turning it on
 
-Add an Anthropic API key as the secret `anthropic_api_key`, use `mode: paper`, turn on the dashboard, connect a broker that has a
-paper or test account and list the instruments on it, then:
+Add the key for your brain as a secret, use `mode: paper`, turn on the dashboard, connect a broker that has a paper or test
+account and list the instruments on it, then:
 
 ```yaml
 ai:
   enabled: true
-  hamza: {instruments: ["BINANCE:BTC/USDT"], timeframe: 1h, every_minutes: 15, account: binance-paper}
+  hamza: {brain: gemini, instruments: ["BINANCE:BTC/USDT"], timeframe: 1h, account: binance-paper}
 ```
-
-Each look is one paid API call, within the AI layer's daily cost cap (5 USD by default).
 
 ## Live mode (real money)
 
-Off unless you add `live` with a daily loss limit. There is no default limit, and `account` must be named:
+Add `live: true` and name the account:
 
 ```yaml
-  hamza: {instruments: ["BINANCE:BTC/USDT"], account: binance-live, live: {daily_loss_limit_pct: 1}}
+  hamza: {instruments: ["BINANCE:BTC/USDT"], account: binance-live, live: true}
 ```
 
-The bot itself must be in live mode (with its usual 2FA and start-up checks). Then:
+The bot itself must be in live mode (with its usual 2FA and start-up checks). A person then arms the desk with an
+authenticator code, which also switches it on. It stays armed across days. A restart, a mode change, any use of the kill
+switch, the daily loss stop or the losses-in-a-row stop ends it, and a person has to arm it again.
 
-- The desk starts **off**. A person arms it with an authenticator code. The AI cannot.
-- Every live trade needs a person's approval and another authenticator code. A code works once, so wait for the next one.
-- Arming ends at the end of the trading day, on restart, on a mode change and after any use of the kill switch.
-- The desk refuses to work while the Risk Engine's daily loss limit is higher than yours. Lower it on the main dashboard
-  (Safety) first. The Risk Engine then stops new trades once the day's loss reaches it.
+## AI cost
 
-The limit stops **new** trades. Open positions, fast markets and price gaps can lose more than the limit.
+The free Gemini tier costs nothing. With `claude`, each look is a paid call: every 30 minutes is 48 a day, roughly 2 to
+3 USD (an estimate, not measured), and the AI layer stops these looks at 80% of `daily_cost_cap_usd` (5 USD by default).
+
 Nothing here promises a profit. You can lose money.

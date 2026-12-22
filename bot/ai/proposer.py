@@ -43,6 +43,7 @@ class ProposalInput:
 class TradeProposer:
     def __init__(self, gateway: AiGateway, *, timeout: float = 90.0) -> None:
         self.gateway, self.timeout = gateway, timeout
+        self.last_model = gateway.config.model_for(Role.PROPOSER)  # who made the last decision
 
     async def propose(self, inp: ProposalInput) -> ProposalOutput:
         """Raises the gateway's errors or ``MalformedOutput``: both mean "no idea"."""
@@ -53,4 +54,5 @@ class TradeProposer:
             max_tokens=8000,  # thinking counts against this
             timeout=self.timeout,
         )
+        self.last_model = result.model or self.gateway.config.model_for(Role.PROPOSER)
         return parse_output(ProposalOutput, result.text)

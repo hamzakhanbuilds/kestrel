@@ -148,14 +148,6 @@ class ScopeBody(_Strict):
     target: str | None = Field(default=None, max_length=40)
 
 
-class IdeaBody(_Strict):
-    idea_id: str = Field(max_length=20)
-
-
-class ApproveBody(IdeaBody):
-    code: str | None = Field(default=None, max_length=10)  # LIVE needs it
-
-
 class ArmBody(_Strict):
     code: str = Field(max_length=10)
 
@@ -853,24 +845,16 @@ def create_dashboard(
     async def hamza_state(_: Session = Depends(current)) -> Any:
         return jsonable(run(need_desk().state))
 
-    @app.post("/api/hamza/think")
-    async def hamza_think(_: Session = Depends(writer)) -> Any:
-        await arun(need_desk().think)
-        return jsonable(run(need_desk().state))
-
-    @app.post("/api/hamza/skip")
-    async def hamza_skip(body: IdeaBody, s: Session = Depends(writer)) -> dict[str, bool]:
-        run(lambda: need_desk().skip(body.idea_id, by=s.user))
+    @app.post("/api/hamza/on")
+    async def hamza_on(s: Session = Depends(writer)) -> dict[str, bool]:
+        run(lambda: need_desk().on(by=s.user, source=source()))
         return {"ok": True}
 
-    @app.post("/api/hamza/approve")
-    async def hamza_approve(body: ApproveBody, s: Session = Depends(writer)) -> Any:
+    @app.post("/api/hamza/off")
+    async def hamza_off(s: Session = Depends(writer)) -> dict[str, bool]:
         desk = need_desk()
-        return jsonable(
-            await arun(
-                lambda: desk.approve(body.idea_id, by=s.user, source=source(), code=body.code)
-            )
-        )
+        await arun(lambda: desk.off(by=s.user, source=source()))
+        return {"ok": True}
 
     @app.post("/api/hamza/arm")
     async def hamza_arm(body: ArmBody, s: Session = Depends(writer)) -> dict[str, bool]:
@@ -879,7 +863,8 @@ def create_dashboard(
 
     @app.post("/api/hamza/disarm")
     async def hamza_disarm(s: Session = Depends(writer)) -> dict[str, bool]:
-        run(lambda: need_desk().disarm(by=s.user, source=source()))
+        desk = need_desk()
+        await arun(lambda: desk.disarm(by=s.user, source=source()))
         return {"ok": True}
 
     @app.get("/api/instruments")

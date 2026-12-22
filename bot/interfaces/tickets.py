@@ -34,15 +34,15 @@ from bot.risk.switch_state import KillSwitchState
 from bot.risk.system import RiskSystem
 from bot.risk.twofactor import ReArmAuthorizer
 
-__all__ = ["LIVE_CODE_REFUSED", "TICKET_TTL", "TicketError", "TradeTickets", "basket_view"]
+__all__ = ["TICKET_TTL", "TicketError", "TradeTickets", "basket_view"]
 
 TICKET_TTL = timedelta(seconds=90)
-LIVE_CODE_REFUSED = "a LIVE order needs a fresh authenticator code"
 MAX_IDEA_SHARE_PCT = Decimal(
     25
 )  # one idea putting more than this share of total equity to work draws a warning
 _HUNDRED = Decimal(100)
 STRATEGY_ID = "manual"
+DESK_STRATEGY_ID = "ai_hamza"  # the only tickets that may go without a per-order code
 
 
 class TicketError(RuntimeError):
@@ -363,14 +363,29 @@ class TradeTickets:
         authorizer: ReArmAuthorizer,
         sequential: bool = False,
     ) -> dict[str, Any]:
+        ticket = self._take(ticket_id, user)
+        if ticket.live and not (code and authorizer.verify(user, code, self._clock.now())):
+            raise TicketError("a LIVE order needs a fresh authenticator code")
+        return await self._submit(ticket, sequential=sequential)
+
+    async def send_from_desk(self, ticket_id: str, *, user: str) -> dict[str, Any]:
+        """For the Hamza desk, where a person's arming stands in for a code per order.  Not reachable
+        from any web route, and it refuses every ticket the desk did not build."""
+        ticket = self._take(ticket_id, user)
+        if ticket.signal.strategy_id != DESK_STRATEGY_ID:
+            raise TicketError("only the desk's own trades can be sent without a code")
+        return await self._submit(ticket)
+
+    def _take(self, ticket_id: str, user: str) -> _Ticket:
         self._purge()
         ticket = self._tickets.pop(ticket_id, None)  # single use, whatever happens next
         if ticket is None:
             raise TicketError("that ticket has expired or was already used: preview it again")
         if ticket.user != user:
             raise TicketError("that ticket belongs to someone else")
-        if ticket.live and not (code and authorizer.verify(user, code, self._clock.now())):
-            raise TicketError(LIVE_CODE_REFUSED)
+        return ticket
+
+    async def _submit(self, ticket: _Ticket, *, sequential: bool = False) -> dict[str, Any]:
         try:
             basket = await self._baskets.submit(
                 ticket.signal,
