@@ -1,0 +1,7 @@
+.gradle/
+build/
+local.properties
+# signing keys and test certificates are never committed
+*.jks
+*.keystore
+app/src/debug/res/raw/*.pem
