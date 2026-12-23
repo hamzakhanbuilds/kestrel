@@ -147,11 +147,12 @@ async function showApp(session) {
   timer = setInterval(() => { if (!document.hidden) refresh(); }, 5000);
 }
 
-// A bot with no AI brain yet asks for one right after the first sign-in. "Skip for now" is remembered.
+// A bot with no AI brain yet asks for one right after sign-up, and once more if the broker came later
+// and the chosen brain still has to be started. "Skip for now" is remembered.
 async function offerBrain() {
   if (localStorage.getItem("brain-skipped")) return;
   const found = await api("/api/brain").catch(() => null);  // not offered on every installation
-  if (found && !found.current.enabled && found.accounts.length) location.assign("/brain?first=1");
+  if (found?.available && !found.current.enabled && (found.accounts.length || !found.current.chosen)) location.assign("/brain?first=1");
 }
 
 // Loaded on every sign-in (not only when the page opens signed in), so the list is never empty after logging in.

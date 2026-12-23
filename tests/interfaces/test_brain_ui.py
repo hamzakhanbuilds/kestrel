@@ -76,3 +76,26 @@ async def test_choose_a_brain_at_first_sign_in_and_switch(env: Env, tmp_path: Pa
         finally:
             b.close()
     site.client.close()
+
+
+async def test_a_new_computer_chooses_the_brain_before_any_broker(env: Env, tmp_path: Path) -> None:
+    rig = Rig(tmp_path, {"mode": "paper"})
+    site = build(
+        env.plane, tmp_path, require_https=False, requests_per_minute=0, brain_setup=rig.setup
+    )
+    with serve(site.client.app) as url:
+        b = Browser()
+        try:
+            first_sign_in(b, site, url, width=390)
+            connect(b, env, site, "openai", KEY)
+            b.wait("document.getElementById('said').textContent.includes('connect a practice')")
+            assert b.js("document.getElementById('back').textContent") == "Connect a broker"
+            assert b.js("document.getElementById('back').getAttribute('href')") == "/#/connect"
+            assert rig.secrets == {"openai_api_key": KEY} and "enabled" not in rig.config()["ai"]
+            b.go(url + "/", ready="!document.getElementById('logout').classList.contains('hidden')")
+            b.js("new Promise(r => setTimeout(r, 500))")
+            assert b.js("location.pathname") == "/"  # chosen, so not asked again before a broker
+            assert not b.errors, b.errors
+        finally:
+            b.close()
+    site.client.close()

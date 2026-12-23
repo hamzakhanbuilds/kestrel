@@ -27,6 +27,7 @@ legend + * { clear: both; }
 .setup .code { font: 300 var(--t-l) var(--font-mono); letter-spacing: .4em; text-align: center; }
 details { border-top: 1px solid var(--c-line-soft); border-bottom: 1px solid var(--c-line-soft); }
 summary { cursor: pointer; min-height: var(--target); align-content: center; }
+#trading { display: grid; gap: var(--s-3); }
 details[open] { display: grid; gap: var(--s-3); padding-bottom: var(--s-3); }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-3); }
 .primary { background: var(--c-accent); border-color: var(--c-accent); color: var(--c-on-accent); font-weight: 600; letter-spacing: .08em; }
