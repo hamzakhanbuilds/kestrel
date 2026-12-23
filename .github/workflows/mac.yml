@@ -1,0 +1,36 @@
+name: Mac app
+
+on:
+  pull_request:
+    paths: ["bot/**", "desktop/**", "uv.lock", ".github/workflows/mac.yml"]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mac-app:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - name: Install the bot and start its command line
+        run: |
+          uv sync --frozen --extra all --no-dev
+          uv run --no-sync kestrel --help
+      - name: Build Kestrel Desk
+        working-directory: desktop
+        run: |
+          npm ci
+          npm run build
+      - name: Check the app bundle
+        run: |
+          app="desktop/src-tauri/target/release/bundle/macos/Kestrel Desk.app"
+          test -x "$app/Contents/MacOS/"*
+          codesign --verify --deep "$app"
