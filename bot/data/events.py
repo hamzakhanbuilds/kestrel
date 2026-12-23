@@ -61,7 +61,7 @@ class MarketEvent(BaseModel):
     impact: EventImpact = EventImpact.HIGH
     markets: frozenset[str] = Field(default_factory=frozenset)  # exchange codes; empty = global
     instrument_keys: frozenset[str] = Field(default_factory=frozenset)  # e.g. earnings
-    # the event occupies [ts, ts + duration]: an unfixed release minute, or a stretch of unknown dates
+    # occupies [ts, ts + duration]: an unfixed release minute, or a stretch of unknown dates
     duration_minutes: int = Field(default=0, ge=0, le=366 * 24 * 60)
     source: str | None = None
 

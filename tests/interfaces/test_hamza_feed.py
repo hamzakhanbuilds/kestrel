@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -22,7 +23,8 @@ async def test_a_look_and_its_reason_survive_a_restart(env: Env, tmp_path: Path)
     said = desk.state()["feed"][0]
     again, _ = desk_for(env, PASS, feed=FeedStore(path))
     assert again.state()["feed"][0] == said and "nothing here" in said["text"]
-    assert path.stat().st_mode & 0o077 == 0
+    if sys.platform != "win32":  # Windows has no POSIX file modes
+        assert path.stat().st_mode & 0o077 == 0
 
 
 def test_a_damaged_line_is_skipped_and_the_file_stays_small(tmp_path: Path) -> None:
