@@ -147,6 +147,11 @@ ul,ol{list-style:none}
 .hsoon{position:absolute;left:50%;transform:translateX(-50%);top:69.1rem;display:flex;gap:.8rem;white-space:nowrap}
 .hsoon .soon{min-height:2.7rem;padding:0 1.3rem;font-size:1.05rem}
 .btn{display:inline-flex;align-items:center;min-height:44px;padding:0 22px;border-radius:99px;font-size:15px;font-weight:600;background:var(--gold);color:#231705}
+.vid{position:relative;margin-top:40px;border:1px solid var(--line);border-radius:14px;overflow:hidden;background:#000}
+.vid video{display:block;width:100%;height:auto;aspect-ratio:16/9}
+#tutplay{position:absolute;left:4%;top:52%;display:inline-flex;align-items:center;gap:10px;min-height:52px;padding:0 26px;border:0;border-radius:99px;background:var(--gold);color:#231705;font:600 16px/1 "Inter",system-ui,sans-serif;cursor:pointer;box-shadow:0 8px 30px rgba(0,0,0,.55)}
+#tutplay[hidden]{display:none}
+#tutplay svg{width:12px;height:12px;fill:currentColor}
 .page .end{padding-bottom:64px}
 .risk{margin-top:64px;padding-top:24px;border-top:1px solid var(--line);color:var(--mid);font-size:14px;max-width:64em}
 
@@ -172,5 +177,6 @@ ul,ol{list-style:none}
   .page section{padding-top:72px}
   .hsoon{top:13.2rem;left:1.6rem;right:1.6rem;transform:none;flex-wrap:wrap;gap:6px}
   .hsoon .soon{min-height:32px;padding:0 10px;font-size:12px}
+  #tutplay{left:50%;top:50%;transform:translate(-50%,-50%);min-height:44px;padding:0 18px;font-size:14px;white-space:nowrap}
 }
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{animation:none!important;transition:none!important}}

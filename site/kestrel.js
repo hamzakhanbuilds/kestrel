@@ -400,7 +400,7 @@ rail.addEventListener('pointerdown', e => { scrub = true; rail.setPointerCapture
 rail.addEventListener('pointermove', e => { if (scrub) railX(e); });
 rail.addEventListener('pointerup', () => scrub = false); rail.addEventListener('pointercancel', () => scrub = false);
 rail.addEventListener('keydown', e => { const d = {ArrowLeft:-.5, ArrowRight:.5}[e.key]; if (d) { e.preventDefault(); seekTo(playT + d); } });
-addEventListener('keydown', e => { if (e.code === 'Space' && scrollY < H / 2 && !e.target.closest('button,a')) { e.preventDefault(); $('play').click(); } });
+addEventListener('keydown', e => { if (e.code === 'Space' && scrollY < H / 2 && !e.target.closest('button,a,video')) { e.preventDefault(); $('play').click(); } });
 
 /* ---------- frame ---------- */
 const S = {}, tmp = V(0, 0, 0);
@@ -540,3 +540,9 @@ if (flow && !still) {
   dot.setAttribute('aria-hidden', 'true'); flow.append(dot);
   dot.animate(matchMedia('(max-width:820px)').matches ? [{top:'0%'}, {top:'90%'}] : [{left:'0%'}, {left:'80%'}], {duration:4200, iterations:Infinity, easing:'ease-in-out'});
 }
+
+/* ---------- tutorial video ---------- */
+const tut = document.getElementById('tut'), tutplay = document.getElementById('tutplay');
+tutplay.hidden = false;
+tutplay.addEventListener('click', () => { tut.focus(); tut.play().catch(() => {}); });
+tut.addEventListener('play', () => { tutplay.hidden = true; });
