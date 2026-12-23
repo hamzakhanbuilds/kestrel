@@ -35,6 +35,22 @@ Only trades closed after you say yes are sent. Add `--history` to `share on` to 
 bot is running, about once a minute; if the monitor is off, the trades are sent when it is back. Run these from the folder you
 run the bot from, so they read the same `config.yaml`. In Docker, run them inside the bot's container.
 
+## Tester: trading with real money (optional)
+
+A tester may run live on their own bot and their own broker account. It is their decision: nothing in sharing or in the monitor
+can arm, switch on, stop or change their bot. The safeguards are the same as for anyone:
+
+* **License.** Live mode needs a license the owner issued for that computer (see [licensing](licensing.md)); paper does not.
+  The tester sends the result of `uv run bot fingerprint` and saves the license as `license.key` in the bot's data folder.
+* **Authenticator (2FA).** The tester enrols their own with `uv run bot auth NAME`. Switching to live and arming the desk both
+  ask for a current code.
+* **Risk limits.** The Risk Engine checks every order against the signed limits, never above the license's ceilings.
+* **ON/OFF and Kill.** Both are on the tester's own screen. Kill, the daily loss stop, three losses in a row, a restart or a mode
+  change end the arming, and a person has to arm again.
+* **Desk rules.** The survival budget and a passing backtest are required (see [the Hamza desk](hamza-desk.md)).
+
+Real money can be lost. Nothing here promises a profit.
+
 ## Owner (Hamza): run the monitor
 
 One-time setup on your Mac or Windows PC:
@@ -55,6 +71,12 @@ Run the monitor and open <http://127.0.0.1:8791>:
 ```bash
 uv run python -m bot.monitor run
 ```
+
+The monitor only shows what was sent. To stop a tester's live trading you have to ask them: it has no button and no connection
+that could do it.
+
+For testers who want to trade live, you also issue each one a license (`tools/seller/licensectl`, see
+[licensing](licensing.md)), and the copy they run must include your license **public** key. Keep the private key off GitHub.
 
 Other commands: `testers` (who has sent and when), `revoke NAME` (stop accepting), `remove NAME` (also delete their trades).
 To stop being reachable: `tailscale funnel --https=10000 off`.
