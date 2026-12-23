@@ -286,3 +286,23 @@ async def test_a_model_on_this_computer_is_found_and_connected(tmp_path: Path) -
         rig, provider="local", model="llama-small", base_url=found["base_url"], api_key=""
     )
     assert rig.config()["ai"]["hamza"]["base_url"] == "http://localhost:11434/v1"
+
+
+async def test_a_brain_can_be_connected_before_any_broker(tmp_path: Path) -> None:
+    rig = Rig(tmp_path, {"mode": "paper"}, live=True)
+    token = (await rig.tested())["pending"]
+    nothing = {"account": "", "instruments": [], "timeframe": "", "accepted_terms": True}
+    done = rig.setup.save(user="owner", pending=token, **nothing)
+    assert done["needs_broker"] and rig.applied == 0
+    ai = rig.config()["ai"]
+    assert "enabled" not in ai and "account" not in ai["hamza"]
+    now = rig.setup.options()["current"]
+    assert now["chosen"] and not now["enabled"]
+
+    broker = {"name": "practice", "instruments": ["BINANCE:BTC/USDT"]}
+    rig.path.write_text(yaml.safe_dump({**rig.config(), "brokers": [broker]}))
+    assert not rig.setup.use(user="owner", provider=ai["hamza"]["brain"]).get("needs_broker")
+    ai = rig.config()["ai"]
+    assert ai["enabled"] and ai["hamza"]["account"] == "practice"
+    assert ai["hamza"]["instruments"] == ["BINANCE:BTC/USDT"]
+    assert rig.applied == 1 and "live" not in ai["hamza"]

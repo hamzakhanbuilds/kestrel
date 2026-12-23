@@ -7,8 +7,8 @@ machine except to the service you pick.
 
 No Terminal and no config file is needed.
 
-1. Sign in to the dashboard. The first time, **Choose your AI brain** opens by itself; you can skip it. Later, open it
-   from **Connect or switch AI brain** at the bottom of `/hamza`, or go to `/brain`.
+1. Create your account or sign in. While no brain is set up, **Choose your AI brain** opens by itself; you can skip it.
+   Later, open it from **Connect or switch AI brain** at the bottom of `/hamza`, or go to `/brain`.
 2. Press **Connect** beside a service, paste your key, read the note about its terms, tick the box, enter your
    authenticator code and press **Test and use**. One small request is sent. Nothing is saved unless it works.
 3. That brain is used straight away. No restart.
@@ -16,8 +16,9 @@ No Terminal and no config file is needed.
 Switch back to a brain you connected before with **Use**. Brains can only be changed while the desk is OFF, and changing
 one never switches the desk on, arms live trading or changes a Risk Engine limit.
 
-The model, its price, the account and the instruments are under **Model, cost and what it trades**. Connect a practice
-account for your broker first (Connect a broker on the dashboard, or `bot setup`).
+The model, its price, the account and the instruments are under **Model, cost and what it trades**. A brain can be
+connected before any broker. Then connect a practice account (Connect a broker on the dashboard, or `bot setup`), sign
+in again and press **Use** beside the brain to start it on that account.
 
 | Service | Suggested model | Secret name |
 | --- | --- | --- |
