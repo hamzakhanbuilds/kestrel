@@ -124,7 +124,7 @@
   --e-3: 0 -6px 30px -8px rgba(0, 0, 0, .70);
 }
 
-/* The Hamza desk has its own grade: graphite, ivory and champagne gold. Red stays for Kill and losses. */
+/* The desk and the dashboard share one grade: graphite, ivory and champagne gold. Red stays for Kill and losses. */
 :root[data-desk] {
   --c-bg: #0C0C0E;
   --c-surface: #131316;
@@ -141,6 +141,15 @@
   --c-freeze: #CDB176;
   --c-on-freeze: #17130A;
   --c-scrim: rgba(0, 0, 0, .7);
+  --c-ember: #CDB176;
+  --c-ink: #0C0C0E;
+  --c-ink-2: #131316;
+  --c-on-ink: #F1ECE1;
+  --c-on-ink-muted: #9D978B;
+  --c-on-ink-line: rgba(241, 236, 225, .14);
+  --c-paper: #CDB176;
+  --c-on-paper: #17130A;
+  --c-mascot-bg: #FBF7F1;
 }
 
 @media (prefers-reduced-motion: reduce) {
