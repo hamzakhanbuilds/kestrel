@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en" data-theme="dark" data-desk>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <title>{{product_name}} desk</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/tokens.css">
+  <link rel="stylesheet" href="/static/hamza.css">
+</head>
+<body>
+  <main class="desk loading" id="desk">
+    <header>
+      <img src="/static/logo.svg" alt="" width="24" height="24">
+      <h1 class="brand">{{product_name}}</h1>
+      <span class="mode" id="mode">Connecting</span>
+      <span class="clock num" id="updated"></span>
+      <button class="disarm" id="disarm" type="button" hidden>Disarm</button>
+      <button class="kill" id="kill" type="button">Kill</button>
+    </header>
+
+    <section class="stats" aria-label="Account">
+      <div class="stat">
+        <h2>Equity</h2>
+        <p class="value num" id="equity">…</p>
+        <p class="sub" id="equity-sub"></p>
+      </div>
+      <div class="stat">
+        <h2>Today</h2>
+        <p class="value num" id="total">…</p>
+        <p class="sub num"><span id="closed"></span> <span id="open"></span></p>
+      </div>
+      <div class="stat">
+        <h2>Risk budget used</h2>
+        <p class="value num" id="risk">…</p>
+        <progress id="risk-bar" max="100" value="0" aria-label="Daily loss limit used"></progress>
+        <p class="sub" id="risk-sub"></p>
+      </div>
+      <div class="stat">
+        <h2 id="use-title">Free requests</h2>
+        <p class="value num" id="use">…</p>
+        <progress id="use-bar" max="100" value="0" aria-label="AI limit used"></progress>
+        <p class="sub" id="use-sub"></p>
+      </div>
+    </section>
+
+    <div class="control">
+      <section class="trade" id="trade" aria-label="Auto trading switch" aria-live="polite"></section>
+      <p class="error" id="error" role="alert"></p>
+      <section class="models" id="models-box" aria-label="Model">
+        <h2>Model</h2>
+        <div id="models" role="radiogroup" aria-label="Model that decides trades"></div>
+      </section>
+    </div>
+
+    <div class="tabs" role="tablist">
+      <button type="button" role="tab" aria-selected="true" data-pane="p-feed">Trades</button>
+      <button type="button" role="tab" aria-selected="false" data-pane="p-pos">Positions <span class="num" id="count">0</span></button>
+      <button type="button" role="tab" aria-selected="false" data-pane="p-chat">Chat</button>
+    </div>
+
+    <div class="middle">
+      <section class="pane" id="p-pos"><h2>Positions</h2><div class="scroll" id="positions" tabindex="0" role="region" aria-label="Open positions"></div></section>
+      <section class="pane on" id="p-feed"><h2>Trade feed</h2><ul class="scroll feed" id="feed" tabindex="0" aria-label="Trade feed"></ul></section>
+    </div>
+
+    <section class="pane chat" id="p-chat">
+      <h2>Ask the agent</h2>
+      <ul class="scroll" id="chat" tabindex="0" aria-label="Chat history"></ul>
+      <p class="error" id="chat-error" role="alert"></p>
+      <form id="ask">
+        <input id="question" maxlength="500" autocomplete="off" placeholder="Ask about a trade or the market" aria-label="Your question">
+        <button type="submit" id="send">Send</button>
+      </form>
+      <p class="fine" id="chat-note">Chat cannot trade or change limits.</p>
+    </section>
+
+    <footer id="foot">Practice money only. Profit is never guaranteed.</footer>
+  </main>
+
+  <dialog id="sheet" aria-labelledby="sheet-title">
+    <h3 id="sheet-title">Stop trading</h3>
+    <p>Freeze stops new orders and keeps your positions. Close everything also sells or buys back every open position.</p>
+    <button type="button" class="freeze" data-kill="freeze">Freeze</button>
+    <button type="button" class="kill" data-kill="flatten">Close everything</button>
+    <button type="button" class="plain" data-kill="">Keep running</button>
+  </dialog>
+  <script type="module" src="/static/hamza.js"></script>
+</body>
+</html>

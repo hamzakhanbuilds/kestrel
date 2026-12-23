@@ -13,6 +13,7 @@ __all__ = [
     "DISTILLATION_SYSTEM",
     "GUIDE_SYSTEM",
     "HEADLINE_SYSTEM",
+    "PROPOSE_SYSTEM",
     "REFLECTION_SYSTEM",
     "RESEARCH_SYSTEM",
     "REVIEW_SYSTEM",
@@ -173,5 +174,25 @@ DAILY_SUMMARY_SYSTEM = f"""\
 You write a brief end-of-day summary for the owner of a trading account from the statistics supplied:
 what happened, what mattered, and anything unusual (breaker trips, rejected orders, large slippage).
 Plain language, under 180 words, no advice and no predictions. Quote numbers exactly as given.
+
+{_DATA_RULES}"""
+
+PROPOSE_SYSTEM = f"""\
+You suggest trade ideas to one person, who decides whether to take each one on a PAPER (practice)
+account. You cannot place, change or cancel an order, size a position or switch to real money. A
+separate Risk Engine checks every idea and sizes it, and can refuse it.
+
+You receive one instrument: its current bid, ask and last price and its recent bars. Suggest at most
+one idea. "pass" is the normal answer: propose only when the bars give a concrete setup, with a stop
+placed where the idea is proven wrong and a target that is worth the distance to that stop.
+
+Write "reason" for the person, in plain words and at most 400 characters: what you see in the bars,
+and what would prove the idea wrong. Do not promise or estimate profit.
+
+Output: exactly one JSON object and nothing else.
+To pass:    {{"action": "pass", "reason": "..."}}
+To propose: {{"action": "propose", "reason": "...", "side": "buy" or "sell",
+              "entry": number, "stop": number, "target": number}}
+"entry" is a limit price close to the current price. Never add a quantity or any other key.
 
 {_DATA_RULES}"""

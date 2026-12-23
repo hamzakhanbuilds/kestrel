@@ -51,6 +51,7 @@ from bot.interfaces.auth import (
 from bot.interfaces.connect import BrokerConnector, ConnectError
 from bot.interfaces.explain import describe_preflight
 from bot.interfaces.guide import Guide
+from bot.interfaces.hamza_agent import ChatError
 from bot.interfaces.metrics import CONTENT_TYPE as METRICS_TYPE
 from bot.interfaces.metrics import render_metrics
 from bot.interfaces.pdf_reports import write_report_pdf
@@ -64,6 +65,9 @@ __all__ = ["DashboardConfig", "create_dashboard", "serve"]
 STATIC = Path(__file__).parent / "static"
 CONTENT_TYPES = {
     "index.html": "text/html; charset=utf-8",
+    "hamza.html": "text/html; charset=utf-8",
+    "hamza.css": "text/css; charset=utf-8",
+    "hamza.js": "text/javascript; charset=utf-8",
     "app.js": "text/javascript; charset=utf-8",
     "style.css": "text/css; charset=utf-8",
     "tokens.css": "text/css; charset=utf-8",
@@ -143,6 +147,18 @@ class ScopeBody(_Strict):
 
     scope: Literal["account", "broker", "all"]
     target: str | None = Field(default=None, max_length=40)
+
+
+class ArmBody(_Strict):
+    code: str = Field(max_length=10)
+
+
+class BrainBody(_Strict):
+    brain: str = Field(max_length=20)
+
+
+class ChatBody(_Strict):
+    text: str = Field(max_length=500)
 
 
 class TicketBody(_Strict):
@@ -311,7 +327,7 @@ def create_dashboard(
         )
 
     pages = {name: (STATIC / name).read_bytes() for name in CONTENT_TYPES}
-    for templated in ("index.html", "design.html"):
+    for templated in ("index.html", "design.html", "hamza.html"):
         pages[templated] = pages[templated].replace(
             b"{{product_name}}", html.escape(cfg.product_name).encode()
         )
@@ -405,6 +421,11 @@ def create_dashboard(
     async def index(request: Request) -> Response:
         return page("index.html", request)
 
+    @app.get("/hamza", include_in_schema=False)
+    async def hamza_screen(request: Request) -> Response:
+        """The one-screen desk. The page holds no data; every read behind it needs a sign-in."""
+        return page("hamza.html", request)
+
     @app.get("/design", include_in_schema=False)
     async def design(request: Request) -> Response:
         """The component gallery (Task 8). Static and illustrative only: it reads no account data."""
@@ -458,7 +479,7 @@ def create_dashboard(
 
     @app.get("/static/{name}", include_in_schema=False)
     async def static(name: str, request: Request) -> Response:
-        if name not in pages or name in ("index.html", "design.html"):
+        if name not in pages or name in ("index.html", "design.html", "hamza.html"):
             raise HTTPException(404, "not found")
         return page(name, request)
 
@@ -820,6 +841,54 @@ def create_dashboard(
                 )
             )
         }
+
+    # ------------------------------------------------------------------ the Hamza desk
+    def need_desk() -> Any:
+        if plane.hamza is None:
+            raise HTTPException(
+                501, "The Hamza screen is off. Turn on `ai` and `ai.hamza` in the configuration."
+            )
+        return plane.hamza
+
+    @app.get("/api/hamza")
+    async def hamza_state(_: Session = Depends(current)) -> Any:
+        return jsonable(run(need_desk().state))
+
+    @app.post("/api/hamza/on")
+    async def hamza_on(s: Session = Depends(writer)) -> dict[str, bool]:
+        run(lambda: need_desk().on(by=s.user, source=source()))
+        return {"ok": True}
+
+    @app.post("/api/hamza/off")
+    async def hamza_off(s: Session = Depends(writer)) -> dict[str, bool]:
+        desk = need_desk()
+        await arun(lambda: desk.off(by=s.user, source=source()))
+        return {"ok": True}
+
+    @app.post("/api/hamza/arm")
+    async def hamza_arm(body: ArmBody, s: Session = Depends(writer)) -> dict[str, bool]:
+        run(lambda: need_desk().arm(body.code, by=s.user, source=source()))
+        return {"ok": True}
+
+    @app.post("/api/hamza/brain")
+    async def hamza_brain(body: BrainBody, s: Session = Depends(writer)) -> dict[str, bool]:
+        run(lambda: need_desk().set_brain(body.brain, by=s.user, source=source()))
+        return {"ok": True}
+
+    @app.post("/api/hamza/chat")
+    async def hamza_chat(body: ChatBody, s: Session = Depends(writer)) -> dict[str, bool]:
+        desk = need_desk()
+        try:
+            await arun(lambda: desk.ask(body.text))
+        except ChatError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        return {"ok": True}
+
+    @app.post("/api/hamza/disarm")
+    async def hamza_disarm(s: Session = Depends(writer)) -> dict[str, bool]:
+        desk = need_desk()
+        await arun(lambda: desk.disarm(by=s.user, source=source()))
+        return {"ok": True}
 
     @app.get("/api/instruments")
     async def instruments(q: str = "", _: Session = Depends(current)) -> Any:

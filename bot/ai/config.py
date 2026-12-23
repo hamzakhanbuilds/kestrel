@@ -21,6 +21,7 @@ class Role(StrEnum):
     GUIDE = "guide"  # the Easy Mode guide: explanations and chat (Task 8)
     RECAP = "recap"  # the longer "walk me through today" summary (Task 8)
     DISTILLATION = "distillation"
+    PROPOSER = "proposer"  # the Hamza desk: suggests a trade, and can never send one
 
     @property
     def essential(self) -> bool:
@@ -50,11 +51,15 @@ DEFAULT_MODELS: dict[Role, str] = {
     Role.TRADE_REVIEW: "claude-sonnet-5-5",
     Role.REFLECTION: "claude-sonnet-5-5",
     Role.DISTILLATION: "claude-opus-5-5",
+    Role.PROPOSER: "claude-opus-5-6",
 }
 DEFAULT_PRICES: dict[str, ModelPrice] = {
     "claude-haiku-4-5-20251001": ModelPrice(input=Decimal(1), output=Decimal(5)),
     "claude-sonnet-5-5": ModelPrice(input=Decimal(2), output=Decimal(10)),
     "claude-opus-5-5": ModelPrice(
+        input=Decimal(4), output=Decimal(20), cache_read_multiplier=Decimal("0.05")
+    ),
+    "claude-opus-5-6": ModelPrice(
         input=Decimal(4), output=Decimal(20), cache_read_multiplier=Decimal("0.05")
     ),
 }
@@ -69,6 +74,7 @@ DEFAULT_EFFORT: dict[Role, str | None] = {
     Role.TRADE_REVIEW: "low",
     Role.REFLECTION: "low",
     Role.DISTILLATION: "medium",
+    Role.PROPOSER: "medium",
 }
 
 

@@ -211,9 +211,9 @@ def _run(cmd: list[str], *, timeout: int = 900) -> ToolResult:
 # Advisories that cannot be fixed by upgrading, each with the reason it is safe to ship and the test that holds the
 # mitigation in place.  Anything not listed here fails the audit.
 ACCEPTED_ADVISORIES = {
-    "CVE-2026-104874": (
-        "multidict C-extension reference leak; ccxt 4.5.85 pins multidict 6.7.1 and no newer ccxt exists; "
-        "the product selects the pure-Python implementation (tests/security/test_dependency_mitigation.py)"
+    "CVE-2026-137940": (
+        "Pillow ImageMath integer division crash; no fixed release yet; Pillow comes in through reportlab and "
+        "neither the product nor reportlab uses ImageMath. Remove this entry when a fixed Pillow ships"
     ),
 }
 

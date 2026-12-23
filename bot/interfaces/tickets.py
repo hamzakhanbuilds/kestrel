@@ -42,6 +42,7 @@ MAX_IDEA_SHARE_PCT = Decimal(
 )  # one idea putting more than this share of total equity to work draws a warning
 _HUNDRED = Decimal(100)
 STRATEGY_ID = "manual"
+DESK_STRATEGY_ID = "ai_hamza"  # the only tickets that may go without a per-order code
 
 
 class TicketError(RuntimeError):
@@ -131,7 +132,7 @@ class TradeTickets:
         self._tickets: dict[str, _Ticket] = {}
 
     # ------------------------------------------------------------------ building the signal
-    def _signal(self, form: Mapping[str, Any]) -> Signal:
+    def _signal(self, form: Mapping[str, Any], idea: tuple[str, str] | None = None) -> Signal:
         key = str(form.get("instrument_key", "")).strip()
         spec = self._oms.spec_for(key) if key else None
         if spec is None:
@@ -159,9 +160,9 @@ class TradeTickets:
                 entry_price=entry,
                 stop_price=stop,
                 target_price=target,
-                strategy_id=STRATEGY_ID,
+                strategy_id=idea[0] if idea else STRATEGY_ID,
                 strategy_version="1",
-                reason="manual ticket",
+                reason=idea[1] if idea else "manual ticket",
                 created_at=self._clock.now(),
             )
         except ValueError as exc:
@@ -220,8 +221,14 @@ class TradeTickets:
 
     # ------------------------------------------------------------------ preview
     def preview(
-        self, form: Mapping[str, Any], accounts: Sequence[str], *, user: str
+        self,
+        form: Mapping[str, Any],
+        accounts: Sequence[str],
+        *,
+        user: str,
+        idea: tuple[str, str] | None = None,
     ) -> dict[str, Any]:
+        """``idea`` is ``(strategy id, reason)`` when the trade was not typed by a person."""
         if not accounts:
             raise TicketError("choose at least one account to send to")
         if len(set(accounts)) != len(accounts):
@@ -232,7 +239,7 @@ class TradeTickets:
         modes = {self._registry.get(a).mode for a in accounts}
         if len(modes) > 1:
             raise TicketError("LIVE and PAPER accounts can't be in the same trade")
-        signal = self._signal(form)
+        signal = self._signal(form, idea)
         key = signal.instrument.key
         rows: list[dict[str, Any]] = []
         total_risk = total_notional = Decimal(0)
@@ -356,17 +363,35 @@ class TradeTickets:
         authorizer: ReArmAuthorizer,
         sequential: bool = False,
     ) -> dict[str, Any]:
+        ticket = self._take(ticket_id, user)
+        if ticket.live and not (code and authorizer.verify(user, code, self._clock.now())):
+            raise TicketError("a LIVE order needs a fresh authenticator code")
+        return await self._submit(ticket, sequential=sequential)
+
+    async def send_from_desk(self, ticket_id: str, *, user: str) -> dict[str, Any]:
+        """For the Hamza desk, where a person's arming stands in for a code per order.  Not reachable
+        from any web route, and it refuses every ticket the desk did not build."""
+        ticket = self._take(ticket_id, user)
+        if ticket.signal.strategy_id != DESK_STRATEGY_ID:
+            raise TicketError("only the desk's own trades can be sent without a code")
+        return await self._submit(ticket)
+
+    def _take(self, ticket_id: str, user: str) -> _Ticket:
         self._purge()
         ticket = self._tickets.pop(ticket_id, None)  # single use, whatever happens next
         if ticket is None:
             raise TicketError("that ticket has expired or was already used: preview it again")
         if ticket.user != user:
             raise TicketError("that ticket belongs to someone else")
-        if ticket.live and not (code and authorizer.verify(user, code, self._clock.now())):
-            raise TicketError("a LIVE order needs a fresh authenticator code")
+        return ticket
+
+    async def _submit(self, ticket: _Ticket, *, sequential: bool = False) -> dict[str, Any]:
         try:
             basket = await self._baskets.submit(
-                ticket.signal, ticket.accounts, sequential=sequential, label="manual ticket"
+                ticket.signal,
+                ticket.accounts,
+                sequential=sequential,
+                label=ticket.signal.reason[:80],
             )
         except BasketError as exc:
             raise TicketError(str(exc)) from exc
