@@ -19,7 +19,10 @@ jobs:
           python-version: "3.12"
           enable-cache: true
       - run: uv sync --frozen --extra all
-      - run: uv run pytest -m "not slow" -q
+      - run: uv run pytest -m "not slow" -q --junitxml=windows-tests.xml
+      - name: List the failures on the run page
+        if: failure()
+        run: python deploy/windows/annotate.py windows-tests.xml
 
   windows-installer:
     runs-on: windows-latest
