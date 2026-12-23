@@ -100,9 +100,13 @@ export function seeDetails(sectionId) {
 
 function renderTabbar() {
   const bar = $("tabbar");
-  bar.replaceChildren(...TABS[state.mode].map((tab) => h("a", {
+  const desk = h("a", { href: "/hamza", class: "tab-desk" }, icon("running"), h("span", {}, t("tab.desk")));  // computer screens only (sidebar.css)
+  bar.replaceChildren(desk, ...TABS[state.mode].map((tab) => h("a", {
     href: tab.target.startsWith("easy:") ? "#/" + tab.id : tab.target, dataset: { tab: tab.id },
-    onclick: (e) => { if (tab.target.startsWith("easy:")) { e.preventDefault(); showEasyScreen(tab.id); window.scrollTo(0, 0); } },
+    onclick: (e) => {
+      if (tab.target.startsWith("easy:")) { if (!isAccountRoute()) { e.preventDefault(); showEasyScreen(tab.id); window.scrollTo(0, 0); } return; }
+      for (const a of bar.querySelectorAll("a")) a.setAttribute("aria-current", a === e.currentTarget ? "page" : "false");
+    },
   }, icon(tab.icon), h("span", {}, t(tab.label)))));
 }
 
@@ -193,7 +197,10 @@ export function initShell({ api, refresh, savePrefs, prefs, getPrefs, onAsk }) {
   $("kill-handle").classList.remove("hidden");
   $("tabbar").classList.remove("hidden");
   window.addEventListener("hashchange", () => { if (state.mode === "easy") showEasyScreen(currentEasyScreen()); });
-  applyMode(prefs.ui_mode || "easy");
+  // a link from the trading desk's sidebar asks for one of the Easy screens, whatever the saved mode (nothing is saved)
+  const fromDesk = new URLSearchParams(location.search).get("view") === "easy";
+  if (fromDesk) history.replaceState(null, "", location.pathname + location.hash);
+  applyMode(fromDesk ? "easy" : prefs.ui_mode || "easy");
 }
 
 export function hideShell() {

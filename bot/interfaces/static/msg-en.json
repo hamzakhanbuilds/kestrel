@@ -24,6 +24,7 @@
  "mode.easy.hint": "Plain words, the essentials",
  "mode.standard.hint": "The full dashboard",
  "mode.pro.hint": "Everything, including backtests and the journal",
+ "tab.desk": "Trading desk",
  "tab.home": "Home",
  "tab.activity": "Activity",
  "tab.learn": "Learn",
