@@ -26,7 +26,7 @@ def ensure_self_signed_certificate(
     folder = Path(directory)
     folder.mkdir(parents=True, exist_ok=True, mode=0o700)
     cert_path, key_path = folder / "dashboard.crt", folder / "dashboard.key"
-    if cert_path.exists() and key_path.exists():
+    if cert_path.exists() and key_path.exists() and not _ends_soon(cert_path):
         return cert_path, key_path
     key = ec.generate_private_key(ec.SECP256R1())
     name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, hostnames[0])])
@@ -57,3 +57,14 @@ def ensure_self_signed_certificate(
         handle.write(pem)
     cert_path.write_bytes(cert.public_bytes(serialization.Encoding.PEM))
     return cert_path, key_path
+
+
+def _ends_soon(cert_path: Path) -> bool:
+    """True when the certificate has under 30 days left, or cannot be read: a new one is made then."""
+    from cryptography import x509  # noqa: PLC0415
+
+    try:
+        cert = x509.load_pem_x509_certificate(cert_path.read_bytes())
+    except (OSError, ValueError):
+        return True
+    return cert.not_valid_after_utc - datetime.now(UTC) < timedelta(days=30)

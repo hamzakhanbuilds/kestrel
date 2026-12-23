@@ -273,11 +273,11 @@ class TestMarginAndCash:
         )
 
     def test_missing_fee_data_uses_a_buffer(self, h: Harness) -> None:
-        d = h.evaluate(ctx=h.ctx(trading_day=date(2027, 2, 1)))  # no US fee version then
+        d = h.evaluate(ctx=h.ctx(trading_day=date(2028, 2, 1)))  # no US fee version then
         assert d.approved
         tight = h.evaluate(
             h.signal(strategy_id="t"),
-            h.ctx(trading_day=date(2027, 2, 1), accounts=(h.account(cash="10500"),)),
+            h.ctx(trading_day=date(2028, 2, 1), accounts=(h.account(cash="10500"),)),
         )
         assert tight.rejected_by == "cash_settlement"  # 10,414 notional + 1 % buffer > 10,500
 

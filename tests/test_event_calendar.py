@@ -37,11 +37,21 @@ def test_the_bundled_calendar_is_generated_from_the_tool() -> None:
 
 def test_the_bundled_calendar_loads_with_sources_and_an_end_date() -> None:
     cal = StaticEventCalendar.from_yaml(BUNDLED_CALENDAR)
-    assert cal.valid_until == date(2026, 12, 31)
+    assert cal.valid_until == date(2027, 12, 31)
     events = cal.events_between(datetime(2026, 1, 1, tzinfo=UTC), datetime(2028, 1, 1, tzinfo=UTC))
     assert len(events) >= 40 and all(e.source for e in events)
     names = {e.name for e in events}
     assert {"FOMC decision", "US CPI", "RBI MPC decision", "ECB monetary policy decision"} <= names
+
+
+def test_india_is_paused_while_the_rbi_dates_are_unpublished_and_other_markets_are_not() -> None:
+    cal = StaticEventCalendar.from_yaml(BUNDLED_CALENDAR)
+    for day in (datetime(2027, 4, 1, 5, tzinfo=UTC), datetime(2027, 12, 30, 5, tzinfo=UTC)):
+        hit = active_blackout(cal, day, before=BEFORE, after=AFTER, exchange="XNSE")
+        assert hit is not None and "RBI 2027-28" in hit.name
+        assert active_blackout(cal, day, before=BEFORE, after=AFTER, exchange="XNAS") is None
+    before = datetime(2027, 3, 30, 5, tzinfo=UTC)
+    assert active_blackout(cal, before, before=BEFORE, after=AFTER, exchange="XNSE") is None
 
 
 def test_announcement_times_are_converted_across_daylight_saving() -> None:
@@ -81,16 +91,16 @@ def test_the_customer_file_is_layered_on_top_and_reread_when_it_changes(tmp_path
     at = datetime(2026, 11, 20, 14, 0, tzinfo=UTC)
     assert active_blackout(cal, at, before=BEFORE, after=AFTER, instrument_key="XNAS:AAPL") is None
     local.write_text(
-        "valid_until: '2027-06-30'\nevents:\n"
+        "valid_until: '2028-06-30'\nevents:\n"
         "  - {name: AAPL earnings, category: earnings, ts: '2026-11-20T14:00:00Z',"
         " instrument_keys: [XNAS:AAPL]}\n",
         encoding="utf-8",
     )
     hit = active_blackout(cal, at, before=BEFORE, after=AFTER, instrument_key="XNAS:AAPL")
     assert hit is not None and hit.name == "AAPL earnings"
-    assert cal.valid_until == date(2027, 6, 30)  # the later of the two ends
+    assert cal.valid_until == date(2028, 6, 30)  # the later of the two ends
     local.write_text("events: [{name: broken", encoding="utf-8")
-    assert cal.valid_until == date(2026, 12, 31)  # the broken file is ignored, the bundle stays
+    assert cal.valid_until == date(2027, 12, 31)  # the broken file is ignored, the bundle stays
     assert cal.problem and "events.yaml" in cal.problem
 
 

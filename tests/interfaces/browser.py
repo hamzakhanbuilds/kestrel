@@ -60,11 +60,11 @@ def free_port() -> int:
 
 
 @contextlib.contextmanager
-def serve(app: Any) -> Iterator[str]:
+def serve(app: Any, *, port: int | None = None) -> Iterator[str]:
     """Run an ASGI app on a free local port in a thread; yields its base URL."""
     import uvicorn  # noqa: PLC0415
 
-    port = free_port()
+    port = port or free_port()
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()

@@ -26,6 +26,7 @@ import stat
 import struct
 import sys
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -89,8 +90,10 @@ class ControlServer:
         *,
         allow_other_users: bool = False,
         requests_per_minute: int = 60,  # G-19: per-UID rate limit; 0 disables
+        login_for: Callable[[str], str] = str,
     ) -> None:
         self.plane, self.path = plane, Path(path)
+        self._login_for = login_for  # whose authenticator checks a code typed on this computer
         self._allow_other = allow_other_users
         self._rate_limiter = (
             RequestRateLimiter(max_requests=requests_per_minute)
@@ -192,6 +195,8 @@ class ControlServer:
         ):
             return {"ok": False, "error": "not allowed"}
         user = _os_user(uid)
+        if args.get("code"):
+            user = self._login_for(user)
         try:
             result = await run_op(self.plane, name, args, Caller(user, source))
         except FeatureUnavailableError as exc:

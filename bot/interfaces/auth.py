@@ -237,6 +237,19 @@ class CredentialStore:
         )
 
 
+def login_for(store: CredentialStore, name: str) -> str:
+    """The login whose authenticator a code typed on this computer belongs to.
+
+    The Terminal and the hotkey know the computer's user name, which is rarely the Kestrel login.
+    With exactly one login there is only one authenticator it can be; the code is still checked.
+    """
+    try:
+        active = [user for user, record in store.load().items() if record.get("active")]
+    except AuthError:
+        return name
+    return active[0] if len(active) == 1 and name not in active else name
+
+
 @dataclass(frozen=True)
 class Enrollment:
     user: str
