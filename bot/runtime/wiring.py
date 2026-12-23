@@ -19,11 +19,27 @@ from bot.accounts.models import ACCOUNT_COLORS
 from bot.ai.budget import MemoryUsageStore, TokenBudget
 from bot.ai.claude_cli import ClaudeCliClient
 from bot.ai.client import LlmClient
-from bot.ai.config import DEFAULT_MODELS, DEFAULT_PRICES, AiConfig, ModelPrice, Role
+from bot.ai.compatible import OPENAI_URL, CompatibleClient
+from bot.ai.config import (
+    DEFAULT_EFFORT,
+    DEFAULT_MODELS,
+    DEFAULT_PRICES,
+    AiConfig,
+    ModelPrice,
+    Role,
+)
 from bot.ai.gateway import AiGateway
 from bot.ai.gemini import GeminiClient
 from bot.ai.openrouter import FREE_ROUTER, OpenRouterClient, is_free
 from bot.ai.proposer import TradeProposer
+from bot.ai.providers import (
+    NEEDS_ADDRESS,
+    PROVIDERS,
+    UNKNOWN_PRICE,
+    XAI_URL,
+    check_base_url,
+    read_price,
+)
 from bot.ai.safety import Scrubber
 from bot.ai.service import AiService, build_ai_service
 from bot.brokers.base import BrokerAdapter
@@ -33,10 +49,17 @@ from bot.core.config import AppConfig, BrokerSettings, HeartbeatSettings
 from bot.core.enums import Mode, Timeframe
 from bot.core.instruments import Instrument
 from bot.core.journal import Journal
-from bot.core.secrets import ChainSecrets, EnvSecrets, KeyringSecrets, SecretsProvider
+from bot.core.secrets import (
+    ChainSecrets,
+    DockerSecrets,
+    EnvSecrets,
+    KeyringSecrets,
+    SecretsProvider,
+)
 from bot.data.freshness import seconds_to_timedelta
 from bot.interfaces.hamza import BRAINS, desk_rules
 from bot.interfaces.hamza_agent import Brain, MeteredClient, RequestMeter
+from bot.interfaces.hamza_guard import PricedClient
 from bot.interfaces.notify import (
     Channel,
     EmailChannel,
@@ -90,6 +113,8 @@ def _secrets(config: AppConfig) -> SecretsProvider:
             providers.append(EnvSecrets())
         elif backend == "keyring":
             providers.append(KeyringSecrets(config.secrets.keyring_service))
+        elif backend == "docker":
+            providers.append(DockerSecrets(config.secrets.docker_secrets_dir))
     return ChainSecrets(providers)
 
 
@@ -395,12 +420,29 @@ def _desk_brains(
     settings = dict(config.ai.get("hamza") or {})
     rules = desk_rules(settings)
     brains: dict[str, Brain] = {}
+    connected: Mapping[str, Any] = settings.get("connected") or {}
+    price = read_price(settings.get("price_per_million"))  # for the chosen model only
     for name, (default_model, default_minutes) in BRAINS.items():
         chosen = name == rules.brain
-        model = rules.model if chosen else default_model
+        saved = connected.get(name)  # what was entered when this one was connected
+        model = rules.model if chosen else str((saved or {}).get("model") or default_model)
         minutes = int(settings.get("every_minutes") or default_minutes)
+        if name in ("openai", "xai", "openrouter", "local", "custom"):
+            if chosen or saved:  # only listed when the owner has set it up
+                brains[name] = _own_key_brain(
+                    config,
+                    secrets,
+                    settings if chosen else dict(saved or {}),
+                    clock,
+                    name,
+                    model,
+                    minutes,
+                    client,
+                )
+            continue
         if name == "claude_code":
-            if chosen or settings.get("claude_code") is True:  # off unless the owner sets it up
+            # off unless the owner sets it up
+            if chosen or saved or settings.get("claude_code") is True:
                 brains[name] = _claude_code_brain(settings, clock, model, minutes, client)
             continue
         if name == "claude":
@@ -411,10 +453,19 @@ def _desk_brains(
                 )
                 continue
             base = ai.gateway.config
-            paid = base.model_copy(update={"models": {**base.models, Role.PROPOSER: model}})
-            paid.price_for(model)  # an unpriced model would dodge the daily cost cap
+            update: dict[str, Any] = {"models": {**base.models, Role.PROPOSER: model}}
             g = ai.gateway
-            gateway = AiGateway(g.client, paid, g.budget, g.scrubber, clock)
+            inner_claude = g.client
+            used = price if chosen else None
+            if used is None and model not in base.prices:
+                used = UNKNOWN_PRICE  # an unpriced model would dodge the daily cost cap
+            if used is not None:
+                update["prices"] = {**base.prices, model: used}
+                inner_claude = PricedClient(g.client, used)
+            if "haiku" in model:  # Haiku takes no effort setting
+                update["effort"] = {**base.effort, Role.PROPOSER: None}
+            paid = base.model_copy(update=update)
+            gateway = AiGateway(inner_claude, paid, g.budget, g.scrubber, clock)
             brains[name] = Brain(name, label, model, minutes, TradeProposer(gateway), gateway)
             continue
         label = "Gemini free"
@@ -424,14 +475,22 @@ def _desk_brains(
                 name, label, model, minutes, missing="Add the secret gemini_api_key."
             )
             continue
-        free = ModelPrice(input=Decimal(0), output=Decimal(0))  # set real prices if billed
+        # free unless the owner says what the key is billed
+        free = (price if chosen else None) or ModelPrice(input=Decimal(0), output=Decimal(0))
         cfg = AiConfig(
             enabled=True,
             models={**DEFAULT_MODELS, Role.PROPOSER: model},
             prices={**DEFAULT_PRICES, model: free},
         )
-        inner = client if client is not None else GeminiClient(cast(Any, key).reveal)
-        stand_in = _openrouter_brain(config, secrets, settings, clock, minutes)
+        inner: LlmClient = client if client is not None else GeminiClient(cast(Any, key).reveal)
+        if chosen and price is not None:
+            inner = PricedClient(inner, price)
+        # when OpenRouter is the chosen brain it is not also the stand-in
+        stand_in = (
+            None
+            if rules.brain == "openrouter"
+            else _openrouter_brain(config, secrets, settings, clock, minutes)
+        )
         if stand_in is not None:
             brains[stand_in.key] = stand_in
         meter = RequestMeter(clock, int(settings.get("free_requests_per_day") or 500))
@@ -455,9 +514,60 @@ def _desk_brains(
             TradeProposer(trading),
             chat,
             meter,
-            fallback="openrouter",
+            fallback="" if rules.brain == "openrouter" else "openrouter",
         )
     return brains
+
+
+def _own_key_brain(
+    config: AppConfig,
+    secrets: SecretsProvider,
+    settings: Mapping[str, Any],
+    clock: Clock,
+    name: str,
+    model: str,
+    minutes: int,
+    client: LlmClient | None,
+) -> Brain:
+    """The model the owner named, on their own key: OpenAI, OpenRouter or a compatible service."""
+    provider = PROVIDERS[name]
+    key = secrets.get(provider.secret)
+    if key is None and provider.key_needed and client is None:
+        return Brain(
+            name, provider.label, model, minutes, missing=f"Add the secret {provider.secret}."
+        )
+    price = read_price(settings.get("price_per_million"))
+    reveal = key.reveal if key is not None else None
+    inner: LlmClient
+    if client is not None:
+        inner = client
+    elif name == "openrouter":  # it says what each answer cost
+        inner = OpenRouterClient(cast(Any, reveal))
+    else:
+        base_url = XAI_URL if name == "xai" else OPENAI_URL
+        if name in NEEDS_ADDRESS:
+            base_url = check_base_url(str(settings.get("base_url") or ""))
+        inner = CompatibleClient(reveal, base_url=base_url, label=provider.label)
+    free = ModelPrice(input=Decimal(0), output=Decimal(0))
+    price = price or (free if name == "local" else UNKNOWN_PRICE)  # your own computer is free
+    if name != "openrouter":
+        inner = PricedClient(inner, price)
+    extra: dict[str, Any] = {}
+    if config.ai.get("daily_cost_cap_usd") is not None:
+        extra["daily_cost_cap_usd"] = config.ai["daily_cost_cap_usd"]
+    cfg = AiConfig(
+        enabled=True,
+        models={**DEFAULT_MODELS, Role.PROPOSER: model},
+        effort={**DEFAULT_EFFORT, Role.PROPOSER: None},
+        prices={**DEFAULT_PRICES, model: price},
+        **extra,
+    )
+    scrubber = Scrubber([key.reveal()] if key else [])
+    trading, chat = (
+        AiGateway(inner, cfg, TokenBudget(cfg, MemoryUsageStore()), scrubber, clock)
+        for _ in ("trading", "chat")  # chatting cannot use up what trading needs
+    )
+    return Brain(name, provider.label, model, minutes, TradeProposer(trading), chat)
 
 
 def _openrouter_brain(

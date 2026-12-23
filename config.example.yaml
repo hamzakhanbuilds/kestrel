@@ -45,6 +45,7 @@ telegram:
 seller_jurisdictions: []
 ai: {}                  # AI layer: off unless you add your own Anthropic key and set enabled: true
 # The Hamza desk (/hamza): an AI (brain: gemini or claude) trades on its own while you have it switched ON; the Risk Engine can veto.
+# Your own key and any model (openai, openrouter, custom): sign in and open /brain. See docs/own-keys.md.
 # Paper unless `live: true`, which also needs `account` and arming with your 2FA code. See docs/hamza-desk.md.
 # ai:
 #   enabled: true

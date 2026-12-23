@@ -38,9 +38,11 @@ __all__ = [
 class LlmError(RuntimeError):
     """The call failed (network, auth, overload, refusal)."""
 
-    def __init__(self, message: str, *, retryable: bool = False) -> None:
+    def __init__(self, message: str, *, retryable: bool = False, kind: str = "") -> None:
+        """``kind`` says what the owner has to do, where the answer shows it: ``billing`` (no
+        credit), ``key``, ``model``, ``limit`` or ``offline``.  Empty when it does not."""
         super().__init__(message)
-        self.retryable = retryable
+        self.retryable, self.kind = retryable, kind
         self.billed: LlmResponse | None = None  # tokens used by an answer that then failed
 
 
@@ -58,8 +60,9 @@ class LlmQuota(LlmError):
         retryable: bool = False,
         retry_after: float | None = None,
         daily: bool = False,
+        kind: str = "",
     ) -> None:
-        super().__init__(message, retryable=retryable)
+        super().__init__(message, retryable=retryable, kind=kind)
         self.retry_after, self.daily = retry_after, daily
 
 
@@ -186,7 +189,15 @@ class AnthropicClient:
         if "Timeout" in name:
             return LlmTimeout(f"{name}: {str(exc)[:200]}", retryable=True)
         retry = any(k in name for k in ("Connection", "RateLimit", "Overloaded", "InternalServer"))
-        return LlmError(f"{name}: {str(exc)[:200]}", retryable=retry)
+        kinds = {
+            "AuthenticationError": "key",
+            "PermissionDeniedError": "key",
+            "NotFoundError": "model",
+            "RateLimitError": "limit",
+            "APIConnectionError": "offline",
+        }
+        kind = "billing" if "credit balance" in str(exc).lower() else kinds.get(name, "")
+        return LlmError(f"{name}: {str(exc)[:200]}", retryable=retry, kind=kind)
 
     async def complete(self, request: LlmRequest, *, timeout: float | None = None) -> LlmResponse:
         try:

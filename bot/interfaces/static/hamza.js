@@ -74,13 +74,32 @@ async function turnOff() {
   refresh();
 }
 
+// A real-money trade that only a person can send.
+function approval(t) {
+  const field = code();
+  const level = (name, value) => h("div", {}, h("dt", {}, name), h("dd", {}, value));
+  const answer = (path, body) => act(path, { id: t.id, ...body() });
+  return h("div", { class: "approval", role: "group", "aria-label": "Trade waiting for your approval" },
+    h("h2", {}, "Waiting for your approval"),
+    h("p", { class: "order" }, `${t.side === "buy" ? "Buy" : "Sell"} ${num(t.quantity, 8)} ${symbol(t.instrument)}`),
+    h("dl", { class: "levels" }, level("Entry", price(t.entry)), level("Stop", price(t.stop)),
+      level("Target", price(t.target)), level(`At risk ${t.currency}`, num(t.risk))),
+    h("p", {}, t.reason),
+    h("p", { class: "fine" }, `Real money. From ${t.model}. Expires at ${when(t.expires_at)}.`),
+    field,
+    h("div", { class: "answer" },
+      h("button", { type: "button", class: "skip", onclick: () => answer("/api/hamza/skip", () => ({})) }, "Skip"),
+      h("button", { type: "button", class: "send", onclick: () => answer("/api/hamza/approve", () => ({ code: field.value })) }, "Approve")));
+}
+
 function panel(d) {
   const live = d.mode === "live";
   const state = d.blocked ? "blocked" : d.on ? "on" : d.needs_arming ? "arm" : "off";
-  const key = `${state}:${d.mode}:${d.blocked}:${d.brain}`;
+  const key = `${state}:${d.mode}:${d.blocked}:${d.brain}:${d.waiting?.id}`;
   if (shown === key) return;  // keep a half-typed code on screen
   shown = key;
   const money = live ? "real money" : "practice money";
+  const asks = live && d.live_approval === "each_trade";  // each real-money trade waits for a person
   const rules = `Stops for the day at a ${d.daily_loss_limit_pct}% loss or after ${d.max_losses_in_a_row} losses in a row. The Risk Engine can veto any trade.`;
   // one control for both states: the lit side is where the desk is now
   const side = (name, lit, press) => h("button", { type: "button", class: `switch ${name.toLowerCase()}`, "aria-pressed": String(lit), onclick: press }, name);
@@ -95,14 +114,20 @@ function panel(d) {
   const parts = [head, control];
   if (state === "blocked") {
     parts.push(h("p", { class: "muted" }, `It cannot be switched on: ${d.blocked}.`), h("a", { href: "/" }, "Open the main dashboard"));
+  } else if (state === "on" && d.waiting) {
+    parts.push(approval(d.waiting));
   } else if (state === "on") {
-    parts.push(h("p", { class: "muted" }, `Looking at ${d.instruments.map(symbol).join(", ")} every ${d.every_minutes} minutes and trading ${money} on its own. ${rules}`),
+    const how = asks ? "and asking you before each real-money trade" : `and trading ${money} on its own`;
+    parts.push(h("p", { class: "muted" }, `Looking at ${d.instruments.map(symbol).join(", ")} every ${d.every_minutes} minutes ${how}. ${rules}`),
       h("p", { class: "fine" }, "OFF stops new trades at once. Open positions keep their stops and targets."));
   } else if (state === "arm") {
-    parts.splice(1, 0, h("p", { class: "money" }, `ON lets the AI trade real money without asking you each time. ${rules} Open positions and price gaps can lose more than that.`), field);
+    const lets = asks ? "ON lets the AI look for real-money trades. Each one waits here until you approve it."
+      : "ON lets the AI trade real money without asking you each time.";
+    parts.splice(1, 0, h("p", { class: "money" }, `${lets} ${rules} Open positions and price gaps can lose more than that.`), field);
     parts.push(h("p", { class: "fine" }, "Type your authenticator code, then press ON."));
   } else {
-    parts.push(h("p", { class: "muted" }, `When ON, the AI trades ${money} on its own. ${rules}`));
+    const what = asks ? "the AI finds real-money trades and you approve each one" : `the AI trades ${money} on its own`;
+    parts.push(h("p", { class: "muted" }, `When ON, ${what}. ${rules}`));
   }
   $("trade").replaceChildren(...parts);
 }
@@ -271,7 +296,7 @@ async function refresh() {
     draw(desk, pnl);
   } catch (e) {
     if (e.status === 401) fail("Sign in first", "Sign in on the main dashboard, then come back here.", h("a", { href: "/" }, "Sign in"));
-    else if (e.status === 501) fail("Not set up", "Add an AI key as a secret (gemini_api_key to start), turn on ai and ai.hamza in the configuration, then restart the bot.", h("a", { href: "/" }, "Open the main dashboard"));
+    else if (e.status === 501) fail("Not set up", "Choose the AI brain that will suggest trades.", h("a", { href: "/brain" }, "Choose your AI brain"));
     else fail("Not connected", e.status ? e.message : "The bot is not answering. Trying again every few seconds.");
   }
 }

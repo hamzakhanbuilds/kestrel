@@ -13,9 +13,10 @@ Engine sizes it and can veto it.
 from __future__ import annotations
 
 import asyncio
+import secrets
 from collections import deque
 from collections.abc import Awaitable, Callable, Coroutine, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any
@@ -26,6 +27,13 @@ from bot.ai.config import Role
 from bot.ai.lessons import LessonStore
 from bot.ai.openrouter import FREE_ROUTER
 from bot.ai.proposer import ProposalInput, TradeProposer
+from bot.ai.providers import (
+    NEEDS_ADDRESS,
+    PROVIDERS,
+    check_base_url,
+    check_model,
+    read_price,
+)
 from bot.ai.schemas import ProposalOutput
 from bot.core.enums import Mode
 from bot.core.money import Money
@@ -43,11 +51,9 @@ __all__ = ["ENTRY_TTL", "STRATEGY_ID", "DeskRules", "HamzaDesk", "desk_rules"]
 STRATEGY_ID = "ai_hamza"
 ENTRY_TTL = timedelta(minutes=15)  # an entry not filled by then was priced on stale news
 QUOTA_WAIT = timedelta(hours=1)  # after "quota used up", don't keep knocking
-# brain -> (default model, default minutes between looks).  Gemini's free tier allows about 500
-# Flash-Lite requests a day (not published by Google); every 10 minutes uses 144.
+# brain -> (default model, default minutes between looks).  An empty model must be named.
 BRAINS = {
-    "gemini": ("gemini-3.5-flash-lite", 10),
-    "claude": ("claude-opus-5-6", 30),  # the Anthropic API, with a key
+    **{key: (p.default_model, p.every_minutes) for key, p in PROVIDERS.items()},
     "claude_code": ("claude-opus-5-6", 30),  # the owner's Claude Code sign-in; off unless set up
 }
 _USER = "hamza-desk"
@@ -100,8 +106,17 @@ def desk_rules(settings: Mapping[str, Any]) -> DeskRules:
 
     brain = settings.get("brain", base.brain)
     if brain not in BRAINS:
-        raise ValueError("ai.hamza.brain must be gemini, claude or claude_code")
+        raise ValueError(f"ai.hamza.brain must be one of: {', '.join(BRAINS)}")
     model = str(settings.get("model") or BRAINS[brain][0])
+    if not model:
+        raise ValueError(f"ai.hamza.model is needed with brain: {brain}")
+    try:
+        check_model(model)
+        if brain in NEEDS_ADDRESS:
+            check_base_url(str(settings.get("base_url") or ""))
+        read_price(settings.get("price_per_million"))
+    except ValueError as exc:
+        raise ValueError(f"ai.hamza: {exc}") from None
     budget = None
     if settings.get("survival_budget") is not None:
         try:
@@ -128,6 +143,20 @@ def desk_rules(settings: Mapping[str, Any]) -> DeskRules:
     )
 
 
+@dataclass
+class Idea:
+    """A trade the Risk Engine passed: what would be sent, and why."""
+
+    form: dict[str, str]
+    reason: str
+    switched: tuple[Any, ...]  # the switch-on that found it
+    model: str
+    used: str  # the lessons the model was shown
+    row: Mapping[str, Any]  # the preview: size and money at risk
+    expires_at: datetime
+    id: str = field(default_factory=lambda: secrets.token_urlsafe(8))
+
+
 class HamzaDesk:
     def __init__(
         self,
@@ -143,8 +172,14 @@ class HamzaDesk:
         backtester: Callable[[TradeProposer, str], Coroutine[Any, Any, dict[str, Any]]]
         | None = None,
         lessons: LessonStore | None = None,
+        live_autonomous: Callable[[], bool] = lambda: False,
     ) -> None:
-        """``market(instrument_key, account)`` returns the current prices and recent bars."""
+        """``market(instrument_key, account)`` returns the current prices and recent bars.
+
+        ``live_autonomous`` says whether an armed desk may send real-money trades by itself.  Unless it
+        says yes, each one waits for the person's approval.  Practice trades never wait."""
+        self.live_autonomous = live_autonomous
+        self._waiting: Idea | None = None  # a real-money trade not yet approved
         self.plane, self.proposer, self.market = plane, proposer, market
         self.instruments, self.account, self.rules = list(instruments), account, rules
         self._feed: deque[dict[str, Any]] = deque(maxlen=200)
@@ -326,6 +361,42 @@ class HamzaDesk:
             await self._backtest
 
     # ------------------------------------------------------------------ brain and chat
+    @property
+    def changing_blocked(self) -> str:
+        """Why the model cannot be changed right now, or empty."""
+        if self.is_on or self._lock.locked():
+            return "turn auto trading OFF before changing the model"
+        return ""
+
+    def reconfigure(
+        self,
+        brains: Mapping[str, Brain],
+        rules: DeskRules,
+        instruments: Sequence[str],
+        account: str,
+    ) -> None:
+        """Take a newly connected model without a restart.  Only the model, its pace and what it
+        watches change: the stops, the budget and whether real money is allowed stay as they were,
+        and a person has to arm again."""
+        if self.changing_blocked:
+            raise ControlError(self.changing_blocked)
+        brain = brains[rules.brain]
+        if brain.proposer is None:
+            raise ControlError(brain.missing)
+        self._armed = None
+        self.brains = dict(brains)
+        self.proposer = brain.proposer
+        self.rules = replace(
+            self.rules,
+            brain=rules.brain,
+            model=rules.model,
+            every_minutes=rules.every_minutes,
+        )
+        self.instruments, self.account = list(instruments), account
+        self._resting.clear()
+        self._count_costs()
+        self._note("You", f"Connected {brain.label}, {brain.model}.")
+
     def _brain(self) -> Brain:
         found = self.brains.get(self.rules.brain)
         if found is not None:
@@ -550,7 +621,24 @@ class HamzaDesk:
                 self._on = self._armed = None
                 self._note("Desk", f"Auto trading is OFF: {why}.")
         armed = self._armed is not None
+        self._drop_stale_idea()
         return self._on is not None and (armed or not live), armed, problem
+
+    def _drop_stale_idea(self) -> None:
+        """A waiting trade ends with the switch-on that found it, or after ``ENTRY_TTL``."""
+        idea = self._waiting
+        if idea is None:
+            return
+        if idea.switched is not self._on:
+            self._waiting = None
+        elif self.plane.clock.now() >= idea.expires_at:
+            self._waiting = None
+            key = idea.form["instrument_key"]
+            self._note("Desk", f"{key}: not approved in time, so nothing was sent.")
+
+    def _each_trade(self) -> bool:
+        """Whether real-money trades wait for a person."""
+        return not self.live_autonomous()
 
     @property
     def is_on(self) -> bool:
@@ -617,6 +705,8 @@ class HamzaDesk:
             "armed": armed,
             "blocked": problem,
             "needs_arming": mode is Mode.LIVE and not armed and problem is None,
+            "live_approval": "each_trade" if self._each_trade() else "automatic",
+            "waiting": self._waiting_view(),
             "daily_loss_limit_pct": self.rules.daily_loss_limit_pct,
             "max_losses_in_a_row": self.rules.max_losses_in_a_row,
             "every_minutes": self.rules.every_minutes,
@@ -655,7 +745,8 @@ class HamzaDesk:
             raise ControlError(f"not armed: {problem}")
         self.plane.confirm_person("hamza_arm", user=by, code=code, source=source)
         self._armed, self._since = self._key(), self.plane.clock.now()
-        self._note("You", "Armed live trading.")
+        asks = " Each real-money trade will wait for your approval." if self._each_trade() else ""
+        self._note("You", f"Armed live trading.{asks}")
         self._switch_on()
 
     async def off(self, *, by: str, source: str) -> None:
@@ -699,6 +790,92 @@ class HamzaDesk:
             for kind in ("entry", "parent")
             for meta, order in self.plane.oms.store.orders_of_kind(kind)
         )
+
+    # ------------------------------------------------------------------ real money, one at a time
+    def _hold(self, idea: Idea) -> None:
+        self._waiting = idea
+        form, row, model, reason = idea.form, idea.row, idea.model, idea.reason
+        verb = "Buy" if form["side"] == "buy" else "Sell"
+        self._note(
+            "Desk",
+            f"Waiting for your approval: {verb} {row['quantity']} {form['instrument_key']}, about "
+            f"{row['risk_at_stop']} {row['currency']} at risk. Why, from {model}: {reason}",
+            model=model,
+        )
+
+    def _waiting_view(self) -> dict[str, Any] | None:
+        idea = self._waiting
+        if idea is None:
+            return None
+        form, row = idea.form, idea.row
+        return {
+            "id": idea.id,
+            "instrument": form["instrument_key"],
+            "side": form["side"],
+            "quantity": row["quantity"],
+            "entry": form["limit_price"],
+            "stop": form["stop_price"],
+            "target": form["target_price"],
+            "risk": row["risk_at_stop"],
+            "currency": row["currency"],
+            "reason": idea.reason,
+            "model": idea.model,
+            "expires_at": idea.expires_at,
+        }
+
+    def _take_idea(self, idea_id: str) -> Idea:
+        self._state_now()  # drops one that has expired or been switched off
+        idea = self._waiting
+        if idea is None or idea.id != idea_id:
+            raise ControlError("that trade is no longer waiting")
+        return idea
+
+    async def approve(self, idea_id: str, code: str, *, by: str, source: str) -> None:
+        """A person sends one waiting real-money trade, with a fresh authenticator code.
+
+        The Risk Engine looks at it again first, and a trade that has grown is shown again instead."""
+        async with self._lock:
+            idea = self._take_idea(idea_id)
+            tickets = self.plane.tickets
+            if not self.is_on or tickets is None:
+                raise ControlError("that trade is no longer waiting")
+            form, seen = idea.form, idea.row
+            key = form["instrument_key"]
+            result = tickets.preview(form, [self.account], user=by, idea=(STRATEGY_ID, idea.reason))
+            row = result["accounts"][0]
+            why: str | None
+            if not result["ticket_id"]:
+                why = f"The Risk Engine now vetoes it: {row['plain'] or row['reason']}"
+            elif self._working(key):
+                why = f"There is already a position or order in {key}."
+            else:
+                why = self._budget_problem(row)
+            if why:
+                self._waiting = None
+                self._note("Desk", f"{key}: not sent. {why}")
+                raise ControlError(why)
+            if any(
+                Decimal(str(row[k])) > Decimal(str(seen[k])) for k in ("quantity", "risk_at_stop")
+            ):
+                idea.id, idea.row = secrets.token_urlsafe(8), row
+                raise ControlError(
+                    "the trade is now larger than the one you saw. Check the new numbers and "
+                    "approve again"
+                )
+            # a refused code raises here, and the trade keeps waiting
+            basket = await self.plane.ticket_send(
+                result["ticket_id"], by=by, source=source, code=code
+            )
+            self._waiting = None
+            self._note("You", f"Approved the {key} trade.")
+            await self._record_sent(basket, replace(idea, row=row))
+
+    def skip(self, idea_id: str, *, by: str, source: str) -> None:
+        """A person says no to a waiting trade."""
+        key = self._take_idea(idea_id).form["instrument_key"]
+        self._waiting = None
+        self.plane.record("hamza_skip", by=by, source=source, instrument=key)
+        self._note("You", f"Skipped the {key} trade.")
 
     # ------------------------------------------------------------------ the loop
     def _explain_closed(self) -> None:
@@ -750,8 +927,8 @@ class HamzaDesk:
     async def think(self) -> None:
         """One look at one instrument, and the trade if the Risk Engine passes it."""
         async with self._lock:
-            if not self.is_on or not self.instruments:
-                return
+            if not self.is_on or not self.instruments or self._waiting is not None:
+                return  # one trade at a time waits for the person, and nothing is asked meanwhile
             switched = self._on
             key = self.instruments[self._next % len(self.instruments)]
             self._next += 1
@@ -825,16 +1002,29 @@ class HamzaDesk:
                 model=model,
             )
             return
-        left = self.money_left()
-        at_risk = self._base_amount(Decimal(str(row["risk_at_stop"])), row["currency"])
-        if left is not None and at_risk > left:
-            self._note(
-                "Desk",
-                f"{key}: not sent. It risks {at_risk:.2f} and only {left:.2f} is left of the "
-                "survival budget.",
-            )
+        short = self._budget_problem(row)
+        if short:
+            self._note("Desk", f"{key}: not sent. {short}")
+            return
+        expires = self.plane.clock.now() + ENTRY_TTL
+        idea = Idea(form, reason, switched, model, used, row, expires)
+        if self.plane.current_mode() is Mode.LIVE and self._each_trade():
+            self._hold(idea)
             return
         basket = await self.plane.hamza_send(result["ticket_id"], by=_USER)
+        await self._record_sent(basket, idea)
+
+    def _budget_problem(self, row: Mapping[str, Any]) -> str | None:
+        left = self.money_left()
+        at_risk = self._base_amount(Decimal(str(row["risk_at_stop"])), row["currency"])
+        if left is None or at_risk <= left:
+            return None
+        return f"It risks {at_risk:.2f} and only {left:.2f} is left of the survival budget."
+
+    async def _record_sent(self, basket: Mapping[str, Any], idea: Idea) -> None:
+        form, row, reason = idea.form, idea.row, idea.reason
+        model, used, switched = idea.model, idea.used, idea.switched
+        key, side = form["instrument_key"], form["side"]
         leg = basket["legs"][0]
         if leg["outcome"] in ("rejected", "failed"):
             self._note("Desk", f"{key}: not sent. {leg['reason']}")
