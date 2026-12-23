@@ -8,8 +8,14 @@ mkdir -p "$out"
 # 1. The tests (debug build, which also trusts the throwaway CI certificate).
 adb install -r "$apk/debug/app-debug.apk"
 adb install -r "$apk/androidTest/debug/app-debug-androidTest.apk"
+adb logcat -c
 adb shell am instrument -w com.kestrel.remote.test/androidx.test.runner.AndroidJUnitRunner | tee "$out/instrumentation.txt"
-grep -q "^OK (" "$out/instrumentation.txt"
+if ! grep -q "^OK (" "$out/instrumentation.txt"; then
+  # Say why in the job log itself: "Process crashed" alone names no cause.
+  adb logcat -d -b crash | tail -n 80
+  adb logcat -d | grep -E "AndroidRuntime|TestRunner|chromium|libc +:|DEBUG +:|lowmemorykiller|com\.kestrel" | tail -n 150
+  exit 1
+fi
 adb exec-out run-as com.kestrel.remote cat files/desk.png > "$out/android-desk.png"
 adb uninstall com.kestrel.remote
 
