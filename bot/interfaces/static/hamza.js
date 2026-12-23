@@ -215,7 +215,7 @@ function entry(f) {
 
 function feed(d) {
   fill("feed", d.feed, () => d.feed.length ? d.feed.map(entry) : [h("li", {}, empty("No trades yet",
-    "Every look, trade and veto shows here with the model that made it. The feed starts again when the bot restarts."))]);
+    "Every look, trade and veto shows here with the model that made it."))]);
 }
 
 const SUGGESTIONS = ["Why did you take the last trade?", "What would make you exit?", "What do you see in the market now?"];
