@@ -182,6 +182,8 @@ class TradingApp(MaintenanceLoops):
                 self.supervisor.spawn("backups", self._backup_loop)
         if self.ai is not None:
             self.supervisor.spawn("reflection", self._reflection_loop)
+        # idle until the owner runs `bot share on`; checked each time so no restart is needed
+        self.supervisor.spawn("sharing", self._sharing_loop)
         if cfg.telemetry.enabled:  # opt-in only: nothing is spawned, stored or sent otherwise
             self.supervisor.spawn("telemetry", self._telemetry_loop)
 

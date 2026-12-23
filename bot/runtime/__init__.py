@@ -12,7 +12,15 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TextIO
 
-__all__ = ["cli_auth", "cli_fingerprint", "cli_run", "cli_setup", "cli_telemetry", "cli_update"]
+__all__ = [
+    "cli_auth",
+    "cli_fingerprint",
+    "cli_run",
+    "cli_setup",
+    "cli_share",
+    "cli_telemetry",
+    "cli_update",
+]
 
 
 def _license_file(data_dir: Path) -> Path:
@@ -119,6 +127,13 @@ def cli_auth(ns: argparse.Namespace, out: TextIO, err: TextIO) -> int:
 def cli_update(ns: argparse.Namespace, out: TextIO, err: TextIO) -> int:
     """``bot update ...``: signed releases (see ``bot.runtime.update_cmd``)."""
     from bot.runtime.update_cmd import cli_update as handler  # noqa: PLC0415
+
+    return handler(ns, out, err)
+
+
+def cli_share(ns: argparse.Namespace, out: TextIO, err: TextIO) -> int:
+    """``bot share ...``: a beta tester's opt-in (see ``bot.runtime.share_cmd``)."""
+    from bot.runtime.share_cmd import cli_share as handler  # noqa: PLC0415
 
     return handler(ns, out, err)
 
