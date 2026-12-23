@@ -70,6 +70,7 @@ from bot.interfaces.dashboard import (
 )
 from bot.interfaces.hamza import DeskRules, HamzaDesk, desk_rules, training_cutoffs
 from bot.interfaces.hamza_agent import Brain
+from bot.interfaces.hamza_feed import FeedStore
 from bot.interfaces.hamza_gate import GateStore, run_gate
 from bot.interfaces.modes import (
     ModeController,
@@ -539,6 +540,7 @@ def build_app(
             market=market,
             instruments=list(desk_settings.get("instruments", [])),
             account=str(desk_settings.get("account") or next(iter(built))),
+            feed=FeedStore(Path(config.data_dir) / "hamza_feed.jsonl"),
             gate=GateStore(Path(config.data_dir) / "hamza_gate.json"),
             backtester=backtester,
             lessons=ai.lessons if ai else LessonStore(Path(config.data_dir) / "ai_lessons.db"),

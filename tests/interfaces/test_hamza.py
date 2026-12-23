@@ -20,6 +20,7 @@ from bot.ai.proposer import ProposalInput, TradeProposer
 from bot.ai.safety import Scrubber
 from bot.core.enums import Mode
 from bot.interfaces.hamza import ENTRY_TTL, STRATEGY_ID, DeskRules, HamzaDesk, desk_rules
+from bot.interfaces.hamza_feed import FeedStore
 from bot.interfaces.hamza_gate import GateStore
 from bot.interfaces.service import ControlError
 from tests.ai.fakes import FakeLlm
@@ -43,7 +44,11 @@ IDEA = json.dumps(
 
 
 def desk_for(
-    e: Env, *script: str, rules: DeskRules | None = None, autonomous: bool = False
+    e: Env,
+    *script: str,
+    rules: DeskRules | None = None,
+    autonomous: bool = False,
+    feed: FeedStore | None = None,
 ) -> tuple[HamzaDesk, FakeLlm]:
     llm = FakeLlm(*script)
     config = AiConfig(enabled=True)
@@ -61,6 +66,7 @@ def desk_for(
         account=ADAPTER,
         rules=rules or DeskRules(),
         live_autonomous=lambda: autonomous,
+        feed=feed,
     )
     e.plane.hamza = desk
     return desk, llm
