@@ -148,7 +148,7 @@ def test_every_risk_engine_check_has_a_plain_template() -> None:
         "journal",
     }  # every pipeline step, plus the two the runner adds
     assert names - set(CHECKS) == set(), f"checks without a template: {names - set(CHECKS)}"
-    for name, (title, why, todo, _lesson) in CHECKS.items():
+    for name, (title, why, todo) in CHECKS.items():
         assert title and why and todo, name
 
 
@@ -190,12 +190,12 @@ def test_garbage_input_never_raises() -> None:
         assert explain_event(junk).summary
 
 
-def test_a_rejection_names_the_instrument_quotes_the_engine_and_points_to_a_lesson() -> None:
+def test_a_rejection_names_the_instrument_quotes_the_engine_and_the_limit() -> None:
     ev = decision("exposure", "AAPL exposure would be 16.14% of equity (limit 15%)")
     x = explain_event(ev)
     assert "Didn't buy AAPL" in x.summary and "too much of your account" in x.summary
     assert ("The check said", "AAPL exposure would be 16.14% of equity (limit 15%)") in x.facts
-    assert x.lesson == "risk-per-trade" and x.tone == "info"
+    assert x.tone == "info"
 
 
 def test_a_fault_is_marked_for_attention_and_a_normal_refusal_is_not() -> None:

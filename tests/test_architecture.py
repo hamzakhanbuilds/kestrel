@@ -47,7 +47,10 @@ ALLOWED: dict[str, set[str]] = {
         "compliance",
         "telemetry",  # opt-in reporter (bot/telemetry.py)
         "updates",  # signed releases (bot/updates.py)
+        "sharing",  # a beta tester's opt-in (bot/sharing)
     },
+    "sharing": {"core", "interfaces"},  # interfaces: the atomic file writer
+    "monitor": {"sharing"},  # stands alone: never the trading bot's runtime
     "interfaces": {
         "core",
         "markets",

@@ -7,7 +7,7 @@ A commercial, broker-agnostic trading system that customers run with their own c
 management system, broker adapters, the backtester and strategies, the AI layer and learning loop, the dashboard / command line /
 Telegram interfaces, compliance, licensing, Docker packaging, signed updates and the documentation site. What remains is the
 seller's own work, which no code can do for them: the 14-day soak on release hardware, minimum-size live validation per broker,
-legal review, and the per-jurisdiction steps in `SELLING_CHECKLIST.md`. See `HANDOFF.md` for the current state, `AUDIT.md` and `BUGS.md`
+legal review, and the per-jurisdiction steps in `SELLING_CHECKLIST.md`. See `archive/HANDOFF.md` for the current state, `archive/AUDIT.md` and `archive/BUGS.md`
 for what was checked and fixed, and `docs/` (the customer documentation site; `mkdocs serve`).
 
 **Brokers (all tested against fakes only, none run live yet):** Zerodha (Kite), Upstox, Angel One, Fyers, Dhan, ICICI Breeze,
@@ -25,10 +25,13 @@ broker in `docs/quickstart/`.
 
 ```bash
 curl -LsSf https://astral.sh/uv/install.sh | sh   # one-time: installs uv
-uv sync                                           # Python 3.12 environment from uv.lock
+uv sync --extra all                               # Python 3.12 environment from uv.lock
 uv run pytest -q                                  # run the tests
-uv sync --group docs && uv run mkdocs serve   # the customer documentation site
+uv sync --extra all --group docs && uv run mkdocs serve   # the customer documentation site
 ```
+
+A plain `uv sync` installs the core only. Add what you use with `--extra`: `ai` (Claude; Gemini needs nothing extra),
+`crypto` (CCXT exchanges), `ibkr` (Interactive Brokers), `pdf` (PDF reports), or `all` for these four.
 
 ## Safety defaults
 

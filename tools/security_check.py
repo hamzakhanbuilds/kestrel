@@ -229,6 +229,7 @@ def dependency_audit() -> ToolResult:
             "export",
             "--frozen",
             "--no-dev",
+            "--all-extras",
             "--no-hashes",
             "--no-emit-project",
             "-o",

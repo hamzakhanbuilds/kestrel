@@ -42,7 +42,6 @@ class Explanation:
     why: str
     what_to_do: str
     facts: tuple[tuple[str, str], ...] = ()
-    lesson: str | None = None  # id of the Learn lesson that covers this
     hidden: bool = False  # bookkeeping events kept out of the feed by default
     source: dict[str, Any] = field(
         default_factory=dict
@@ -51,138 +50,116 @@ class Explanation:
 
 # ------------------------------------------------------------------ what each Risk Engine check protects
 # name -> (what it checks, why it exists, what the customer can do). All wording is general: the numbers come from the event.
-CHECKS: dict[str, tuple[str, str, str, str | None]] = {
+CHECKS: dict[str, tuple[str, str, str]] = {
     "inputs": (
         "the order's details didn't add up",
         "Before anything is sent, the bot checks that the order, the account data and the clock are complete and sensible. If something is missing or inconsistent it refuses rather than guesses.",
         "Usually this clears by itself on the next update. If it repeats, open Safety and run the start-up check.",
-        "why-orders-get-rejected",
     ),
     "mode_and_state": (
         "trading is stopped, frozen or blocked right now",
         "New orders are only allowed while the kill switch is armed, the account is reconciled and margin is not too high. This check enforces that.",
         "Look at the status card on Home. If you froze trading, you can re-arm it with your authenticator code.",
-        "kill-switch",
     ),
     "instrument": (
         "this market isn't open to new orders right now",
         "The bot only opens positions in instruments that are tradable and have fresh prices, and not in the first or last minutes of a session.",
         "Nothing is needed. The bot tries again when the market is in a normal state.",
-        "why-orders-get-rejected",
     ),
     "market_rules": (
         "the order didn't follow the market's own rules",
         "Every market has rules about price steps, lot sizes and price bands. An order that breaks them would be rejected by the broker anyway.",
         "Nothing is needed. If it repeats for one instrument, check its settings with your broker.",
-        "why-orders-get-rejected",
     ),
     "stop": (
         "a safe protective stop could not be set",
         "Every new position needs a stop-loss that limits what it can lose. If a sensible stop can't be placed, the bot doesn't open the position.",
         "Nothing is needed. The bot never opens a position without a stop.",
-        "stop-losses",
     ),
     "sizing": (
         "the position would have been too small or too large for your risk limit",
         "The bot sizes each position so that hitting its stop costs about your chosen share of the account. If that works out to nothing, it skips the trade.",
         "Nothing is needed. A larger account or a different risk profile changes this.",
-        "position-size",
     ),
     "exposure": (
         "it would have put too much of your account into one place",
         "Your limits cap how much can be held in total, in one instrument, in one sector and in open positions at once. This keeps one idea from dominating the account.",
         "Nothing is needed. The order is allowed again when positions close and room frees up.",
-        "risk-per-trade",
     ),
     "margin": (
         "the broker's margin requirement would have been too high",
         "Margin is money the broker sets aside against leveraged positions. The bot stops short of using too much of it.",
         "Nothing is needed. Margin frees up as positions close.",
-        "margin",
     ),
     "cash_settlement": (
         "there wasn't enough settled cash for it",
         "Some markets need cash that has finished settling before it can be used again. The bot waits instead of risking a failed order.",
         "Nothing is needed. Cash settles on its own in a day or two.",
-        "margin",
     ),
     "fat_finger": (
         "the price looked too far from the market",
         "A price far from the current one is often a typo or a bad data point. The bot refuses it to protect you from a costly mistake.",
         "Nothing is needed. The bot will propose a new price on the next signal.",
-        "why-orders-get-rejected",
     ),
     "order_rate": (
         "too many orders were being sent too quickly",
         "A cap on orders per minute protects against a runaway loop and against your broker's own rate limits.",
         "Nothing is needed. It clears within a minute.",
-        "why-orders-get-rejected",
     ),
     "account": (
         "the order named a different account from the one it was checked for",
         "Every order belongs to exactly one account, and its approval only works there. This is a safety check and should never show up in normal use.",
         "Nothing is needed. If you see it often, tell support.",
-        "why-orders-get-rejected",
     ),
     "duplicate": (
         "it matched an order that was already sent",
         "The bot never sends the same order twice. This protects against double trades after a reconnect.",
         "Nothing is needed.",
-        "why-orders-get-rejected",
     ),
     "event_blackout": (
         "a scheduled market event is close",
         "Around major scheduled announcements prices can jump. Your limits keep the bot from opening new positions in that window.",
         "Nothing is needed. New orders are allowed again after the event.",
-        "why-orders-get-rejected",
     ),
     "correlation": (
         "it was too similar to positions already held",
         "Holding several things that move together is the same bet repeated. A limit keeps the account from piling into one.",
         "Nothing is needed. It is allowed again if the existing positions close.",
-        "risk-per-trade",
     ),
     "options": (
         "options aren't switched on for this setup",
         "Options can lose money in ways ordinary positions can't, so they stay off unless a profile and a strategy are both set up for them.",
         "Nothing is needed. Options are off by default and only the Aggressive profile can turn them on.",
-        "risk-profiles",
     ),
     "exit_state": (
         "the bot could not safely send an exit just now",
         "Exits that protect a position are allowed through almost everything, but not while the connection to the broker is blocked or unverified.",
         "Check the broker connection at the top of the page. Stops already at the broker stay in place.",
-        "why-orders-get-rejected",
     ),
     "exit_integrity": (
         "the exit didn't match the position",
         "An exit must only reduce a position that exists. This stops an exit from accidentally opening a new one.",
         "Nothing is needed. The bot rechecks its record against the broker's.",
-        "why-orders-get-rejected",
     ),
     "flatten_state": (
         "a close-everything order arrived outside a flatten",
         "Close-everything orders are only accepted while the kill switch is in its flattening state.",
         "Nothing is needed.",
-        "kill-switch",
     ),
     "spread_structure": (
         "the option spread wasn't one the bot supports",
         "Only spreads with a known, limited maximum loss are allowed.",
         "Nothing is needed.",
-        "risk-profiles",
     ),
     "approval": (
         "the approval could not be issued",
         "Every order needs a signed approval from the Risk Engine. If one can't be created, nothing is sent.",
         "Nothing is needed. If it repeats, run the start-up check in Safety.",
-        "why-orders-get-rejected",
     ),
     "journal": (
         "the record of the decision could not be saved",
         "The bot never acts on something it can't write down. This keeps a complete record of every decision.",
         "Check free disk space on the computer the bot runs on.",
-        "why-orders-get-rejected",
     ),
 }
 
@@ -286,17 +263,14 @@ def _risk_decision(e: Mapping[str, Any], cur: str) -> dict[str, Any]:
                 facts.append(("Your risk budget per trade", budget))
             why = "The order passed every check against your limits. The size was set so that hitting the protective stop costs about your chosen share of the account."
             todo = "Nothing is needed. A protective stop is placed with the order."
-            lesson = "risk-per-trade"
         elif kind == "exit":
             summary = f"Approved closing {('' + qty + ' ') if qty else ''}{inst}."
             why = "Exits that reduce a position pass a shorter set of checks, because protecting an open position comes first."
             todo = "Nothing is needed."
-            lesson = "stop-losses"
         else:
             summary = f"Approved an order for {inst}."
             why = "The order passed every check against your limits."
             todo = "Nothing is needed."
-            lesson = None
         return {
             "category": "trade",
             "tone": "ok",
@@ -304,17 +278,15 @@ def _risk_decision(e: Mapping[str, Any], cur: str) -> dict[str, Any]:
             "why": why,
             "what_to_do": todo,
             "facts": facts,
-            "lesson": lesson,
         }
     # a rejection
     name = d.get("rejected_by") or "inputs"
-    title, why, todo, lesson = CHECKS.get(
+    title, why, todo = CHECKS.get(
         name,
         (
             f"a safety check ({name}) stopped it",
             "A safety check stopped this order before it was sent.",
             "Nothing is needed.",
-            "why-orders-get-rejected",
         ),
     )
     reason = d.get("reason")
@@ -335,7 +307,6 @@ def _risk_decision(e: Mapping[str, Any], cur: str) -> dict[str, Any]:
         "why": why,
         "what_to_do": todo,
         "facts": facts,
-        "lesson": lesson,
     }
 
 
@@ -400,7 +371,6 @@ def _fill(e: Mapping[str, Any], cur: str) -> dict[str, Any]:
         "why": "The broker filled the order, so the position now exists (or is smaller) in your account.",
         "what_to_do": "Nothing is needed. Every position keeps its protective stop.",
         "facts": facts,
-        "lesson": "stop-losses",
     }
 
 
@@ -423,7 +393,6 @@ def _system(e: Mapping[str, Any], cur: str) -> dict[str, Any]:
             "why": "A position was fully closed, so its result is final. Results are shown the same way whichever direction they go.",
             "what_to_do": "Nothing is needed. Your daily and weekly loss limits count every closed trade.",
             "facts": facts,
-            "lesson": "drawdown",
         }
     if et == "exit":
         inst = _text(p.get("instrument"), "an instrument").split(":", 1)[-1]
@@ -434,7 +403,6 @@ def _system(e: Mapping[str, Any], cur: str) -> dict[str, Any]:
             "why": f"Reason recorded: {_text(p.get('reason'), 'an exit rule fired')}.",
             "what_to_do": "Nothing is needed.",
             "facts": [("Reason", _text(p.get("reason"), "—"))],
-            "lesson": "stop-losses",
         }
     if p.get("ready") is True:
         failed = p.get("failed_adapters") or []
@@ -473,7 +441,6 @@ def _system(e: Mapping[str, Any], cur: str) -> dict[str, Any]:
             "why": "You (or someone signed in as you) used a control. Every control action is recorded.",
             "what_to_do": "If this wasn't you, change your password and authenticator right away.",
             "facts": [("Source", _text(p.get("source"), "—"))],
-            "lesson": "kill-switch" if action in ("freeze", "flatten", "rearm") else None,
         }
     if "preflight" in p:
         return {
@@ -514,7 +481,6 @@ def _reconciliation(e: Mapping[str, Any], cur: str) -> dict[str, Any]:
             "summary": "You accepted your broker's record of a position.",
             "why": "The bot's record and the broker's disagreed. You chose to treat the broker's as correct.",
             "what_to_do": "Nothing is needed.",
-            "lesson": "why-orders-get-rejected",
         }
     if "unattributed_fill" in p:
         return {
@@ -532,7 +498,6 @@ def _reconciliation(e: Mapping[str, Any], cur: str) -> dict[str, Any]:
         + (f" ({n} difference{'s' if n != 1 else ''}.)" if n else ""),
         "why": "The bot compares its book with each broker's. When they differ it stops opening new positions there until it is sorted out, so it never acts on a wrong picture.",
         "what_to_do": "Open Standard, then Reconciliation, check the position on your broker's site, and accept the broker's record if it is right.",
-        "lesson": "why-orders-get-rejected",
     }
 
 
@@ -574,7 +539,6 @@ def _config_change(e: Mapping[str, Any], cur: str) -> dict[str, Any]:
             "summary": f"The mode was switched to {to}.",
             "why": "Switching between paper (practice money) and live (real money) is recorded, and needs your authenticator code.",
             "what_to_do": "If this wasn't you, change your password right away.",
-            "lesson": "paper-vs-live",
         }
     if "wizard" in p:
         return {
@@ -607,7 +571,6 @@ def _ai_verdict(e: Mapping[str, Any], cur: str) -> dict[str, Any]:
         "summary": f"The AI reviewer {word} a trade.",
         "why": "An optional AI reviewer reads trades the rules already allowed and can say no or ask for less. It can never place or enlarge an order.",
         "what_to_do": "Nothing is needed. You can turn the reviewer off per strategy.",
-        "lesson": "what-the-bot-does",
     }
 
 
@@ -640,7 +603,6 @@ def _generic(
     category: str = "system",
     hidden: bool = False,
     tone: str = "info",
-    lesson: str | None = None,
 ) -> Callable[[Mapping[str, Any], str], dict[str, Any]]:
     def build(e: Mapping[str, Any], cur: str) -> dict[str, Any]:
         p = e.get("payload") or {}
@@ -654,7 +616,6 @@ def _generic(
             "why": why,
             "what_to_do": todo,
             "facts": facts,
-            "lesson": lesson,
         }
 
     return build
@@ -679,7 +640,6 @@ EXPLAINERS: dict[EventType, Callable[[Mapping[str, Any], str], dict[str, Any]]] 
         "Nothing is needed.",
         category="trade",
         hidden=True,
-        lesson="what-the-bot-does",
     ),
     EventType.ORDER_TRANSITION: _generic(
         "An order changed state at your broker.",
@@ -706,7 +666,6 @@ EXPLAINERS: dict[EventType, Callable[[Mapping[str, Any], str], dict[str, Any]]] 
         "Open the status card on Home to see where things stand.",
         category="safety",
         tone="attention",
-        lesson="kill-switch",
     ),
     EventType.BREAKER: _generic(
         "A loss limit was reached, so new trading paused.",
@@ -714,7 +673,6 @@ EXPLAINERS: dict[EventType, Callable[[Mapping[str, Any], str], dict[str, Any]]] 
         "Nothing is needed. Trading resumes at the next session or when you re-arm.",
         category="safety",
         tone="attention",
-        lesson="drawdown",
     ),
     EventType.ALERT: _generic(
         "The bot raised an alert.",
@@ -761,7 +719,6 @@ def explain_event(event: Mapping[str, Any], *, currency: str = "") -> Explanatio
         why=parts["why"],
         what_to_do=parts["what_to_do"],
         facts=tuple(parts.get("facts") or ()),
-        lesson=parts.get("lesson"),
         hidden=bool(parts.get("hidden", False)),
         source={"seq": seq, "type": type_name},
     )

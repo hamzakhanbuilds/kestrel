@@ -10,6 +10,7 @@ import re
 from pathlib import Path
 from xml.sax.saxutils import escape
 
+from bot.core.extras import missing_extra
 from bot.interfaces.files import atomic_write_bytes
 from bot.interfaces.reports import Report, build_report
 from bot.interfaces.service import ControlPlane
@@ -25,7 +26,10 @@ def report_filename(report: Report) -> str:
 def render_pdf(report: Report, directory: Path) -> Path:
     import io  # noqa: PLC0415
 
-    from reportlab.lib import colors  # noqa: PLC0415
+    try:
+        from reportlab.lib import colors  # noqa: PLC0415
+    except ModuleNotFoundError as exc:
+        raise RuntimeError(missing_extra("pdf", "PDF reports")) from exc
     from reportlab.lib.pagesizes import A4  # noqa: PLC0415
     from reportlab.lib.styles import getSampleStyleSheet  # noqa: PLC0415
     from reportlab.lib.units import mm  # noqa: PLC0415

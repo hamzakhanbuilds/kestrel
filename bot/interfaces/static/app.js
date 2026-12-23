@@ -3,7 +3,7 @@
 import { confirmSheet, toast } from "/static/components.js";
 import { initShell, hideShell, setStatus, runKill, applyTheme } from "/static/shell.js";
 import { renderHome, renderScreens, refreshFeed } from "/static/easy.js";
-import { initLearn, setAccount, setPrefsApi, setProfiles, renderLearn } from "/static/learn.js";
+import { initGlossary } from "/static/glossary.js";
 import { initI18n, t, isDraft } from "/static/i18n.js";
 import { setSafetyData, setSafetyProfiles, markSetup } from "/static/safety.js";
 
@@ -20,7 +20,6 @@ let csrf = null;
 let pendingToken = null;
 let timer = null;
 let prefs = null;
-let learnPainted = false;
 
 // Connect, the Gate and the Ask panel are loaded the first time they are opened, not on every start.
 function lazyRoute(prefix, load) {
@@ -96,12 +95,11 @@ async function showApp(session) {
   $("logout").classList.remove("hidden");
   $("user-label").textContent = session.user;
   initShell({ api, refresh, savePrefs, prefs, getPrefs: () => prefs, onAsk: async () => (await import("/static/ask.js")).openAsk() });
-  setPrefsApi({ get: () => prefs, save: savePrefs });
-  initLearn();
+  initGlossary();
   lazyRoute("#/connect", async () => (await import("/static/connect.js")).initConnect());
   lazyRoute("#/gate", async () => (await import("/static/gate.js")).initGate());
   import("/static/accounts.js").then((m) => m.initAccounts()).catch(() => {});  // the switcher and account views (Task 9)
-  api("/api/profiles").then((p) => { setProfiles(p); setSafetyProfiles(p); }).catch(() => {});
+  api("/api/profiles").then((p) => { setSafetyProfiles(p); }).catch(() => {});
   refresh();
   loadExportKinds();
   clearInterval(timer);
@@ -343,12 +341,10 @@ async function refresh() {
     if (ok(data.positions)) renderPositions(data.positions);
     if (ok(data.risk)) renderRisk(data.risk);
     if (ok(data.alerts)) renderAlerts(data.alerts);
-    if (ok(data.pnl) && ok(data.risk)) setAccount({ equity: data.pnl.equity, currency: data.pnl.currency, limits: data.risk.limits });
     if (ok(data.status) && ok(data.pnl) && ok(data.risk)) setSafetyData({ status: data.status, limits: data.risk.limits, equity: data.pnl.equity, currency: data.pnl.currency });
     if (ok(data.status) && data.status.mode === "paper" && data.status.trading_active && !(prefs.setup || {}).tried_paper) markSetup({ tried_paper: true });
     renderHome(data);
     renderScreens();
-    if (!learnPainted && ok(data.pnl)) { learnPainted = true; renderLearn(); }  // demos need the account once; then only on navigation
     if (document.body.dataset.uiMode === "easy") refreshFeed(api);
     if (document.body.dataset.uiMode === "pro") renderCandidates(await api("/api/candidates").catch(() => []));
   } catch (e) {

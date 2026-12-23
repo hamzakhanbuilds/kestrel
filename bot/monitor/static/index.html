@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en" data-theme="dark" data-desk>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Kestrel tester monitor</title>
+<link rel="icon" href="/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/tokens.css">
+<link rel="stylesheet" href="/monitor.css">
+</head>
+<body>
+<div class="wrap">
+<header>
+<img src="/logo.svg" alt="" width="24" height="24">
+<h1 class="brand">Kestrel</h1>
+<span class="mode">Tester monitor · read only</span>
+<span id="status" role="status">Loading…</span>
+</header>
+<main>
+<p class="note">The closed trades testers chose to share, as their bots reported them. Times are UTC.</p>
+<section><h2>Testers</h2><div class="scroll" tabindex="0"><table id="testers"></table></div></section>
+<section><h2>Profit and loss</h2><div class="scroll" tabindex="0"><table id="totals"></table></div></section>
+<section><h2>Recent trades</h2><div class="scroll" tabindex="0"><table id="recent"></table></div></section>
+</main>
+</div>
+<script src="/monitor.js"></script>
+</body>
+</html>

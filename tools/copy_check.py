@@ -51,8 +51,8 @@ SKIP_FILES = {
     "SPEC.md",
     "docs/bug-matrix.md",
     "DECISIONS.md",
-    "HANDOFF.md",
-    "RELEASE_REPORT.md",
+    "archive/HANDOFF.md",
+    "archive/RELEASE_REPORT.md",
 }
 PRAGMA = re.compile(r"copy-check:\s*allow\s*\(([^)]+)\)")
 NEGATION = re.compile(

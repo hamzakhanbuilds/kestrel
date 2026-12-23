@@ -21,6 +21,7 @@ from bot.backtest.montecarlo import MonteCarloResult
 from bot.backtest.sensitivity import SensitivityGrid
 from bot.backtest.synthetic import SYNTHETIC_LABEL
 from bot.backtest.walkforward import WalkForwardResult
+from bot.core.extras import missing_extra
 
 __all__ = ["ReportInput", "render_html", "write_html", "write_pdf"]
 
@@ -423,7 +424,10 @@ def write_html(rep: ReportInput, path: Path) -> Path:
 
 # --------------------------------------------------------------------------- PDF
 def write_pdf(rep: ReportInput, path: Path) -> Path:
-    from reportlab.graphics.charts.lineplots import LinePlot
+    try:
+        from reportlab.graphics.charts.lineplots import LinePlot
+    except ModuleNotFoundError as exc:
+        raise RuntimeError(missing_extra("pdf", "PDF reports")) from exc
     from reportlab.graphics.shapes import Drawing, String
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import A4

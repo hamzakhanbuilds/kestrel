@@ -33,8 +33,6 @@ EASY = [
     "#/home",
     "#/activity",
     "#/learn",
-    "#/learn/risk-per-trade",
-    "#/learn/glossary",
     "#/safety",
     "#/connect",
     "#/connect/alpaca",
@@ -103,9 +101,6 @@ def test_axe_finds_nothing_on_sign_in_the_gallery_or_the_sheets(
         )
         found = browser.axe()
         assert not found, "sign-in: " + report(found)  # type: ignore[arg-type]
-        browser.go(url + "/design", ready="document.querySelectorAll('.d-section').length === 19")
-        found = browser.axe()
-        assert not found, "gallery: " + report(found)  # type: ignore[arg-type]
         sign_in(browser, site, url, width=390, scheme=scheme)
         browser.js("document.getElementById('kill-handle').click()")
         browser.wait("document.querySelector('.kill-sheet')")

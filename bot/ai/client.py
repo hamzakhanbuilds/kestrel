@@ -17,6 +17,8 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol
 
+from bot.core.extras import missing_extra
+
 __all__ = [
     "AnthropicClient",
     "BatchItem",
@@ -151,7 +153,10 @@ class AnthropicClient:
     def _get(self) -> Any:
         if self._client is None:
             if self._sdk is None:
-                import anthropic  # noqa: PLC0415 - heavy import, only when the AI is used
+                try:
+                    import anthropic  # noqa: PLC0415 - heavy import, only when the AI is used
+                except ModuleNotFoundError as exc:
+                    raise LlmError(missing_extra("ai", "Claude support"), retryable=False) from exc
 
                 self._sdk = anthropic
             self._client = self._sdk.AsyncAnthropic(api_key=self._api_key(), max_retries=0)

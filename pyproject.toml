@@ -22,10 +22,6 @@ dependencies = [
     "tzdata==2026.4",
     "httpx==0.28.1",
     "websockets==17.1",
-    "ib-async==2.0.1",
-    "reportlab==5.0.1",
-    "ccxt==4.5.98",
-    "anthropic==1.11.0",
     "cryptography==50.0.2",
     "fastapi==0.142.2",
     "uvicorn==0.54.0",
@@ -34,7 +30,13 @@ dependencies = [
 [project.scripts]
 bot = "bot.interfaces.cli:main"
 
+# Each extra is only needed by the feature it names; ``--extra all`` installs every one but the hotkey.
 [project.optional-dependencies]
+ai = ["anthropic==1.11.0"]
+crypto = ["ccxt==4.5.98"]
+ibkr = ["ib-async==2.0.1"]
+pdf = ["reportlab==5.0.1"]
+all = ["trading-bot[ai,crypto,ibkr,pdf]"]
 hotkey = ["pynput==1.8.2"]
 
 [dependency-groups]
@@ -116,6 +118,8 @@ ignore = [
 "bot/oms/baskets.py" = ["E501"]  # docstring prose and customer-facing wording
 "bot/oms/spreads.py" = ["E501"]  # docstring prose and alert texts
 "bot/backtest/universe.py" = ["E501"]
+"bot/sharing/**" = ["E501"]  # docstring prose
+"bot/monitor/**" = ["E501"]  # docstring prose and user-facing messages
 "bot/interfaces/**" = ["E501", "PLR0911", "PLR0912", "PLR0915"]  # user-facing messages
 "tools/seller/**" = ["E501", "T201", "PLR0913", "PLR0917"]  # CLI prose and print output
 "bot/brokers/**/connection.py" = ["E501"]

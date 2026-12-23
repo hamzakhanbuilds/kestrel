@@ -12,7 +12,15 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import IO, TextIO
 
-__all__ = ["cli_auth", "cli_fingerprint", "cli_run", "cli_setup", "cli_telemetry", "cli_update"]
+__all__ = [
+    "cli_auth",
+    "cli_fingerprint",
+    "cli_run",
+    "cli_setup",
+    "cli_share",
+    "cli_telemetry",
+    "cli_update",
+]
 
 
 def _license_file(data_dir: Path) -> Path:
@@ -147,6 +155,13 @@ def cli_update(ns: argparse.Namespace, out: TextIO, err: TextIO) -> int:
     return handler(ns, out, err)
 
 
+def cli_share(ns: argparse.Namespace, out: TextIO, err: TextIO) -> int:
+    """``bot share ...``: a beta tester's opt-in (see ``bot.runtime.share_cmd``)."""
+    from bot.runtime.share_cmd import cli_share as handler  # noqa: PLC0415
+
+    return handler(ns, out, err)
+
+
 def cli_backup(ns: argparse.Namespace, out: TextIO, err: TextIO) -> int:
     """``bot backup create|list|verify|restore``: encrypted database backups (G-02)."""
     from bot.core.backup import (  # noqa: PLC0415
@@ -202,7 +217,7 @@ def cli_backup(ns: argparse.Namespace, out: TextIO, err: TextIO) -> int:
 def cli_telemetry(ns: argparse.Namespace, out: TextIO, err: TextIO) -> int:
     """``bot telemetry preview|status``: show exactly what opt-in telemetry would send (nothing is sent by this command)."""
     from bot.core.config import load_config  # noqa: PLC0415
-    from bot.runtime.app import _version  # noqa: PLC0415
+    from bot.runtime.wiring import _version  # noqa: PLC0415
     from bot.telemetry import build_payload  # noqa: PLC0415
 
     config = load_config()
