@@ -71,7 +71,11 @@ def test_only_the_first_account_can_be_created(fresh: Fresh) -> None:
         ("203.0.113.7", LOCAL, {}),  # someone on the network
         ("127.0.0.1", LOCAL, {"X-Forwarded-For": "100.64.0.2"}),  # tailscale serve, a tunnel
         ("127.0.0.1", "https://mac.tail1234.ts.net", {}),  # a raw forward, or DNS rebinding
-        ("127.0.0.1", LOCAL, {"Origin": "https://evil.example"}),  # a web page in the owner's browser
+        (
+            "127.0.0.1",
+            LOCAL,
+            {"Origin": "https://evil.example"},
+        ),  # a web page in the owner's browser
     ],
 )
 def test_nobody_elsewhere_can_claim_the_bot(
@@ -79,7 +83,10 @@ def test_nobody_elsewhere_can_claim_the_bot(
 ) -> None:
     site = Fresh(plane, tmp_path, peer, base)
     assert site.post("/api/signup", NEW, **headers).status_code == 403
-    assert site.post("/api/signup/confirm", {"user": "owner", "code": "0"}, **headers).status_code == 403
+    assert (
+        site.post("/api/signup/confirm", {"user": "owner", "code": "0"}, **headers).status_code
+        == 403
+    )
     assert site.secrets.get("owner") is None
 
 

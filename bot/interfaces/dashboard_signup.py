@@ -23,7 +23,13 @@ __all__ = ["at_this_computer", "register_signup_routes"]
 
 _LOOPBACK = frozenset({"127.0.0.1", "::1", "localhost"})
 # Anything that says "I carried this request for someone else" (tailscale serve, tunnels, reverse proxies).
-_PROXY_HEADERS = ("forwarded", "x-forwarded-for", "x-forwarded-host", "x-real-ip", "cf-connecting-ip")
+_PROXY_HEADERS = (
+    "forwarded",
+    "x-forwarded-for",
+    "x-forwarded-host",
+    "x-real-ip",
+    "cf-connecting-ip",
+)
 
 
 def at_this_computer(request: Request) -> bool:
