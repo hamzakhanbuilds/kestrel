@@ -100,7 +100,8 @@ export function seeDetails(sectionId) {
 
 function renderTabbar() {
   const bar = $("tabbar");
-  bar.replaceChildren(...TABS[state.mode].map((tab) => h("a", {
+  const desk = h("a", { href: "/hamza", class: "tab-desk" }, icon("running"), h("span", {}, t("tab.desk")));  // computer screens only (sidebar.css)
+  bar.replaceChildren(desk, ...TABS[state.mode].map((tab) => h("a", {
     href: tab.target.startsWith("easy:") ? "#/" + tab.id : tab.target, dataset: { tab: tab.id },
     onclick: (e) => { if (tab.target.startsWith("easy:")) { e.preventDefault(); showEasyScreen(tab.id); window.scrollTo(0, 0); } },
   }, icon(tab.icon), h("span", {}, t(tab.label)))));
