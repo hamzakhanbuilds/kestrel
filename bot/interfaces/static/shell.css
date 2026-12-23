@@ -207,3 +207,54 @@ body.expect-app .banner { min-block-size: 172px; }
 @media (min-width: 421px) { body.expect-app .banner { min-block-size: 120px; } }
 @media (min-width: 701px) { body.expect-app .banner { min-block-size: 124px; } }
 @media (min-width: 1100px) { body.expect-app .banner { min-block-size: 72px; } }
+
+/* Computer screens: the sections become a sidebar and the content uses the whole window. Below 1000px nothing
+   here applies, so phones keep the layout they had. */
+.tabbar .tab-desk { display: none; }
+
+@media (min-width: 1000px) {
+  :root { --r-l: 8px; --r-m: 6px; --content-max: 1500px; --easy-max: 1500px; }
+  body { cursor: default; }
+
+  /* the sidebar */
+  .tabbar:not(.hidden) {
+    display: flex; flex-direction: column; justify-content: flex-start; gap: 2px; position: fixed; z-index: 19;
+    inset-block: 0; inset-inline-start: 0; inset-inline-end: auto; inline-size: 212px; padding: 76px var(--s-2) var(--s-3);
+    background: var(--c-surface); border-inline-end: 1px solid var(--c-line); border-block-start: 0; overflow-y: auto;
+  }
+  .tabbar:not(.hidden) a {
+    display: flex; flex: none; flex-direction: row; align-items: center; justify-content: flex-start; gap: var(--s-3);
+    min-block-size: var(--target); padding: 0 var(--s-3); border-radius: 6px; color: var(--c-muted); font-size: var(--t-s); text-decoration: none;
+  }
+  .tabbar:not(.hidden) a:hover { background: var(--c-surface-2); color: var(--c-text); }
+  .tabbar:not(.hidden) a[aria-current="page"] { background: var(--c-surface-2); color: var(--c-accent-text); }
+  .tabbar:not(.hidden) a svg { display: none; }  /* same plain list as the desk's sidebar */
+  .banner .user, .banner .k-privacy-text { display: none; }  /* one toolbar row */
+  .banner { column-gap: var(--s-2); }
+  .tabbar svg { inline-size: 17px; block-size: 17px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+
+  /* dashboard: a slim toolbar beside the sidebar, the name at the top of the sidebar */
+  body:has(.tabbar:not(.hidden)) :is(.banner, main, .offline-bar) { margin-inline-start: 212px; }
+  body:has(.tabbar:not(.hidden)) .banner .brand { position: fixed; inset-block-start: 14px; inset-inline-start: var(--s-4); z-index: 31; }
+  main { margin-inline: 0; }
+  main:has(.login:not(.hidden)) { margin-inline: auto; }
+
+  /* home and safety in two columns, so a wide window is not one phone column */
+  .easy { margin: 0; max-inline-size: none; }
+  .easy-screen[data-screen="home"], .easy-screen[data-screen="safety"], .easy-screen[data-screen="learn"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; align-content: start;
+  }
+  .easy-screen[data-screen="home"] > :nth-child(2) { grid-column: 1 / -1; }
+  .easy-figures dd { white-space: nowrap; overflow-wrap: normal; }
+  .easy-figures { grid-template-columns: 1fr 1fr; }
+  .easy-figures div:first-child { grid-column: 1 / -1; }
+  .feed-item { grid-template-columns: 5rem 24px 1fr; }
+  .easy-screen[hidden] { display: none; }
+  .easy-screen[data-screen="home"] > :first-child, .easy-screen[data-screen="safety"] > :first-child { grid-column: 1 / -1; }
+  .easy-screen[data-screen="activity"] { max-inline-size: 920px; }
+}
+/* one toolbar row on laptop widths: healthy connections and the two status words step aside; warnings stay */
+@media (min-width: 1000px) and (max-width: 1499px) {
+  .banner .broker-connected, .banner #kill-label, .banner #trading-label { display: none !important; }
+}
+@media (min-width: 1000px) and (max-width: 1150px) { .banner .bar-btn-text { display: none; } .banner .bar-kill .bar-btn-text { display: inline; } }

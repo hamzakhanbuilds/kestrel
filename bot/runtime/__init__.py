@@ -9,7 +9,7 @@ import os
 import signal
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TextIO
+from typing import IO, TextIO
 
 __all__ = [
     "cli_auth",
@@ -30,6 +30,25 @@ def _license_file(data_dir: Path) -> Path:
     return next((c for c in candidates if c.exists()), data_dir / "license.key")
 
 
+def _only_copy(data_dir: Path) -> IO[str] | None:
+    """Hold ``<data_dir>/bot.lock`` for the life of the process; ``None`` means another bot holds it.
+
+    The control socket cannot do this: a second bot would remove it as stale and take it over.
+    """
+    data_dir.mkdir(parents=True, exist_ok=True)
+    handle = (data_dir / "bot.lock").open("a", encoding="utf-8")
+    try:
+        import fcntl  # noqa: PLC0415 - POSIX only
+    except ImportError:  # Windows: no lock, as before
+        return handle
+    try:
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        handle.close()
+        return None
+    return handle
+
+
 def cli_run(ns: argparse.Namespace, out: TextIO, err: TextIO) -> int:
     """``bot run``: build everything from ``config.yaml`` and run until interrupted."""
     from bot.core.config import ConfigError, load_config  # noqa: PLC0415
@@ -40,6 +59,10 @@ def cli_run(ns: argparse.Namespace, out: TextIO, err: TextIO) -> int:
     try:
         config = load_config()
         data_dir = Path(config.data_dir)
+        lock = _only_copy(data_dir)
+        if lock is None:
+            err.write(f"error: a bot is already running with the data in {data_dir}\n")
+            return 1
         license_file = _license_file(data_dir)
         revocations = data_dir / "revocations.txt"
         manager = LicenseManager(
@@ -80,7 +103,8 @@ def cli_run(ns: argparse.Namespace, out: TextIO, err: TextIO) -> int:
         )
         return 0 if (result.trading or not result.blocked) else 1
 
-    return asyncio.run(main())
+    with lock:
+        return asyncio.run(main())
 
 
 def cli_setup(ns: argparse.Namespace, out: TextIO, err: TextIO) -> int:
