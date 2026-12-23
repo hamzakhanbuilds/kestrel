@@ -140,10 +140,18 @@ async function showApp(session) {
   lazyRoute("#/gate", async () => (await import("/static/gate.js")).initGate());
   import("/static/accounts.js").then((m) => m.initAccounts()).catch(() => {});  // the switcher and account views (Task 9)
   api("/api/profiles").then((p) => { setSafetyProfiles(p); }).catch(() => {});
+  offerBrain();
   refresh();
   loadExportKinds();
   clearInterval(timer);
   timer = setInterval(() => { if (!document.hidden) refresh(); }, 5000);
+}
+
+// A bot with no AI brain yet asks for one right after the first sign-in. "Skip for now" is remembered.
+async function offerBrain() {
+  if (localStorage.getItem("brain-skipped")) return;
+  const found = await api("/api/brain").catch(() => null);  // not offered on every installation
+  if (found && !found.current.enabled && found.accounts.length) location.assign("/brain?first=1");
 }
 
 // Loaded on every sign-in (not only when the page opens signed in), so the list is never empty after logging in.

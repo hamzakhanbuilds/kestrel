@@ -1,0 +1,41 @@
+/* Choosing the AI brain: one narrow column in the desk's look. Colours come from tokens.css only. */
+.setup { max-width: 34rem; margin: 0 auto; padding: 0 var(--s-4) var(--s-6); }
+.setup header { margin-bottom: var(--s-5); }
+.setup [hidden] { display: none; }
+.back { margin-left: auto; }
+.step { color: var(--c-accent-text); }
+.setup h1 { font: 300 1.75rem/1.2 var(--font-display); margin-bottom: var(--s-2); }
+#said { margin-top: var(--s-3); }
+
+.choices { margin-top: var(--s-5); border-top: 1px solid var(--c-line); }
+.choices li { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-3) 0; border-bottom: 1px solid var(--c-line-soft); }
+.choices li > div { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.choices b { font: 400 1rem var(--font-display); }
+.choices span { color: var(--c-muted); font-size: var(--t-xs); }
+.choices small { color: var(--c-accent-text); font-size: var(--t-xs); overflow-wrap: anywhere; }
+.choices small:empty { display: none; }
+.choices button { min-width: 6.5rem; min-height: 40px; border-radius: var(--r-pill); }
+.choices .using b::after { content: ""; display: inline-block; width: 7px; height: 7px; margin-left: var(--s-2); border-radius: 50%; background: var(--c-accent); }
+
+fieldset { border: 0; border-top: 1px solid var(--c-line); margin-top: var(--s-5); padding-top: var(--s-4); display: grid; gap: var(--s-3); min-width: 0; }
+legend { float: left; width: 100%; font: 300 1.25rem var(--font-display); }
+legend + * { clear: both; }
+.setup label { display: grid; gap: var(--s-1); color: var(--c-muted); }
+.setup input:not([type="checkbox"]), .setup select { min-height: var(--target); width: 100%; min-width: 0; font: 1rem var(--font-text); color: var(--c-text); background: var(--c-surface); border: 1px solid var(--c-line); border-radius: 3px; padding: 0 var(--s-3); }
+.setup input::placeholder { color: var(--c-muted); }
+.setup select:focus-visible, summary:focus-visible { outline: 1px solid var(--c-accent-text); outline-offset: 2px; }
+.setup .code { font: 300 var(--t-l) var(--font-mono); letter-spacing: .4em; text-align: center; }
+details { border-top: 1px solid var(--c-line-soft); border-bottom: 1px solid var(--c-line-soft); }
+summary { cursor: pointer; min-height: var(--target); align-content: center; }
+details[open] { display: grid; gap: var(--s-3); padding-bottom: var(--s-3); }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-3); }
+.primary { background: var(--c-accent); border-color: var(--c-accent); color: var(--c-on-accent); font-weight: 600; letter-spacing: .08em; }
+.primary:hover:not(:disabled) { border-color: var(--c-accent-text); background: var(--c-accent-text); }
+.terms { display: grid; gap: var(--s-2); border: 1px solid var(--c-line); border-radius: 6px; padding: var(--s-4); }
+.setup .check { grid-template-columns: auto 1fr; gap: var(--s-3); align-items: start; color: var(--c-text); }
+.check input { width: 18px; height: 18px; accent-color: var(--c-accent); }
+.plain { border: 0; color: var(--c-muted); }
+.skip { text-align: center; margin-top: var(--s-5); }
+.result:empty { display: none; }
+.result.bad { color: var(--c-live-text); }
+.result.good { color: var(--c-accent-text); }

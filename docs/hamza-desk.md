@@ -84,6 +84,9 @@ limit; the big ON/OFF switch and a separate Kill; positions; the trade feed, wit
 
 ## The brain
 
+To connect or switch a brain inside the app (your own key, Grok, OpenAI, a model on your computer, Claude Code),
+see [your own AI key](own-keys.md). The settings below do the same from `config.yaml`.
+
 | `brain` | Default model | Key (secret) | Looks every |
 | --- | --- | --- | --- |
 | `gemini` (default) | `gemini-3.5-flash-lite` | `gemini_api_key` | 10 minutes |
@@ -98,6 +101,25 @@ measurements from late 2026 found about 500 requests a day for the Flash-Lite mo
 `gemini-3.8-flash` (which would need `every_minutes: 90`). Google's terms say free-tier prompts and answers may be used to
 improve its products and read by people. For trading decisions the desk sends only the symbol and market prices; chat sends more (see above). The terms also require a paid
 tier if the software is offered to users in the EEA, Switzerland or the UK, and require users to be 18 or older.
+
+## OpenRouter as the stand-in (fallback only)
+
+Add the secret `openrouter_api_key` and Gemini gets a stand-in. It is never picked as the main brain and never used for
+chat or lessons: it is asked for a trade only when Gemini fails or its quota is used up, once per look, with no retries.
+While Gemini's quota is used up, Gemini is not called again until the limit starts again (midnight Pacific for a daily
+limit, otherwise the wait Google gives, or an hour). If neither can answer there is no new trade, and the feed says so once.
+
+- **Free by default** (`openrouter/free`). That router picks a free model at random, so the feed and journal record the
+  model that really answered. Free accounts get about 50 requests a day, or 1,000 after buying 10 USD of credit.
+- **Paid is opt-in:** set `openrouter_model` to a paid model and `openrouter_paid: true`. What it charges counts in the
+  cost meter and the survival budget, and it is not asked once today's desk AI costs reach `daily_cost_cap_usd`.
+- **Data:** free models may be run by providers that keep and train on prompts. A request carries the symbol, market
+  prices and lessons from past trades. Your OpenRouter privacy settings can block such providers, which may leave no free
+  model to use.
+- **Terms:** OpenRouter gives no warranty for financial use, leaves you responsible for checking answers and safeguards,
+  requires users to be 18 or older, and each model has its own terms.
+- **With real money** the random router is never used. Set `openrouter_model` to one model, give its
+  `training_cutoffs` date and pass `bot desk-backtest --stand-in`.
 
 ## Claude Code as the brain (off by default)
 
@@ -140,6 +162,14 @@ Live also needs a passing backtest of the chosen model (above).
 The bot itself must be in live mode (with its usual 2FA and start-up checks). A person then arms the desk with an
 authenticator code, which also switches it on. It stays armed across days. A restart, a mode change, any use of the kill
 switch, the daily loss stop or the losses-in-a-row stop ends it, and a person has to arm it again.
+
+**Approving each trade.** Arming does not let the desk spend by itself. Each real-money trade waits on the screen with
+its entry, stop, target, money at risk and the AI's reason. It is sent only when you approve it with a fresh
+authenticator code. **Skip** drops it, and it expires after 15 minutes, so check the screen. Nothing else is asked of
+the AI while one waits. The Risk Engine looks at it again when you approve. Practice trades never wait.
+
+The one exception is a license that carries the `ai_autonomy` feature, which the seller adds by hand
+(`licensectl issue --live-autonomy`). With it, an armed desk sends real-money trades without asking about each one.
 
 ## AI cost
 

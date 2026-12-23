@@ -301,7 +301,7 @@ async def _desk_reset(p: ControlPlane, a: Mapping[str, Any], c: Caller) -> Any:
 
 @_op("desk_backtest", "backtest the desk's chosen model (needed before live)", writes=True)
 async def _desk_backtest(p: ControlPlane, a: Mapping[str, Any], c: Caller) -> Any:
-    model = _desk(p).start_backtest(by=c.user, source=c.source)
+    model = _desk(p).start_backtest(by=c.user, source=c.source, stand_in=bool(a.get("stand_in")))
     return {"ok": True, "started": model}
 
 
