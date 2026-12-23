@@ -20,6 +20,7 @@ from bot.ai.client import (
     BatchOutcome,
     BatchStatus,
     LlmError,
+    LlmQuota,
     LlmRequest,
     LlmResponse,
     LlmTimeout,
@@ -29,10 +30,6 @@ from bot.ai.client import (
 __all__ = ["GeminiClient", "LlmQuota"]
 
 _URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-
-
-class LlmQuota(LlmError):
-    """The provider's request limit is used up (HTTP 429)."""
 
 
 class GeminiClient:
@@ -66,11 +63,17 @@ class GeminiClient:
         except httpx.TimeoutException as exc:
             raise LlmTimeout("Gemini did not answer in time", retryable=True) from exc
         except httpx.HTTPError as exc:
-            raise LlmError(f"Gemini: {type(exc).__name__}", retryable=True) from exc
+            raise LlmError(f"Gemini: {type(exc).__name__}", retryable=True, kind="offline") from exc
         if res.status_code == 429:
-            raise LlmQuota("Gemini quota used up", retryable=True)
+            # Google names the limit that was hit; a per-day one lasts until midnight Pacific
+            raise LlmQuota(
+                "Gemini quota used up", retryable=True, daily="PerDay" in res.text, kind="limit"
+            )
         if res.status_code != 200:
-            raise LlmError(f"Gemini answered HTTP {res.status_code}")
+            kind = {401: "key", 403: "key", 404: "model"}.get(res.status_code, "")
+            if res.status_code == 400 and "API_KEY_INVALID" in res.text:
+                kind = "key"
+            raise LlmError(f"Gemini answered HTTP {res.status_code}", kind=kind)
         try:
             data = res.json()
             candidate = data["candidates"][0]

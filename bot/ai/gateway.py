@@ -73,5 +73,7 @@ class AiGateway:
             raise LlmTimeout(f"no answer within {timeout}s") from exc
         except LlmError:
             raise
-        cost = self.budget.record(role, response.model or model, response.usage, day)
+        cost = self.budget.record(
+            role, response.model or model, response.usage, day, charged=response.cost_usd
+        )
         return GatewayResult(response.text, response.model, cost, response.usage.total)

@@ -143,6 +143,12 @@ def test_tiers_features_and_adapters() -> None:
     )
 
 
+def test_ai_autonomy_is_in_no_tier_and_only_added_by_hand() -> None:
+    for tier in Tier:
+        assert Feature.AI_AUTONOMY not in claims(tier=tier).features
+    assert Feature.AI_AUTONOMY in claims(tier=Tier.PRO, live_autonomy=True).features
+
+
 # ---------------------------------------------------------------------- the manager
 def test_valid_license_allows_everything_its_tier_allows(pair: sg.KeyPair, tmp_path: Path) -> None:
     m = manager(pair, tmp_path)
@@ -317,6 +323,10 @@ def test_cli_end_to_end(
     out_text = capsys.readouterr().out
     shown = json.loads(out_text[out_text.index("{") :])
     assert shown["customer_id"] == "acme" and shown["seller_jurisdictions"] == ["IN", "US"]
+    mine = tmp_path / "mine.license"
+    assert licensectl.main(["issue", "--key", key, "--customer", "me", "--tier", "pro", "--days", "30", "--machine", MINE,
+                            "--live-autonomy", "--out", str(mine), "--log", str(tmp_path / "mine.jsonl")]) == 0  # fmt: skip
+    assert "without asking" in capsys.readouterr().err
     renewed = tmp_path / "acme2.license"
     assert (
         licensectl.main(

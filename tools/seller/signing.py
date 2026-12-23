@@ -24,6 +24,7 @@ from bot.licensing.codec import (
 from bot.licensing.models import (
     TIER_FEATURES,
     Branding,
+    Feature,
     LicenseClaims,
     Tier,
 )
@@ -103,9 +104,10 @@ def build_claims(
     branding: Branding | None = None,
     grace_days: int = 14,
     transfers_allowed: int = 2,
+    live_autonomy: bool = False,
 ) -> LicenseClaims:
     now = now or datetime.now(UTC)
-    features = TIER_FEATURES[tier]
+    features = TIER_FEATURES[tier] | ({Feature.AI_AUTONOMY} if live_autonomy else frozenset())
     pro_up = tier is not Tier.STANDARD
     return LicenseClaims(
         license_id=license_id,

@@ -23,6 +23,7 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 from collections.abc import Awaitable, Callable, Mapping, Sequence
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from functools import partial
@@ -30,6 +31,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+import yaml
 
 from bot.ai.client import LlmClient
 from bot.ai.lessons import LessonStore
@@ -59,13 +61,15 @@ from bot.interfaces.auth import (
     TotpSecrets,
     UserTotp,
 )
+from bot.interfaces.brain_setup import BrainSetup
 from bot.interfaces.connect import BrokerConnector
 from bot.interfaces.control_socket import ControlServer, socket_path
 from bot.interfaces.dashboard import (
     DashboardConfig,
     create_dashboard,
 )
-from bot.interfaces.hamza import HamzaDesk, desk_rules, training_cutoffs
+from bot.interfaces.hamza import DeskRules, HamzaDesk, desk_rules, training_cutoffs
+from bot.interfaces.hamza_agent import Brain
 from bot.interfaces.hamza_gate import GateStore, run_gate
 from bot.interfaces.modes import (
     ModeController,
@@ -90,6 +94,7 @@ from bot.learning.regime import RegimeService
 from bot.learning.store import LearningStore
 from bot.learning.versions import VersionRegistry
 from bot.licensing.manager import LicenseManager
+from bot.licensing.models import Feature
 from bot.markets.registry import RulePackRegistry, build_registry
 from bot.oms import OmsConfig, OmsKillSwitch, OrderManager
 from bot.oms.baskets import BasketManager
@@ -455,91 +460,125 @@ def build_app(
         if config.ai.get("enabled") and desk_settings
         else {}
     )
-    proposer = brains[desk_rules(desk_settings).brain].proposer if brains else None
-    if proposer is not None:
+    training_cutoffs(desk_settings)  # a date that cannot be read stops the start
 
-        async def market(key: str, account: str) -> ProposalInput | None:
-            spec, quote = oms.spec_for(key), quotes.get(key)
-            if spec is None or quote is None:
-                return None
-            handle = oms.handle(account)
-            tf = Timeframe(desk_settings.get("timeframe", "1h"))
-            now = clock.now()
-            history = await handle.call(
-                partial(
-                    handle.adapter.history,
-                    spec.instrument,
-                    tf,
-                    now - tf.duration * MAX_BARS * 4,
-                    now,
-                ),
-                op="history",
+    async def market(key: str, account: str) -> ProposalInput | None:
+        spec, quote = oms.spec_for(key), quotes.get(key)
+        if spec is None or quote is None:
+            return None
+        handle = oms.handle(account)
+        tf = Timeframe(desk_settings.get("timeframe", "1h"))
+        now = clock.now()
+        history = await handle.call(
+            partial(
+                handle.adapter.history,
+                spec.instrument,
+                tf,
+                now - tf.duration * MAX_BARS * 4,
+                now,
+            ),
+            op="history",
+        )
+        done = [b for b in history if b.end_ts <= now][-MAX_BARS:]
+        if not done or quote.bid is None or quote.ask is None or quote.last is None:
+            return None
+        bars.seed(key, done)  # the Risk Engine's volume and correlation checks read these
+        return ProposalInput(key, quote.bid, quote.ask, quote.last, done)
+
+    async def backtester(asker: TradeProposer, model: str) -> dict[str, Any]:
+        desk = plane.hamza
+        assert desk is not None  # only a desk asks for a backtest
+        cutoff = training_cutoffs(desk_settings).get(model)
+        if cutoff is None:
+            raise ValueError(
+                f"set ai.hamza.training_cutoffs for {model}: without the date its training "
+                "data ends, a backtest cannot be trusted"
             )
-            done = [b for b in history if b.end_ts <= now][-MAX_BARS:]
-            if not done or quote.bid is None or quote.ask is None or quote.last is None:
-                return None
-            bars.seed(key, done)  # the Risk Engine's volume and correlation checks read these
-            return ProposalInput(key, quote.bid, quote.ask, quote.last, done)
-
-        desk_instruments = list(desk_settings.get("instruments", []))
-        desk_account = str(desk_settings.get("account") or next(iter(built)))
-        cutoffs = training_cutoffs(desk_settings)
-
-        async def backtester(asker: TradeProposer, model: str) -> dict[str, Any]:
-            cutoff = cutoffs.get(model)
-            if cutoff is None:
-                raise ValueError(
-                    f"set ai.hamza.training_cutoffs for {model}: without the date its training "
-                    "data ends, a backtest cannot be trusted"
-                )
-            tf = Timeframe(desk_settings.get("timeframe", "1h"))
-            now = clock.now()
-            start = max(
-                datetime.combine(cutoff, datetime.min.time(), UTC),
-                now - timedelta(days=int(desk_settings.get("backtest_days") or 120)),
+        tf = Timeframe(desk_settings.get("timeframe", "1h"))
+        now = clock.now()
+        start = max(
+            datetime.combine(cutoff, datetime.min.time(), UTC),
+            now - timedelta(days=int(desk_settings.get("backtest_days") or 120)),
+        )
+        handle = oms.handle(desk.account)
+        specs, history = [], {}
+        for key in desk.instruments:
+            spec = oms.spec_for(key)
+            if spec is None:
+                continue
+            if spec.instrument.currency != config.base_currency:
+                raise ValueError(f"{key} is not priced in {config.base_currency}")
+            specs.append(spec)
+            history[key] = await handle.call(
+                partial(handle.adapter.history, spec.instrument, tf, start, now), op="history"
             )
-            handle = oms.handle(desk_account)
-            specs, history = [], {}
-            for key in desk_instruments:
-                spec = oms.spec_for(key)
-                if spec is None:
-                    continue
-                if spec.instrument.currency != config.base_currency:
-                    raise ValueError(f"{key} is not priced in {config.base_currency}")
-                specs.append(spec)
-                history[key] = await handle.call(
-                    partial(handle.adapter.history, spec.instrument, tf, start, now), op="history"
-                )
-            return await run_gate(
-                ask=asker.propose,
-                model=model,
-                registry=rules,
-                specs=specs,
-                bars=history,
-                cutoff=cutoff,
-                timeframe=tf,
-                config=BacktestConfig(
-                    start_equity=_equity(accounts, config.base_currency) or Decimal(100_000),
-                    base_currency=config.base_currency,
-                    limits=system.effective_limits(),
-                ),
-                now=now,
-                # Gemini's free tier also limits requests per minute
-                pause=5.0 if model.startswith("gemini") else 0.0,
-            )
+        return await run_gate(
+            ask=asker.propose,
+            model=model,
+            registry=rules,
+            specs=specs,
+            bars=history,
+            cutoff=cutoff,
+            timeframe=tf,
+            config=BacktestConfig(
+                start_equity=_equity(accounts, config.base_currency) or Decimal(100_000),
+                base_currency=config.base_currency,
+                limits=system.effective_limits(),
+            ),
+            now=now,
+            # Gemini's free tier also limits requests per minute
+            pause=5.0 if model.startswith("gemini") else 0.0,
+        )
 
-        plane.hamza = HamzaDesk(
+    def make_desk(brains: dict[str, Brain], rules: DeskRules) -> HamzaDesk:
+        proposer = brains[rules.brain].proposer
+        assert proposer is not None
+        return HamzaDesk(
             plane=plane,
             proposer=proposer,
             market=market,
-            instruments=desk_instruments,
-            account=desk_account,
+            instruments=list(desk_settings.get("instruments", [])),
+            account=str(desk_settings.get("account") or next(iter(built))),
             gate=GateStore(Path(config.data_dir) / "hamza_gate.json"),
             backtester=backtester,
             lessons=ai.lessons if ai else LessonStore(Path(config.data_dir) / "ai_lessons.db"),
-            rules=desk_rules(desk_settings),
+            rules=rules,
             brains=brains,
+            live_autonomous=lambda: (
+                license_manager is not None
+                and license_manager.has_feature(Feature.AI_AUTONOMY, clock.now())
+            ),
         )
+
+    if brains and brains[desk_rules(desk_settings).brain].proposer is not None:
+        plane.hamza = make_desk(brains, desk_rules(desk_settings))
+
+    def apply_brain() -> None:
+        """A model chosen on the dashboard starts working without a restart."""
+        saved = yaml.safe_load(Path(DEFAULT_CONFIG_FILE).read_text(encoding="utf-8"))
+        fresh = config.model_copy(update={"ai": saved["ai"]})
+        settings = dict(fresh.ai["hamza"])
+        rules = desk_rules(settings)
+        found = _desk_brains(
+            fresh, secrets, _ai(fresh, secrets, plane, clock, llm_client), clock, llm_client
+        )
+        if found[rules.brain].proposer is None:
+            raise ValueError(found[rules.brain].missing)
+        account = str(settings.get("account") or next(iter(built)))
+        if account not in built:  # connected since the start: its adapter comes with a restart
+            raise ValueError("that account is used after a restart")
+        desk_settings.clear()
+        desk_settings.update(settings)
+        if plane.hamza is None:
+            # a desk first set up here trades practice money until the bot has been restarted
+            plane.hamza = make_desk(found, replace(rules, live=False))
+        else:
+            plane.hamza.reconfigure(
+                found,
+                rules,
+                list(settings.get("instruments", [])),
+                account,
+            )
 
     learning = None
     learning_history: dict[str, list[Bar]] = {}  # filled by the running loop before each weekly job
@@ -619,11 +658,17 @@ def build_app(
             license_problem=(lambda name: license_manager.check_adapter(name, clock.now())) if license_manager else None,
             accounts=_AccountSink(account_registry, mode, system.ramp),
         )  # fmt: skip
+        brain_setup = BrainSetup(
+            config_path=Path(DEFAULT_CONFIG_FILE), write_secret=stores_for(config).write_secret,
+            read_secret=secrets.get, now=clock.now, journal=journal, apply=apply_brain,
+            blocked=lambda: plane.hamza.changing_blocked if plane.hamza else "",
+        )  # fmt: skip
         dashboard = create_dashboard(
             plane,
             dashboard_auth,
             connector=connector,
             google=_google_signin(config.dashboard.google, secrets),
+            brain_setup=brain_setup,
             config=DashboardConfig(
                 require_https=not config.dashboard.allow_insecure_loopback,
                 product_name=_branding.product_name if _branding else "Kestrel",

@@ -22,12 +22,12 @@ from bot.ai.client import (
     BatchStatus,
     LlmClient,
     LlmError,
+    LlmQuota,
     LlmRequest,
     LlmResponse,
 )
 from bot.ai.config import Role
 from bot.ai.gateway import AiGateway
-from bot.ai.gemini import LlmQuota
 from bot.ai.proposer import TradeProposer
 from bot.ai.safety import wrap_untrusted
 from bot.core.clock import Clock
@@ -131,6 +131,8 @@ class Brain:
     missing: str = ""
     fallback: str = ""  # the brain to ask when this one cannot answer
     warning: Callable[[], str] | None = None  # something about its limits the owner should know
+    stand_in: bool = False  # only asked for a trade when another brain cannot; never picked
+    paid: bool = False  # charges money, so the daily AI cap stops it
 
 
 class ChatError(Exception):

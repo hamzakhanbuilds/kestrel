@@ -30,6 +30,7 @@ nav:
       - Beta-tester monitoring: beta-monitoring.md
       - Installers: installers.md
       - Sign in with Google: google-sign-in.md
+      - Your own AI key and any model: own-keys.md
   - Broker quick-starts:
       - India:
           - Zerodha: quickstart/zerodha.md
