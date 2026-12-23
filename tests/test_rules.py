@@ -584,7 +584,10 @@ class TestFees:
         )  # FINRA TAF paused 1 Oct - 31 Dec 2026
         assert paused.amount("sec_fee").amount == D("0.41") and paused.amount("finra_taf").is_zero()
         assert pack.estimate_fees(spec, Side.BUY, D(100), D(200), date(2026, 6, 1)).total.is_zero()
-        for gap in (date(2027, 2, 1), date(2026, 1, 1)):
+        year_after = pack.estimate_fees(*args, date(2027, 2, 1))  # the TAF resumes
+        assert year_after.amount("sec_fee").amount == D("0.41")
+        assert year_after.amount("finra_taf").amount == D("0.02")
+        for gap in (date(2028, 1, 3), date(2026, 1, 1)):
             with pytest.raises(FeeRulesMissingError):
                 pack.estimate_fees(*args, gap)
 

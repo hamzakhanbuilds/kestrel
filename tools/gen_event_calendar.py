@@ -11,6 +11,7 @@ Every date below was read from the publisher's own page on 2026-10-03:
 * Bank of England (12:00 London): https://www.bankofengland.co.uk/monetary-policy/upcoming-mpc-dates
 * Bank of Japan (second day; the release minute is not fixed, so the event covers 11:00-14:00
   Tokyo): https://www.boj.or.jp/en/mopo/mpmsche_minu/index.htm
+* BLS 2027 (both releases, read 2026-12-23): https://www.bls.gov/schedule/2027/home.htm
 * RBI MPC 2026-27 (decision about 10:00 Mumbai on the last day; covers 10:00-11:00):
   https://www.rbi.org.in/scripts/BS_PressReleaseDisplay.aspx?prid=62422
 * India Union Budget: customarily 1 February at 11:00 Mumbai; **not yet announced for 2027**
@@ -18,8 +19,9 @@ Every date below was read from the publisher's own page on 2026-10-03:
 
 The announcement times are the publishers' customary ones; a moved time is still covered by the
 default blackout (30 minutes before, 15 after) only if it moves by less than that.  Re-run this
-tool and ship the file with every release; ``valid_until`` is the end of the shortest published
-schedule (BLS: December 2026).
+tool and ship the file with every release; ``valid_until`` is the end of the published schedules
+(December 2027).  The RBI has not published its 2027-28 dates, so from 1 April 2027 the Indian
+exchanges are blacked out until someone adds them here: unknown dates never mean "no event".
 
     python tools/gen_event_calendar.py            # writes the file
     python tools/gen_event_calendar.py --check    # fails if the file differs (used by the tests)
@@ -36,7 +38,7 @@ import yaml
 
 OUT = Path(__file__).resolve().parents[1] / "bot" / "data" / "event_calendar.yaml"
 SINCE = date(2026, 10, 3)  # events before this are not shipped
-VALID_UNTIL = date(2026, 12, 31)
+VALID_UNTIL = date(2027, 12, 31)
 
 US = ["XNYS", "XNAS", "ARCX", "XASE", "BATS", "XCME", "XCBO", "FOREX", "CRYPTO"]
 EU = ["XETR", "XPAR", "FOREX"]
@@ -52,6 +54,8 @@ READ = "(read 2026-10-03)"
 FED = f"federalreserve.gov FOMC calendar {READ}"
 BLS_CPI = f"bls.gov CPI release schedule {READ}"
 BLS_EMP = f"bls.gov Employment Situation schedule {READ}"
+BLS_2027 = "bls.gov/schedule/2027 (read 2026-12-23)"
+NO_RBI = "rbi.org.in has not published the 2027-28 MPC schedule (checked 2026-12-23)"
 ECB = f"ecb.europa.eu Governing Council calendar {READ}"
 BOE = f"bankofengland.co.uk upcoming MPC dates {READ}"
 BOJ = f"boj.or.jp MPM schedule {READ}; release minute not fixed"
@@ -68,6 +72,20 @@ SCHEDULES: list[tuple[str, str, str, time, ZoneInfo, list[str], int, str]] = [
         time(14, 0), NY, US, 0, FED,
     ),
     ("US CPI", "inflation", "2026-10-14 2026-11-10 2026-12-10", time(8, 30), NY, US, 0, BLS_CPI),
+    (
+        "US CPI",
+        "inflation",
+        "2027-01-13 2027-02-11 2027-03-10 2027-04-13 2027-05-12 2027-06-10 2027-07-14 2027-08-11 "
+        "2027-09-14 2027-10-14 2027-11-10 2027-12-10",
+        time(8, 30), NY, US, 0, BLS_2027,
+    ),
+    (
+        "US Employment Situation",
+        "employment",
+        "2027-01-08 2027-02-05 2027-03-05 2027-04-02 2027-05-07 2027-06-04 2027-07-02 2027-08-06 "
+        "2027-09-03 2027-10-08 2027-11-05 2027-12-03",
+        time(8, 30), NY, US, 0, BLS_2027,
+    ),
     (
         "US Employment Situation",
         "employment",
@@ -106,6 +124,12 @@ SCHEDULES: list[tuple[str, str, str, time, ZoneInfo, list[str], int, str]] = [
         "budget",
         "2027-02-01",
         time(11, 0), BOM, IN_EQ, 240, BUDGET,
+    ),
+    (
+        "Indian trading paused: RBI 2027-28 dates are not in this calendar yet",
+        "central_bank",
+        "2027-04-01",
+        time(0, 0), BOM, IN_EQ, 275 * 24 * 60, NO_RBI,
     ),
 ]  # fmt: skip
 
