@@ -563,6 +563,9 @@ def build_app(
         )
         if found[rules.brain].proposer is None:
             raise ValueError(found[rules.brain].missing)
+        account = str(settings.get("account") or next(iter(built)))
+        if account not in built:  # connected since the start: its adapter comes with a restart
+            raise ValueError("that account is used after a restart")
         desk_settings.clear()
         desk_settings.update(settings)
         if plane.hamza is None:
@@ -573,7 +576,7 @@ def build_app(
                 found,
                 rules,
                 list(settings.get("instruments", [])),
-                str(settings.get("account") or next(iter(built))),
+                account,
             )
 
     learning = None

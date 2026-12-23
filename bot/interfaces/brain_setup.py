@@ -201,6 +201,7 @@ class BrainSetup:
             "current": {
                 "enabled": bool(ai.get("enabled")) and bool(desk),
                 "provider": chosen,
+                "chosen": bool(desk),
                 "label": CHOICES[chosen].label if chosen in CHOICES else "",
                 "model": desk.get("model", ""),
                 "base_url": desk.get("base_url", ""),
@@ -312,18 +313,19 @@ class BrainSetup:
         if not accepted_terms:
             raise SetupError("Read the service's terms note and tick the box first.")
         self._check_free()
-        cleaned = [i.strip() for i in instruments if i.strip()]
-        if not cleaned or len(cleaned) > 20 or not all(_instrument(i) for i in cleaned):
-            raise SetupError("List up to 20 instruments, written like BINANCE:BTC/USDT.")
-        if timeframe not in {t.value for t in Timeframe}:
-            raise SetupError("Choose a timeframe from the list.")
         doc = self._config()
-        names = [b.get("name") for b in doc.get("brokers") or [] if isinstance(b, dict)]
-        if account not in names:
-            raise SetupError("Connect a broker first, then choose its account here.")
+        names = [b["name"] for b in _brokers(doc)]
+        cleaned = [i.strip() for i in instruments if i.strip()]
+        if names:  # before the first broker there is nothing to trade yet: only the brain is kept
+            if not cleaned or len(cleaned) > 20 or not all(_instrument(i) for i in cleaned):
+                raise SetupError("List up to 20 instruments, written like BINANCE:BTC/USDT.")
+            if timeframe not in {t.value for t in Timeframe}:
+                raise SetupError("Choose a timeframe from the list.")
+            if account not in names:
+                raise SetupError("Connect a broker first, then choose its account here.")
         provider = CHOICES[p.provider]
         desk = (doc.get("ai") or {}).get("hamza") or {}
-        if desk.get("live") is True and desk.get("account") != account:
+        if names and desk.get("live") is True and desk.get("account") != account:
             raise SetupError(
                 "Real-money trading is set up for another account. Change it in config.yaml."
             )
@@ -357,14 +359,16 @@ class BrainSetup:
                 "output": str(p.price.output),
             }
         desk = _chosen(dict((doc.get("ai") or {}).get("hamza") or {}), p.provider, entry)
-        desk.update(instruments=cleaned, account=account, timeframe=timeframe)
         ai = dict(doc.get("ai") or {})
-        ai.update(enabled=True, hamza=desk)
+        ai["hamza"] = desk
+        if names:
+            desk.update(instruments=cleaned, account=account, timeframe=timeframe)
+            ai["enabled"] = True
         doc["ai"] = ai
         self._write_config(doc)
         self._record(p.provider, p.model, user)
         del self._pending[pending]
-        return {"saved": True, "restart_needed": not self._hand_over()}
+        return self._saved(bool(names) or bool(ai.get("enabled")))
 
     # ------------------------------------------------------------------ back to a connected one
     def use(self, *, user: str, provider: str) -> dict[str, Any]:
@@ -379,10 +383,23 @@ class BrainSetup:
         if found.key_needed and self._read_secret(found.secret) is None:
             raise SetupError("Its key is no longer saved. Connect it again.")
         desk = _chosen(desk, provider, entry)
-        doc["ai"] = {**(doc.get("ai") or {}), "hamza": desk}
+        ai = {**(doc.get("ai") or {}), "hamza": desk}
+        brokers = _brokers(doc)
+        if brokers and not (ai.get("enabled") and desk.get("account")):
+            # chosen before the first broker was connected: it starts on that account now
+            desk.setdefault("account", brokers[0]["name"])
+            if not desk.get("instruments"):
+                desk["instruments"] = next(
+                    (b.get("instruments") or [] for b in brokers if b["name"] == desk["account"]),
+                    [],
+                )
+            if not desk["instruments"]:
+                raise SetupError("Say what it trades: connect it again and list the instruments.")
+            ai["enabled"] = True
+        doc["ai"] = ai
         self._write_config(doc)
         self._record(provider, entry["model"], user)
-        return {"saved": True, "restart_needed": not self._hand_over()}
+        return self._saved(bool(brokers) or bool(ai.get("enabled")))
 
     def remember(self, provider: str) -> None:
         """Keep a choice made on the desk for the next start.  The desk already has it."""
@@ -405,6 +422,12 @@ class BrainSetup:
             if models:
                 found.append({"name": name, "base_url": url, "models": models})
         return found
+
+    def _saved(self, has_broker: bool) -> dict[str, Any]:
+        """What the screen is told.  Without a broker there is no desk to hand the choice to."""
+        if not has_broker:
+            return {"saved": True, "restart_needed": False, "needs_broker": True}
+        return {"saved": True, "restart_needed": not self._hand_over()}
 
     def _check_free(self) -> None:
         why = self._blocked()
@@ -446,6 +469,10 @@ class BrainSetup:
         finally:
             with contextlib.suppress(FileNotFoundError):
                 os.unlink(tmp)
+
+
+def _brokers(doc: dict[str, Any]) -> list[dict[str, Any]]:
+    return [b for b in doc.get("brokers") or [] if isinstance(b, dict) and b.get("name")]
 
 
 def _instrument(text: str) -> bool:

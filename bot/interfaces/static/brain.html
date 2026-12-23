@@ -37,7 +37,7 @@
         <p class="fine" id="key-note"></p>
 
         <details id="more">
-          <summary>Model, cost and what it trades</summary>
+          <summary id="more-title">Model, cost and what it trades</summary>
           <label>Model <input id="model" autocomplete="off" spellcheck="false" maxlength="100" list="models" required></label>
           <datalist id="models"></datalist>
           <div class="pair">
@@ -45,9 +45,11 @@
             <label>Price out <input id="price-out" inputmode="decimal" autocomplete="off"></label>
           </div>
           <p class="fine">US dollars per million tokens. It drives the daily cost cap. Left empty, the cap assumes a high price. Enter 0 if the model is free to you.</p>
+          <div id="trading">
           <label>Account <select id="account"></select></label>
           <label>Instruments <input id="instruments" autocomplete="off" spellcheck="false" placeholder="BINANCE:BTC/USDT" required></label>
           <label>Timeframe <select id="timeframe"></select></label>
+          </div>
         </details>
 
         <div class="terms">

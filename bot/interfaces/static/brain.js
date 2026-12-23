@@ -40,18 +40,33 @@ function link(id, url, text) {
   if (url) $(id).href = url;
 }
 
-const saidNow = (p, restart) => restart
-  ? `${p.label} is saved. Restart ${document.querySelector(".brand").textContent} to use it.`
-  : `Now using ${p.label}. Auto trading stays OFF until you press ON.`;
+const appName = () => document.querySelector(".brand").textContent;
+const saidNow = (p, done) => done.needs_broker
+  ? `${p.label} is saved. One thing left: connect a practice account for your broker.`
+  : done.restart_needed
+    ? `${p.label} is saved. Restart ${appName()} to use it.`
+    : `Now using ${p.label}. Auto trading stays OFF until you press ON.`;
+
+// with no broker yet, the next step is to connect one
+function onwards(done) {
+  $("back").hidden = false;
+  $("back").textContent = done.needs_broker ? "Connect a broker" : "Open the desk";
+  $("back").href = done.needs_broker ? "/#/connect" : "/hamza";
+  if (done.needs_broker) $("skip").hidden = true;
+}
 
 function choices() {
   const current = options.current.enabled ? options.current.provider : null;
   $("choices").replaceChildren(...options.providers.map((p) => {
     const using = p.key === current;
     const state = using ? `In use, ${p.model || p.suggested}` : p.connected ? "Connected" : "";
-    const action = using ? "Change" : p.connected ? "Use" : "Connect";
+    // chosen before any broker, and the broker listed no instruments: they have to be typed once
+    const unfinished = !current && options.accounts.length > 0 && !options.current.instruments.length
+      && !options.accounts.some((a) => a.instruments.length);
+    const ready = p.connected && !unfinished;
+    const action = using ? "Change" : ready ? "Use" : p.connected ? "Set up" : "Connect";
     const button = h("button", { type: "button", "aria-label": `${action} ${p.label}`,
-      onclick: () => (!using && p.connected ? use(p) : open(p)) }, action);
+      onclick: () => (!using && ready ? use(p) : open(p)) }, action);
     button.disabled = Boolean(options.blocked);
     return h("li", { class: using ? "using" : "", "data-provider": p.key },
       h("div", {}, h("b", {}, p.label), h("span", {}, p.blurb), h("small", {}, state)), button);
@@ -63,7 +78,8 @@ async function use(p) {
   try {
     const done = await api("/api/brain/use", { provider: p.key });
     await load();
-    say("said", saidNow(p, done.restart_needed), true);
+    say("said", saidNow(p, done), true);
+    onwards(done);
   } catch (e) { say("said", e.message, false); }
 }
 
@@ -102,8 +118,12 @@ async function open(p) {
   $("code").value = "";
   $("found").replaceChildren();
   $("models").replaceChildren();
+  const trades = options.accounts.length > 0;
+  $("trading").hidden = !trades;
+  $("instruments").required = trades;
+  $("more-title").textContent = trades ? "Model, cost and what it trades" : "Model and cost";
   // open the details only when something in them still has to be filled in
-  $("more").open = !$("model").value || !$("instruments").value || p.key === "custom";
+  $("more").open = !$("model").value || (trades && !$("instruments").value) || p.key === "custom";
   forget();
   $("said").textContent = "";
   $("choices").hidden = true;
@@ -159,8 +179,8 @@ async function save() {
     $("key").value = "";
     close();
     await load();
-    say("said", saidNow(p, done.restart_needed), true);
-    $("back").textContent = "Open the desk";
+    say("said", saidNow(p, done), true);
+    onwards(done);
     window.scrollTo(0, 0);
   } catch (e) {
     say("result", e.message, false);
@@ -230,10 +250,6 @@ async function start() {
     if (e.status === 401) gate("Sign in on the main dashboard, then come back here.", "Sign in");
     else gate(e.status ? e.message : "The bot is not answering.", "Open the main dashboard");
     return;
-  }
-  if (!options.accounts.length) {
-    $("choices").hidden = true;
-    gate("Connect a practice account for your broker first.", "Connect a broker");
   }
   $("skip").hidden = !first;
 }
