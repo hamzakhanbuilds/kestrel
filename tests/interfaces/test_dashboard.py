@@ -66,6 +66,7 @@ def build(
     *,
     allowlist: tuple[str, ...] = (),
     client_addr: str = "203.0.113.7",
+    brain_setup: Any = None,
     **dash: Any,
 ) -> Site:
     secrets_ = MemoryTotpSecrets()
@@ -81,7 +82,7 @@ def build(
     secret = secrets_.get("owner")
     assert secret is not None
     auth.confirm_enrollment("owner", totp_at(secret, plane.clock.now()), plane.clock.now())
-    app = create_dashboard(plane, auth, config=DashboardConfig(**dash))
+    app = create_dashboard(plane, auth, config=DashboardConfig(**dash), brain_setup=brain_setup)
     return Site(plane, auth, secrets_, TestClient(app, base_url=BASE, client=(client_addr, 5000)))
 
 

@@ -150,6 +150,22 @@ class BrokerConnectBody(_Strict):
     instruments: list[str] = Field(default_factory=list, max_length=200)
 
 
+class BrainTestBody(CodeBody):
+    provider: str = Field(max_length=16)
+    model: str = Field(default="", max_length=100)
+    base_url: str = Field(default="", max_length=200)
+    api_key: str = Field(default="", max_length=4096)
+    price: dict[str, str] | None = Field(default=None, max_length=2)
+
+
+class BrainSaveBody(_Strict):
+    pending: str = Field(max_length=64)
+    account: str = Field(max_length=32)
+    instruments: list[str] = Field(default_factory=list, max_length=20)
+    timeframe: str = Field(default="1h", max_length=8)
+    accepted_terms: bool = False
+
+
 class RampBody(CodeBody):
     text: str = Field(max_length=500)
 

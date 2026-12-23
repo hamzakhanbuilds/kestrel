@@ -45,11 +45,14 @@ from bot.interfaces.auth import (
     Session,
     resolve_client_ip,
 )
+from bot.interfaces.brain_setup import BrainSetup, SetupError
 from bot.interfaces.connect import BrokerConnector, ConnectError
 from bot.interfaces.dashboard_accounts import register_account_routes
 from bot.interfaces.dashboard_bodies import (
     AlertBody,
     BacktestBody,
+    BrainSaveBody,
+    BrainTestBody,
     BrokerConnectBody,
     BrokerTestBody,
     CloseBody,
@@ -148,6 +151,7 @@ def create_dashboard(
     preferences: PreferencesStore | None = None,
     connector: BrokerConnector | None = None,
     guide: Guide | None = None,
+    brain_setup: BrainSetup | None = None,
 ) -> FastAPI:
     cfg = config or DashboardConfig()
     # display preferences live next to the login store unless the caller gives a place (Task 8)
@@ -460,6 +464,50 @@ def create_dashboard(
         ):
             await collect(name, read)
         return parts
+
+    # ------------------------------------------------------------------ your own AI key and model
+    def need_brain_setup() -> BrainSetup:
+        if brain_setup is None:
+            raise HTTPException(501, "Choosing a model from this page isn't available here.")
+        return brain_setup
+
+    @app.get("/api/brain")
+    async def brain_options(_: Session = Depends(current)) -> Any:
+        return need_brain_setup().options()
+
+    @app.post("/api/brain/test")
+    async def brain_test(body: BrainTestBody, s: Session = Depends(writer)) -> Any:
+        """One small request with the key typed in; nothing is saved. Needs a fresh code."""
+        setup = need_brain_setup()
+        run(lambda: plane.confirm_code(s.user, body.code))
+        try:
+            result = await setup.test(
+                user=s.user,
+                provider=body.provider,
+                model=body.model,
+                base_url=body.base_url,
+                api_key=body.api_key,
+                price=body.price,
+            )
+        except SetupError as exc:
+            raise HTTPException(400, str(exc)) from None
+        record("brain_test", user=s.user, provider=body.provider, ok=result["ok"])  # never the key
+        return result
+
+    @app.post("/api/brain/save")
+    async def brain_save(body: BrainSaveBody, s: Session = Depends(writer)) -> Any:
+        setup = need_brain_setup()
+        try:
+            return setup.save(
+                user=s.user,
+                pending=body.pending,
+                account=body.account,
+                instruments=body.instruments,
+                timeframe=body.timeframe,
+                accepted_terms=body.accepted_terms,
+            )
+        except SetupError as exc:
+            raise HTTPException(400, str(exc)) from None
 
     # ------------------------------------------------------------------ connecting a broker (Task 8, Phase 4.2)
     def need_connector() -> BrokerConnector:

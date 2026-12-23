@@ -26,6 +26,7 @@ from bot.ai.config import Role
 from bot.ai.lessons import LessonStore
 from bot.ai.openrouter import FREE_ROUTER
 from bot.ai.proposer import ProposalInput, TradeProposer
+from bot.ai.providers import PROVIDERS, check_base_url, check_model, read_price
 from bot.ai.schemas import ProposalOutput
 from bot.core.enums import Mode
 from bot.core.money import Money
@@ -43,11 +44,9 @@ __all__ = ["ENTRY_TTL", "STRATEGY_ID", "DeskRules", "HamzaDesk", "desk_rules"]
 STRATEGY_ID = "ai_hamza"
 ENTRY_TTL = timedelta(minutes=15)  # an entry not filled by then was priced on stale news
 QUOTA_WAIT = timedelta(hours=1)  # after "quota used up", don't keep knocking
-# brain -> (default model, default minutes between looks).  Gemini's free tier allows about 500
-# Flash-Lite requests a day (not published by Google); every 10 minutes uses 144.
+# brain -> (default model, default minutes between looks).  An empty model must be named.
 BRAINS = {
-    "gemini": ("gemini-3.5-flash-lite", 10),
-    "claude": ("claude-opus-5-6", 30),  # the Anthropic API, with a key
+    **{key: (p.default_model, p.every_minutes) for key, p in PROVIDERS.items()},
     "claude_code": ("claude-opus-5-6", 30),  # the owner's Claude Code sign-in; off unless set up
 }
 _USER = "hamza-desk"
@@ -100,8 +99,17 @@ def desk_rules(settings: Mapping[str, Any]) -> DeskRules:
 
     brain = settings.get("brain", base.brain)
     if brain not in BRAINS:
-        raise ValueError("ai.hamza.brain must be gemini, claude or claude_code")
+        raise ValueError(f"ai.hamza.brain must be one of: {', '.join(BRAINS)}")
     model = str(settings.get("model") or BRAINS[brain][0])
+    if not model:
+        raise ValueError(f"ai.hamza.model is needed with brain: {brain}")
+    try:
+        check_model(model)
+        if brain == "custom":
+            check_base_url(str(settings.get("base_url") or ""))
+        read_price(settings.get("price_per_million"))
+    except ValueError as exc:
+        raise ValueError(f"ai.hamza: {exc}") from None
     budget = None
     if settings.get("survival_budget") is not None:
         try:

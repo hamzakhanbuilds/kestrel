@@ -59,6 +59,7 @@ from bot.interfaces.auth import (
     TotpSecrets,
     UserTotp,
 )
+from bot.interfaces.brain_setup import BrainSetup
 from bot.interfaces.connect import BrokerConnector
 from bot.interfaces.control_socket import ControlServer, socket_path
 from bot.interfaces.dashboard import (
@@ -618,10 +619,15 @@ def build_app(
             license_problem=(lambda name: license_manager.check_adapter(name, clock.now())) if license_manager else None,
             accounts=_AccountSink(account_registry, mode, system.ramp),
         )  # fmt: skip
+        brain_setup = BrainSetup(
+            config_path=Path(DEFAULT_CONFIG_FILE), write_secret=stores_for(config).write_secret,
+            read_secret=secrets.get, now=clock.now, journal=journal,
+        )  # fmt: skip
         dashboard = create_dashboard(
             plane,
             dashboard_auth,
             connector=connector,
+            brain_setup=brain_setup,
             config=DashboardConfig(
                 require_https=not config.dashboard.allow_insecure_loopback,
                 product_name=_branding.product_name if _branding else "Kestrel",

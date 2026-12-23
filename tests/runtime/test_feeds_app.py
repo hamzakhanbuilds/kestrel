@@ -852,3 +852,76 @@ async def test_the_nightly_report_is_acted_on(tmp_path: Path, registry: Any) -> 
     codes = [a.code for a in app.system.alerts.alerts]  # type: ignore[attr-defined]
     assert "learning.negative_expectancy" in codes
     assert "script" in app.plane.switchboard.paused()
+
+
+@pytest.mark.parametrize(
+    ("hamza", "secrets", "label"),
+    [
+        ({"brain": "openai", "model": "m-1"}, {"openai_api_key": "o-key"}, "OpenAI"),
+        ({"brain": "openrouter", "model": "a/b"}, {"openrouter_api_key": "or-key"}, "OpenRouter"),
+        (
+            {"brain": "custom", "model": "llama3", "base_url": "http://localhost:11434/v1"},
+            {},
+            "Other OpenAI-compatible",
+        ),
+    ],
+)
+async def test_the_desk_takes_your_own_key_and_any_model(
+    tmp_path: Path, registry: Any, hamza: dict[str, Any], secrets: dict[str, str], label: str
+) -> None:
+    app, _ = make_app(
+        tmp_path,
+        registry,
+        config={"ai": {"enabled": True, "hamza": {"instruments": [KEY], **hamza}}},
+        secrets=keys(**secrets),
+    )
+    await app.start()
+    try:
+        desk = app.plane.hamza
+        assert desk is not None
+        state = desk.state()
+        assert state["brain"] == hamza["brain"] and state["model"] == hamza["model"]
+        chosen = desk.brains[hamza["brain"]]
+        assert chosen.label == label and chosen.proposer is not None and not chosen.stand_in
+        assert not state["on"] and not state["armed"]
+    finally:
+        await app.stop()
+
+
+@pytest.mark.parametrize(
+    ("hamza", "why"),
+    [
+        ({"brain": "openai"}, "model is needed"),
+        ({"brain": "custom", "model": "m"}, "address"),
+        ({"brain": "custom", "model": "m", "base_url": "http://example.com/v1"}, "https"),
+    ],
+)
+def test_an_incomplete_own_key_setting_stops_the_start(
+    tmp_path: Path, registry: Any, hamza: dict[str, Any], why: str
+) -> None:
+    with pytest.raises(ValueError, match=why):
+        make_app(
+            tmp_path,
+            registry,
+            config={"ai": {"enabled": True, "hamza": {"instruments": [KEY], **hamza}}},
+        )
+
+
+async def test_a_claude_model_without_a_listed_price_is_charged_the_assumed_one(
+    tmp_path: Path, registry: Any
+) -> None:
+    hamza = {"instruments": [KEY], "brain": "claude", "model": "claude-some-new-model"}
+    app, _ = make_app(
+        tmp_path,
+        registry,
+        config={"ai": {"enabled": True, "hamza": hamza}},
+        secrets=keys(anthropic_api_key="a-key"),
+    )
+    await app.start()
+    try:
+        desk = app.plane.hamza
+        assert desk is not None and desk.proposer is not None
+        price = desk.proposer.gateway.config.price_for("claude-some-new-model")
+        assert (price.input, price.output) == (5, 25)
+    finally:
+        await app.stop()
