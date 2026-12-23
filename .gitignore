@@ -23,3 +23,10 @@ build/
 
 # local tooling
 .claude/
+
+# license signing: the private key and issued licenses never go in the repository
+*.pem
+*.license
+license.key
+seller-keys/
+issued.jsonl

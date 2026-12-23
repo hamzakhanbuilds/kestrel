@@ -14,6 +14,9 @@ redacted). Secrets are held in the operating system's key store, not in files.
   signatures. Never credentials, account numbers, balances, positions, orders, instrument-level trades, or free text.
   Run `bot telemetry preview` to see the complete list of fields it would send, and `bot telemetry status` to see whether it is on.
   It needs `telemetry.enabled: true` and an https `telemetry.endpoint` in `config.yaml`; with either missing nothing is sent.
+* **Trade sharing for beta testers (optional, off unless you run `bot share on` with an invite):** closed trades (symbol, side,
+  quantity, prices, times), their profit or loss and costs, and paper or live go to the person who invited you. Never
+  credentials, account numbers, balances, open positions, orders or free text. See [beta-tester monitoring](beta-monitoring.md).
 * **Your broker and data vendors** receive the requests the software makes on your behalf, under your account with them.
 * **AI features (optional, Pro tier):** if you enable them, the prompts you configure are sent to the AI provider you chose, using
   your own API key. Prompts contain market context and strategy summaries; account identifiers and secrets are removed before

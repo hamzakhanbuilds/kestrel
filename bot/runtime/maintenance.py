@@ -12,6 +12,8 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
+import structlog
+
 from bot.core.backup import BackupError, create_backup
 from bot.core.enums import Timeframe
 from bot.interfaces.hamza import STRATEGY_ID
@@ -33,6 +35,9 @@ from bot.runtime.app_state import (
 from bot.runtime.corporate import CorporateActionFile, CorporateActionRunner
 from bot.runtime.outage import OutageMonitor
 from bot.runtime.wiring import _version
+from bot.sharing.tester import ShareError, Sharer, build_batches
+
+SHARE_INTERVAL_SECONDS = 60
 
 
 class MaintenanceLoops(AppState):
@@ -277,6 +282,28 @@ class MaintenanceLoops(AppState):
         while not self.stop_event.is_set():
             await asyncio.to_thread(reporter.send_if_due)
             await self.sleep(3600)
+
+    async def share_once(self) -> int:
+        """Send the closed trades not yet sent, if this install opted in (``bot share on``).  A failure is logged, never raised:
+        sharing cannot affect trading."""
+        sharer = Sharer(self.config.data_dir, clock=self.clock)
+        consent = sharer.consent()
+        if consent is None:
+            return 0
+        try:
+            trades = consent.unsent(self.journal.trades(since=consent.floor(self.mode)), self.mode)
+            batches, _ = build_batches(trades, self.mode)
+            return await asyncio.to_thread(sharer.send, consent, batches)
+        except ShareError as exc:
+            structlog.get_logger(__name__).warning("sharing.not_sent", reason=str(exc))
+        except Exception as exc:
+            structlog.get_logger(__name__).warning("sharing.failed", error=type(exc).__name__)
+        return 0
+
+    async def _sharing_loop(self) -> None:
+        while not self.stop_event.is_set():
+            await self.share_once()
+            await self.sleep(SHARE_INTERVAL_SECONDS)
 
     def backup_directory(self) -> Path:
         return Path(self.config.backup.directory or Path(self.config.data_dir) / "backups")
