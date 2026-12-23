@@ -265,10 +265,19 @@ body.expect-app .banner { min-block-size: 172px; }
   /* home and safety in two columns, so a wide window is not one phone column */
   .easy { margin: 0; max-inline-size: none; }
   .easy-screen[data-screen="home"], .easy-screen[data-screen="safety"], .easy-screen[data-screen="learn"] {
-    grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; align-content: start;
+    grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; align-content: start;
   }
+  .easy-screen[data-screen="home"] > :nth-child(2) { grid-column: 1 / -1; }
+  .easy-figures dd { white-space: nowrap; overflow-wrap: normal; }
+  .easy-figures { grid-template-columns: 1fr 1fr; }
+  .easy-figures div:first-child { grid-column: 1 / -1; }
+  .feed-item { grid-template-columns: 5rem 24px 1fr; }
   .easy-screen[hidden] { display: none; }
   .easy-screen[data-screen="home"] > :first-child, .easy-screen[data-screen="safety"] > :first-child { grid-column: 1 / -1; }
   .easy-screen[data-screen="activity"] { max-inline-size: 920px; }
 }
-@media (min-width: 1000px) and (max-width: 1499px) { .banner .broker-word { display: none; } }
+/* one toolbar row on laptop widths: healthy connections and the two status words step aside; warnings stay */
+@media (min-width: 1000px) and (max-width: 1499px) {
+  .banner .broker-connected, .banner #kill-label, .banner #trading-label { display: none !important; }
+}
+@media (min-width: 1000px) and (max-width: 1150px) { .banner .bar-btn-text { display: none; } .banner .bar-kill .bar-btn-text { display: inline; } }

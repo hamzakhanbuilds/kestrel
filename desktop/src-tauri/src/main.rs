@@ -108,6 +108,7 @@ fn window(app: &AppHandle, s: &Settings) -> tauri::Result<()> {
         .title("Kestrel Desk")
         .inner_size(1280.0, 840.0)
         .min_inner_size(1000.0, 640.0)
+        .theme(Some(tauri::Theme::Dark))
         .on_navigation(move |url| {
             // The Start button on the app's own page.  Elsewhere it does nothing.
             if url.scheme() == "kestrel-desk" {
