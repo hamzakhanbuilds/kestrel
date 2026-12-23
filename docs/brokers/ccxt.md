@@ -1,7 +1,8 @@
 # CCXT (Binance and other crypto exchanges)
 
 Adapter: `bot/brokers/ccxt/` (`CcxtAdapter("binance", ...)`). Written against CCXT **4.5.85** (pinned),
-checking its installed source and behaviour on **2026-10-01**: error class hierarchy, number handling,
+checking its installed source and behaviour on **2026-10-01** (the pin is now 4.5.98, upgraded for
+security advisories and checked by the test suite only): error class hierarchy, number handling,
 unified method signatures, `has` capability flags, precision modes and `set_sandbox_mode`. The CCXT
 manual pages that could be fetched were too thin to rely on, so nothing here depends on them.
 **Never run against a real exchange**: only a stateful fake of the unified API plus the contract suite

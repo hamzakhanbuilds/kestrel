@@ -30,14 +30,19 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal
 from functools import partial
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import httpx
 
 from bot.accounts import AccountRegistry
 from bot.accounts.models import ACCOUNT_COLORS
+from bot.ai.budget import MemoryUsageStore, TokenBudget
 from bot.ai.client import LlmClient
-from bot.ai.config import AiConfig
+from bot.ai.config import DEFAULT_MODELS, DEFAULT_PRICES, AiConfig, ModelPrice, Role
+from bot.ai.gateway import AiGateway
+from bot.ai.gemini import GeminiClient
+from bot.ai.proposer import MAX_BARS, ProposalInput, TradeProposer
+from bot.ai.safety import Scrubber
 from bot.ai.service import AiService, build_ai_service
 from bot.backtest.engine import BacktestConfig
 from bot.brokers.base import AdapterError, BrokerAdapter
@@ -73,6 +78,8 @@ from bot.interfaces.dashboard import (
     DashboardConfig,
     create_dashboard,
 )
+from bot.interfaces.hamza import BRAINS, HamzaDesk, desk_rules
+from bot.interfaces.hamza_agent import Brain, MeteredClient, RequestMeter
 from bot.interfaces.modes import (
     ModeController,
     ModeStore,
@@ -258,7 +265,9 @@ class TradingApp:
             master_status=lambda: self.master.status(list(self.adapters)),
             registry=self.registry,
             kill_switch_channels={"dashboard": dashboard_up, "telegram": telegram_up},
-            license_gate=(lambda: licenses.entry_gate(Mode.LIVE)) if licenses else None,
+            license_gate=(lambda: licenses.entry_gate(Mode.LIVE, self.clock.now()))
+            if licenses
+            else None,
             min_free_mb=cfg.retention.min_free_disk_mb,
             min_free_percent=cfg.retention.min_free_disk_percent,
             event_calendar=self.events,
@@ -473,6 +482,15 @@ class TradingApp:
                 )
         if self.learning is not None:
             self.supervisor.spawn("learning", self._learning_loop)
+        if self.plane.hamza is not None:
+            self.supervisor.spawn("hamza", self._hamza_loop)
+
+    async def _hamza_loop(self) -> None:
+        """Run the Hamza desk: it trades only while a person has it switched on."""
+        assert self.plane.hamza is not None
+        while not self.stop_event.is_set():
+            await self.plane.hamza.tick()
+            await self.sleep(5)
 
     async def _warm_up(self) -> None:
         """Give the feeds a moment to deliver a first quote and account snapshot before the preflight looks for them."""
@@ -1059,7 +1077,7 @@ def build_app(
     # ---- limits, ceilings, keys
     if license_manager is not None:
         try:
-            ceilings = license_manager.ceilings()
+            ceilings = license_manager.ceilings(clock.now())
         except Exception as exc:
             if mode is Mode.LIVE:
                 raise BuildError(f"LIVE needs a valid license: {exc}") from exc
@@ -1132,7 +1150,7 @@ def build_app(
 
     # ---- tier enforcement (G-20): checked in LIVE; PAPER is always free
     if license_manager is not None and mode is Mode.LIVE:
-        _enforce_license_tier(license_manager, config, set(built), built)
+        _enforce_license_tier(license_manager, config, set(built), built, clock.now())
 
     # ---- learning (optional)
     learning_on = bool(config.learning.get("enabled"))
@@ -1153,7 +1171,7 @@ def build_app(
     oms = OrderManager(
         risk=system, journal=journal, adapters=list(built.values()), clock=clock, config=oms_config or OmsConfig(),
         specs={}, base_currency=config.base_currency, fx=fx_service,
-        entry_gate=(lambda: license_manager.entry_gate(mode)) if license_manager else None,
+        entry_gate=(lambda: license_manager.entry_gate(mode, clock.now())) if license_manager else None,
         registry=rules, regime=regimes.label_at if regimes else None, compliance=compliance,
         fill_notify=_make_fill_notify(notifier),
     )  # fmt: skip
@@ -1177,7 +1195,7 @@ def build_app(
 
     def entries_blocked() -> str | None:
         """New entries stop for the license, or while the instrument data is out of date."""
-        reason = license_manager.entry_gate(mode) if license_manager else None
+        reason = license_manager.entry_gate(mode, clock.now()) if license_manager else None
         app = app_holder.get("app")
         return reason or (app.master_block if app is not None else None)
 
@@ -1283,7 +1301,7 @@ def build_app(
         clock=clock, journal=journal, system=system, oms=oms, kill=kill, modes=modes, authorizer=authorizer,
         switchboard=switchboard, strategies=lambda: [(b.strategy.id, b.strategy.version) for b in runner.bindings],
         pipeline=pipeline, allocations=allocations,
-        license_status=(lambda: license_manager.evaluate().message) if license_manager else None,
+        license_status=(lambda: license_manager.evaluate(clock.now()).message) if license_manager else None,
         save_limits=save_limits, load_limits=lambda: system.limits_source.current().customer,
         trading_active_flag=lambda: app_holder["app"].trading if "app" in app_holder else False,
         trading_day=lambda: clock.now().date(), accounts=account_registry, baskets=baskets,
@@ -1324,6 +1342,47 @@ def build_app(
     plane.ai = ai
     if ai is not None:
         runner.reviewer = ai.reviewer  # SPEC §12.1: rule-approved candidates of opted-in strategies
+    desk_settings = dict(config.ai.get("hamza") or {})
+    brains = (
+        _desk_brains(config, secrets, ai, clock, llm_client)
+        if config.ai.get("enabled") and desk_settings
+        else {}
+    )
+    proposer = brains[desk_rules(desk_settings).brain].proposer if brains else None
+    if proposer is not None:
+
+        async def market(key: str, account: str) -> ProposalInput | None:
+            spec, quote = oms.spec_for(key), quotes.get(key)
+            if spec is None or quote is None:
+                return None
+            handle = oms.handle(account)
+            tf = Timeframe(desk_settings.get("timeframe", "1h"))
+            now = clock.now()
+            history = await handle.call(
+                partial(
+                    handle.adapter.history,
+                    spec.instrument,
+                    tf,
+                    now - tf.duration * MAX_BARS * 4,
+                    now,
+                ),
+                op="history",
+            )
+            done = [b for b in history if b.end_ts <= now][-MAX_BARS:]
+            if not done or quote.bid is None or quote.ask is None or quote.last is None:
+                return None
+            bars.seed(key, done)  # the Risk Engine's volume and correlation checks read these
+            return ProposalInput(key, quote.bid, quote.ask, quote.last, done)
+
+        plane.hamza = HamzaDesk(
+            plane=plane,
+            proposer=proposer,
+            market=market,
+            instruments=list(desk_settings.get("instruments", [])),
+            account=str(desk_settings.get("account") or next(iter(built))),
+            rules=desk_rules(desk_settings),
+            brains=brains,
+        )
 
     learning = None
     learning_history: dict[str, list[Bar]] = {}  # filled by the running loop before each weekly job
@@ -1394,13 +1453,13 @@ def build_app(
             CredentialStore(data_dir), totp,
             config=AuthConfig(ip_allowlist=config.dashboard.ip_allowlist, trusted_proxies=config.dashboard.trusted_proxies),
         )  # fmt: skip
-        claims = license_manager.evaluate().claims if license_manager else None
+        claims = license_manager.evaluate(clock.now()).claims if license_manager else None
         _branding = claims.branding if claims else None  # no license (PAPER): the default name
         connector = BrokerConnector(
             reg, config_path=Path(DEFAULT_CONFIG_FILE), write_secret=stores_for(config).write_secret,
             specs_of=credential_specs, name_secret=secret_name, now=clock.now,
             journal=journal, public_ip=_public_ip,
-            license_problem=license_manager.check_adapter if license_manager else None,
+            license_problem=(lambda name: license_manager.check_adapter(name, clock.now())) if license_manager else None,
             accounts=_AccountSink(account_registry, mode, system.ramp),
         )  # fmt: skip
         dashboard = create_dashboard(
@@ -1574,6 +1633,7 @@ def _enforce_license_tier(
     config: AppConfig,
     adapter_names: set[str],
     built: dict[str, Any],
+    now: datetime | None = None,
 ) -> None:
     """Enforce tier restrictions at bot start-up in LIVE mode (G-20).
 
@@ -1586,32 +1646,32 @@ def _enforce_license_tier(
     # brokers are counted by adapter type; several accounts of one broker need multi-account
     entries = [(b.name, b.adapter) for b in config.brokers]
     adapters = {adapter for _, adapter in entries} or adapter_names
-    reason = lm.check_broker_count(adapters)
+    reason = lm.check_broker_count(adapters, now)
     if reason:
         violations.append(reason)
-    reason = lm.check_accounts(entries)
+    reason = lm.check_accounts(entries, now)
     if reason:
         violations.append(reason)
 
     # adapter types (wildcard "*" needs ALL_ADAPTERS; specific names must be listed)
     for name in sorted(adapters):
-        r = lm.check_adapter(name)
+        r = lm.check_adapter(name, now)
         if r:
             violations.append(r)
 
     # strategies
     for s in config.strategies:
-        if not lm.strategy_allowed(s.id):
+        if not lm.strategy_allowed(s.id, now):
             violations.append(
                 f"strategy {s.id!r} requires Pro or above (not in this license's feature set)"
             )
 
     # learning loop
-    if config.learning.get("enabled") and not lm.has_feature(Feature.LEARNING_LOOP):
+    if config.learning.get("enabled") and not lm.has_feature(Feature.LEARNING_LOOP, now):
         violations.append("the learning loop requires a Pro license; disable it or upgrade")
 
     # AI layer
-    if config.ai.get("enabled") and not lm.has_feature(Feature.AI_LAYER):
+    if config.ai.get("enabled") and not lm.has_feature(Feature.AI_LAYER, now):
         violations.append("the AI layer requires a Pro license; disable it or upgrade")
 
     if violations:
@@ -1695,6 +1755,7 @@ def _ai(
         return None  # enabled but no key yet: the assistant stays off and says so
     settings = dict(config.ai)
     settings.pop("daily_summary_hour_utc", None)  # the runtime's, not the AI package's
+    settings.pop("hamza", None)  # the Hamza desk's, read by build_app
     # DECISIONS 92: the AI-assisted swing strategy is reviewed by Claude unless the customer says otherwise
     settings.setdefault("review_strategies", ["ai_swing"])
     ai_config = AiConfig(**settings)
@@ -1703,6 +1764,66 @@ def _ai(
         client=client, journal=plane.journal, secrets_in_use=[key.reveal()] if key else [],
         lessons_path=Path(config.data_dir) / "ai_lessons.db",  # BUG-045: lessons survive a restart
     )  # fmt: skip
+
+
+def _desk_brains(
+    config: AppConfig,
+    secrets: SecretsProvider,
+    ai: AiService | None,
+    clock: Clock,
+    client: LlmClient | None,
+) -> dict[str, Brain]:
+    """Both brains for the Hamza desk.  One without its key is listed, but cannot be picked."""
+    settings = dict(config.ai.get("hamza") or {})
+    rules = desk_rules(settings)
+    brains: dict[str, Brain] = {}
+    for name, (default_model, default_minutes) in BRAINS.items():
+        chosen = name == rules.brain
+        model = rules.model if chosen else default_model
+        minutes = int(settings.get("every_minutes") or default_minutes)
+        if name == "claude":
+            label = "Claude"
+            if ai is None:
+                brains[name] = Brain(
+                    name, label, model, minutes, missing="Add the secret anthropic_api_key."
+                )
+                continue
+            base = ai.gateway.config
+            paid = base.model_copy(update={"models": {**base.models, Role.PROPOSER: model}})
+            paid.price_for(model)  # an unpriced model would dodge the daily cost cap
+            g = ai.gateway
+            gateway = AiGateway(g.client, paid, g.budget, g.scrubber, clock)
+            brains[name] = Brain(name, label, model, minutes, TradeProposer(gateway), gateway)
+            continue
+        label = "Gemini free"
+        key = secrets.get("gemini_api_key")
+        if key is None and not (chosen and client is not None):
+            brains[name] = Brain(
+                name, label, model, minutes, missing="Add the secret gemini_api_key."
+            )
+            continue
+        free = ModelPrice(input=Decimal(0), output=Decimal(0))  # set real prices if billed
+        cfg = AiConfig(
+            enabled=True,
+            models={**DEFAULT_MODELS, Role.PROPOSER: model},
+            prices={**DEFAULT_PRICES, model: free},
+        )
+        inner = client if client is not None else GeminiClient(cast(Any, key).reveal)
+        meter = RequestMeter(clock, int(settings.get("free_requests_per_day") or 500))
+        scrubber = Scrubber([key.reveal()] if key else [])
+        # separate token counts, so chatting cannot use up what trading needs
+        trading, chat = (
+            AiGateway(
+                MeteredClient(inner, meter, kind),
+                cfg,
+                TokenBudget(cfg, MemoryUsageStore()),
+                scrubber,
+                clock,
+            )
+            for kind in ("trading", "chat")
+        )
+        brains[name] = Brain(name, label, model, minutes, TradeProposer(trading), chat, meter)
+    return brains
 
 
 def _telegram(

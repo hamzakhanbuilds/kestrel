@@ -21,7 +21,7 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal
 from enum import Enum
 from pathlib import Path
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from bot.accounts import AccountError, AccountRegistry, AccountStatus
 from bot.ai.commands import (
@@ -57,6 +57,9 @@ from bot.risk.reporting import LimitUtilization
 from bot.risk.switch_state import KillSwitchState
 from bot.risk.system import RiskSystem
 from bot.risk.twofactor import ReArmAuthorizer
+
+if TYPE_CHECKING:  # the desk imports this module
+    from bot.interfaces.hamza import HamzaDesk
 
 __all__ = [
     "SOURCES",
@@ -267,6 +270,7 @@ class ControlPlane:
     accounts: AccountRegistry | None = None
     baskets: BasketManager | None = None
     tickets: TradeTickets | None = None
+    hamza: HamzaDesk | None = None
 
     # ------------------------------------------------------------------ helpers
     def _day(self) -> date:
@@ -306,6 +310,26 @@ class ControlPlane:
     def _check_2fa(self, user: str, code: str) -> None:
         if not self.authorizer.verify(user, code, self.clock.now()):
             raise ControlError("2FA code rejected: enter the current code from your authenticator")
+
+    def confirm_person(self, action: str, *, user: str, code: str, source: str) -> None:
+        """A person proves it is them (2FA) before ``action``; the request is audited."""
+        self._check_2fa(user, code)
+        self._audit(action, user, source)
+
+    def record(self, action: str, *, by: str, source: str, **details: Any) -> None:
+        self._audit(action, by, source, **details)
+
+    async def hamza_send(self, ticket_id: str, *, by: str) -> dict[str, Any]:
+        """The Hamza desk's own trade: only while a person has it switched on (the desk checks)."""
+        self._audit("hamza_send", by, "ai", ticket=ticket_id)
+        try:
+            return await self._need_tickets().send_from_desk(ticket_id, user=by)
+        except TicketError as exc:
+            raise ControlError(str(exc)) from exc
+
+    def today(self) -> date:
+        """The trading day the loss limits are counted over."""
+        return self._day()
 
     # ================================================================== reads
     def current_mode(self) -> Mode:

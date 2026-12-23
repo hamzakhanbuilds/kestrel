@@ -124,6 +124,25 @@
   --e-3: 0 -6px 30px -8px rgba(0, 0, 0, .70);
 }
 
+/* The Hamza desk has its own grade: graphite, ivory and champagne gold. Red stays for Kill and losses. */
+:root[data-desk] {
+  --c-bg: #0C0C0E;
+  --c-surface: #131316;
+  --c-surface-2: #1C1C20;
+  --c-line: #2A2A2F;
+  --c-line-soft: #202024;
+  --c-text: #F1ECE1;
+  --c-muted: #9D978B;
+  --c-accent: #CDB176;
+  --c-accent-text: #DEC68F;
+  --c-on-accent: #17130A;
+  --c-live: #8F2D2A;
+  --c-live-text: #EA8F83;
+  --c-freeze: #CDB176;
+  --c-on-freeze: #17130A;
+  --c-scrim: rgba(0, 0, 0, .7);
+}
+
 @media (prefers-reduced-motion: reduce) {
   :root { --m-fast: 0ms; --m-base: 0ms; --m-slow: 0ms; --m-gate: 0ms; }
 }

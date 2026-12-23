@@ -1,0 +1,84 @@
+# The Hamza desk
+
+One screen at `/hamza` on the dashboard. A big switch turns **auto trading** ON or OFF. While it is ON, an AI model
+looks at the listed instruments and trades on its own. Nobody approves each trade.
+
+- **OFF** works at once. No new trades, and entry orders that have not filled are cancelled. Open positions keep their stops
+  and targets. **Kill** is the separate emergency control (freeze, or close everything).
+- **The Risk Engine** sizes every trade and can veto it. The AI cannot choose a size or change the mode.
+- **Every trade is explained** in the feed (size, entry, stop, target, money at risk and why) and recorded in the journal.
+- An entry that has not filled after 15 minutes is cancelled.
+- The desk starts OFF, also after a restart. It can never switch itself on.
+
+## The stops
+
+| Stop | Default | Setting |
+| --- | --- | --- |
+| Loss in one day | 2% | `daily_loss_limit_pct` |
+| Risk on one trade | 1% at most | `max_risk_per_trade_pct` |
+| Losses in a row | 3 | `max_losses_in_a_row` |
+
+The two percentages are ceilings the desk checks against the Risk Engine's own limits: if the engine allows more, the desk
+will not switch on. Sizing comes from the engine. Its default risk per trade is 0.5%. To risk 1%, set it on the main
+dashboard (Safety). The engine also halves size during its ramp-up days on a new live account.
+
+The daily stop blocks **new** trades. Open positions, fast markets and price gaps can lose more than that.
+
+## The screen
+
+One screen at `/hamza`, for desktop and phone: equity, today's result, the share of the daily loss limit used and the AI
+limit; the big ON/OFF switch and a separate Kill; positions; the trade feed, with the model behind each entry; and a chat.
+
+- **Model picker.** Gemini free first, Claude once `anthropic_api_key` is added. It changes only while auto trading is OFF,
+  and goes back to the configured `brain` after a restart.
+- **Free-limit meter.** Counts the requests this bot sent to Gemini since midnight Pacific, trading and chat together.
+  The limit is an estimate (`free_requests_per_day`, 500), and the count starts again if the bot restarts.
+- **Chat.** It can answer questions and nothing else: it cannot trade, switch ON, arm or change limits. It sends your
+  question, the open positions, the recent feed and market prices to the model, never balances. It stops at 100 questions
+  a day, and earlier if the remaining free requests are needed for trading.
+
+## The brain
+
+| `brain` | Default model | Key (secret) | Looks every |
+| --- | --- | --- | --- |
+| `gemini` (default) | `gemini-3.5-flash-lite` | `gemini_api_key` | 10 minutes |
+| `claude` | `claude-opus-5-6` | `anthropic_api_key` | 30 minutes |
+
+Change `brain` (and optionally `model`, `every_minutes`) and restart. The feed names the model behind each decision.
+If the key is missing, the quota is used up or the provider fails, no new trade is opened.
+
+**Gemini's free tier.** Google does not publish its limits; they show in AI Studio for your own project. Third-party
+measurements from late 2026 found about 500 requests a day for the Flash-Lite models and 20 a day for
+`gemini-3.8-flash` (which would need `every_minutes: 90`). Google's terms say free-tier prompts and answers may be used to
+improve its products and read by people. For trading decisions the desk sends only the symbol and market prices; chat sends more (see above). The terms also require a paid
+tier if the software is offered to users in the EEA, Switzerland or the UK, and require users to be 18 or older.
+
+## Turning it on
+
+Add the key for your brain as a secret, use `mode: paper`, turn on the dashboard, connect a broker that has a paper or test
+account and list the instruments on it, then:
+
+```yaml
+ai:
+  enabled: true
+  hamza: {brain: gemini, instruments: ["BINANCE:BTC/USDT"], timeframe: 1h, account: binance-paper}
+```
+
+## Live mode (real money)
+
+Add `live: true` and name the account:
+
+```yaml
+  hamza: {instruments: ["BINANCE:BTC/USDT"], account: binance-live, live: true}
+```
+
+The bot itself must be in live mode (with its usual 2FA and start-up checks). A person then arms the desk with an
+authenticator code, which also switches it on. It stays armed across days. A restart, a mode change, any use of the kill
+switch, the daily loss stop or the losses-in-a-row stop ends it, and a person has to arm it again.
+
+## AI cost
+
+The free Gemini tier costs nothing. With `claude`, each look is a paid call: every 30 minutes is 48 a day, roughly 2 to
+3 USD (an estimate, not measured), and the AI layer stops these looks at 80% of `daily_cost_cap_usd` (5 USD by default).
+
+Nothing here promises a profit. You can lose money.
