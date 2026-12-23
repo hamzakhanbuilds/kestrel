@@ -54,7 +54,7 @@ jobs:
           $setup = (Get-ChildItem dist\Kestrel-Setup-*.exe).FullName
           Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait
           $app = "$env:LOCALAPPDATA\Programs\Kestrel"
-          python deploy\windows\smoke.py "$app\kestrel.exe"
+          uv run --no-sync python deploy\windows\smoke.py "$app\kestrel.exe"
           if ($LASTEXITCODE -ne 0) { exit 1 }
           Start-Process "$app\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait
           Start-Sleep -Seconds 5

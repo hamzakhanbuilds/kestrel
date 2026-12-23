@@ -31,6 +31,42 @@ def get(url: str) -> int:
         return exc.code
 
 
+def refused_without_signing_in() -> None:
+    """Switching the desk on and arming live must be refused to anyone who is not signed in."""
+    context = ssl.create_default_context()
+    context.check_hostname = False
+    context.verify_mode = ssl.CERT_NONE
+    for path, body in (("api/hamza/on", b"{}"), ("api/hamza/arm", b'{"code": "000000"}')):
+        request = urllib.request.Request(
+            DASHBOARD + path, data=body, headers={"Content-Type": "application/json"}
+        )
+        try:
+            with urllib.request.urlopen(request, context=context, timeout=10) as reply:
+                status = reply.status
+        except urllib.error.HTTPError as exc:
+            status = exc.code
+        if status not in (401, 403):
+            raise SystemExit(f"FAILED: {path} answered {status} to a stranger")
+        print(f"ok: {path} refused ({status})")
+
+
+def window_shows_the_desk(home: Path) -> None:
+    """Windows: the app's Edge window accepts the bot's own certificate and shows the page."""
+    from bot.desktop import _edge, window_command
+
+    edge = _edge()
+    if edge is None:
+        raise SystemExit("FAILED: no Microsoft Edge")
+    cert = home / "data" / "tls" / "dashboard.crt"
+    command = window_command(edge, DASHBOARD + "hamza", cert, home / "window-test")
+    command = [a for a in command if not a.startswith("--app=")]
+    command += ["--headless=new", "--dump-dom", DASHBOARD + "hamza"]
+    page = subprocess.run(command, capture_output=True, timeout=120, check=False).stdout
+    if b"data-desk" not in page:
+        raise SystemExit(f"FAILED: Edge did not show the desk: {page[:500]!r}")
+    print("ok: the Edge window shows the desk")
+
+
 def wait_for(url: str, process: subprocess.Popen[bytes], log: Path, seconds: int = 120) -> None:
     for _ in range(seconds):
         if process.poll() is not None:
@@ -65,6 +101,9 @@ def main() -> None:
         bot = subprocess.Popen([app], env=env, stdout=out, stderr=subprocess.STDOUT)
         try:
             wait_for(DASHBOARD, bot, log)
+            refused_without_signing_in()
+            if sys.platform == "win32":
+                window_shows_the_desk(home)
             if "paper" not in run("status").lower():
                 raise SystemExit("FAILED: a fresh install must be in PAPER mode")
             run("freeze")  # the kill switch, through the local control channel

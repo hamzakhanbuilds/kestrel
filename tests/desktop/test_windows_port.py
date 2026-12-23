@@ -63,3 +63,14 @@ def test_the_app_keeps_its_data_in_the_users_own_folder(monkeypatch: pytest.Monk
     monkeypatch.setattr(desktop.sys, "platform", "win32")
     monkeypatch.setenv("LOCALAPPDATA", r"C:\Users\x\AppData\Local")
     assert desktop.app_home() == Path(r"C:\Users\x\AppData\Local") / "Kestrel"
+
+
+def test_the_window_pins_only_the_bots_own_certificate(tmp_path: Path) -> None:
+    from bot.interfaces.tls import ensure_self_signed_certificate
+
+    cert, _ = ensure_self_signed_certificate(tmp_path / "a")
+    other, _ = ensure_self_signed_certificate(tmp_path / "b")
+    command = desktop.window_command("msedge", "https://127.0.0.1:8443/hamza", cert, tmp_path / "w")
+    assert f"--ignore-certificate-errors-spki-list={desktop.certificate_pin(cert)}" in command
+    assert desktop.certificate_pin(cert) != desktop.certificate_pin(other)
+    assert not any(a == "--ignore-certificate-errors" for a in command)

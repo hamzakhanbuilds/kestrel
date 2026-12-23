@@ -7,6 +7,7 @@ import asyncio
 import getpass
 import os
 import signal
+import sys
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import IO, TextIO
@@ -30,6 +31,19 @@ def _license_file(data_dir: Path) -> Path:
     return next((c for c in candidates if c.exists()), data_dir / "license.key")
 
 
+def _lock(fd: int) -> None:
+    """Take an exclusive lock on an open file without waiting; ``OSError`` if someone else has it."""
+    if sys.platform == "win32":
+        import msvcrt  # noqa: PLC0415 - Windows only
+
+        os.lseek(fd, 0, os.SEEK_SET)
+        msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+    else:
+        import fcntl  # noqa: PLC0415 - POSIX only
+
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
 def _only_copy(data_dir: Path) -> IO[str] | None:
     """Hold ``<data_dir>/bot.lock`` for the life of the process; ``None`` means another bot holds it.
 
@@ -38,11 +52,7 @@ def _only_copy(data_dir: Path) -> IO[str] | None:
     data_dir.mkdir(parents=True, exist_ok=True)
     handle = (data_dir / "bot.lock").open("a", encoding="utf-8")
     try:
-        import fcntl  # noqa: PLC0415 - POSIX only
-    except ImportError:  # Windows: no lock, as before
-        return handle
-    try:
-        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        _lock(handle.fileno())
     except OSError:
         handle.close()
         return None
