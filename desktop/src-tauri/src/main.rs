@@ -10,7 +10,7 @@ use std::time::Duration;
 use tauri::menu::{AboutMetadata, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::webview::{DownloadEvent, WebviewWindowBuilder};
 use tauri::{AppHandle, Manager, WebviewUrl, WindowEvent};
-use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind, MessageDialogResult};
+use tauri_plugin_dialog::{DialogExt, MessageDialogBuilder, MessageDialogButtons, MessageDialogKind, MessageDialogResult};
 
 const DESK: &str = "/hamza";
 const DASHBOARD: &str = "/";
@@ -207,13 +207,22 @@ fn local(app: &AppHandle, title: &str, detail: &str, can_start: bool) {
     }
 }
 
+/// A dialog attached to the app's window. Without a parent macOS shows it as a loose system
+/// pop-up that can sit apart from the app and name no window.
+fn dialog(app: &AppHandle, message: impl Into<String>) -> MessageDialogBuilder<tauri::Wry> {
+    let dialog = app.dialog().message(message);
+    let Some(window) = app.get_webview_window("main") else { return dialog };
+    let _ = window.show();
+    let _ = window.unminimize();
+    dialog.parent(&window)
+}
+
 fn tell(app: &AppHandle, title: &str, message: &str) {
-    app.dialog().message(message).title(title).kind(MessageDialogKind::Info).blocking_show();
+    dialog(app, message).title(title).kind(MessageDialogKind::Info).blocking_show();
 }
 
 fn confirm(app: &AppHandle, title: &str, message: &str, yes: &str) -> bool {
-    app.dialog()
-        .message(message)
+    dialog(app, message)
         .title(title)
         .kind(MessageDialogKind::Warning)
         .buttons(MessageDialogButtons::OkCancelCustom(yes.into(), "Cancel".into()))
@@ -309,9 +318,8 @@ fn ask_quit(app: &AppHandle) {
         }
         let keep = "Keep running";
         let stop = "Stop bot";
-        let answer = app
-            .dialog()
-            .message(format!("Your bot is running in {mode}.\n\nKeep running: it carries on without this window, while this Mac is awake.\nStop bot: {STOP_MEANS}"))
+        let question = format!("Your bot is running in {mode}.\n\nKeep running: it carries on without this window, while this Mac is awake.\nStop bot: {STOP_MEANS}");
+        let answer = dialog(app, question)
             .title("Quit Kestrel Desk")
             .kind(MessageDialogKind::Warning)
             .buttons(MessageDialogButtons::YesNoCancelCustom(keep.into(), stop.into(), "Cancel".into()))
