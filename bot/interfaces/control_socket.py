@@ -138,15 +138,22 @@ class ControlServer:
         try:
             sock = writer.get_extra_info("socket")
             uid = peer_uid(sock) if sock is not None and self._token is None else None
+            refusal = None
             if not self._allow_other and uid is not None and uid != os.getuid():
-                reply = {"ok": False, "error": "not allowed"}
+                refusal = "not allowed"
             elif self._rate_limiter is not None and not self._rate_limiter.is_allowed(
                 str(uid) if uid is not None else "unknown",
                 self.plane.clock.now(),
             ):
-                reply = {"ok": False, "error": "rate limit exceeded"}
-            else:
+                refusal = "rate limit exceeded"
+            if refusal is None:
                 reply = await asyncio.wait_for(self._serve(reader, uid), timeout=REQUEST_TIMEOUT)
+            else:
+                # Take the request in first: Windows resets a connection closed with data unread,
+                # and the caller would lose the reason.
+                with contextlib.suppress(TimeoutError, ValueError):
+                    await asyncio.wait_for(reader.readline(), timeout=5)
+                reply = {"ok": False, "error": refusal}
         except TimeoutError:
             reply = {"ok": False, "error": "the operation timed out"}
         except Exception:  # never leak internals to the socket
