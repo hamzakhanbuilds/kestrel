@@ -34,6 +34,7 @@ class Facts:
         "Tested against a stateful fake of the documented API, not yet against the live service."
     )
     watch: tuple[str, ...] = field(default=())
+    live: bool = True  # False: a simulator with no real-money mode
 
 
 FACTS: dict[str, Facts] = {
@@ -239,6 +240,21 @@ FACTS: dict[str, Facts] = {
             "Hedging accounts are refused; volume changes are not supported (the bot cancels and re-places).",
         ),
     ),
+    "perps_practice": Facts(
+        "Practice crypto futures (pretend money)",
+        "USDT perpetual futures, from public prices",
+        "global",
+        "Nothing to create: it needs no exchange account and no key.",
+        "Not applicable.",
+        "It is only a practice account: it cannot be used in LIVE mode.",
+        False,
+        "A simulator tested against a fake of the public price calls, not yet against a real exchange.",
+        (
+            "Long and short at 1x. Fees, slippage and funding are charged; USDT counts as 1 US dollar.",
+            "Stops and targets fill only while the bot is running. Set-up and limits: [the desk](../hamza-desk.md).",
+        ),
+        live=False,
+    ),
     "paper": Facts(
         "Built-in paper trading (no broker)",
         "Any market the bot has rules for",
@@ -315,16 +331,23 @@ def page(name: str, facts: Facts) -> str:
         "",
         facts.paper,
         "",
-        "Let it run for at least a few trading days, watch the dashboard, and read the daily report. Then run the live pre-flight:",
-        "",
-        "```bash",
-        "bot preflight",
-        "```",
-        "",
-        "## 5. Going live",
-        "",
-        "Switch with `bot mode live` (or the dashboard). The bot asks for your authenticator code and refuses unless the pre-flight passes. Begin at minimum size and compare real fills with what paper showed.",
-        "",
+    ]
+    if facts.live:
+        lines += [
+            "Let it run for at least a few trading days, watch the dashboard, and read the daily report. Then run the live pre-flight:",
+            "",
+            "```bash",
+            "bot preflight",
+            "```",
+            "",
+            "## 5. Going live",
+            "",
+            "Switch with `bot mode live` (or the dashboard). The bot asks for your authenticator code and refuses unless the pre-flight passes. Begin at minimum size and compare real fills with what paper showed.",
+            "",
+        ]
+    else:
+        lines += ["## 5. Going live", "", "There is no live mode for this one.", ""]
+    lines += [
         "## What to know about this broker",
         "",
         f"- **Verification status:** {facts.status}",

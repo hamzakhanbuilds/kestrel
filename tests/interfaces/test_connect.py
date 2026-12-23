@@ -118,7 +118,7 @@ def test_the_catalogue_covers_every_broker_in_the_code_with_plain_copy() -> None
         now=lambda: datetime.now(UTC),
     )
     catalogue = {b["id"]: b for b in connector.catalog()}
-    assert set(catalogue) == set(registry.names) - {"paper"}
+    assert set(catalogue) == set(registry.names) - {"paper", "perps_practice"}
     for name, b in catalogue.items():
         assert b["name"] and b["summary"] and b["maturity"] and len(b["steps"]) >= 3, name
         assert set(b["regions"]) <= REGIONS and b["regions"], name
