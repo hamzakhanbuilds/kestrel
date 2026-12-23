@@ -17,7 +17,7 @@ refuses to trade live until its pre-flight checks pass.
    [Alpaca](quickstart/alpaca.md) · [Tradier](quickstart/tradier.md) · [Schwab](quickstart/schwab.md) ·
    [Interactive Brokers](quickstart/ibkr.md) · [Tradovate](quickstart/tradovate.md) · [OANDA](quickstart/oanda.md) ·
    [Saxo](quickstart/saxo.md) · [cTrader](quickstart/ctrader.md) · [MetaTrader 5](quickstart/mt5.md) ·
-   [Crypto (CCXT)](quickstart/ccxt.md) · [Paper only](quickstart/paper.md)
+   [Crypto (CCXT)](quickstart/ccxt.md) · [Paper only](quickstart/paper.md) · [Practice crypto futures](quickstart/perps_practice.md)
 3. Read the [risk guide](guides/risk-guide.md) before you choose a profile.
 4. Run in PAPER, then validate at minimum size ([live validation](live-validation.md)) before you scale.
 

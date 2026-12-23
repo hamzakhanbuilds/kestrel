@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Kestrel K-1 — an AI trader on a short leash</title>
+<meta name="description" content="A mechanical kestrel you can take apart, showing how Kestrel's AI proposes trades and its Risk Engine can veto them. Paper mode first. No promise of profit.">
+<link rel="stylesheet" href="kestrel.css">
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+</head>
+<body>
+
+<header class="sim" id="top">
+  <div class="word" id="word" aria-hidden="true">KESTREL</div>
+  <canvas id="gl" aria-label="A mechanical kestrel that opens up section by section"></canvas>
+  <svg id="leaders" aria-hidden="true"></svg>
+  <div id="tags"></div>
+  <svg id="reticle" viewBox="-60 -60 120 120" aria-hidden="true"><circle r="46" class="r1"/><circle r="55" class="r2"/><path d="M-60 0h14M46 0h14M0-60v14M0 46v14"/></svg>
+  <p class="fallback" id="fallback" hidden>This browser cannot draw the 3D model. The rest of the page explains how Kestrel works.</p>
+
+  <div class="hud">
+    <a class="logo" href="#top"><svg viewBox="0 0 100 70" aria-hidden="true"><path d="M50 8c3.6 0 5.6 3.4 5.8 8.4C62 17 68 14 76 11.5c8-2.6 15-3 22-1.5l-9 3.4 8 1.2-10 3.4 7 2.2-11 2.6 5 3.2c-9 1.6-19 4.2-31 6.5-.4 4.5-1.2 8-2.2 11L63 62c-4 2-8.500 3-13 3s-9-1-13-3l8.2-18.500c-1-3-1.8-6.500-2.2-11C31 30.2 21 27.6 12 26l5-3.200-11-2.6 7-2.200-10-3.4 8-1.200L2 10c7-1.500 14-1.100 22 1.5C32 14 38 17 44.2 16.4 44.4 11.4 46.4 8 50 8Z"/></svg>K-1</a>
+    <div class="head"><div class="k">AI TRADING DESK / RISK ENGINE ON BOARD</div><h1>Kestrel<em>/</em></h1><div class="s">AN AI TRADER ON A SHORT LEASH / PAPER MODE FIRST</div></div>
+    <div class="load"><div class="row"><span>RISK LOAD</span><b id="loadv">0%</b></div><div id="loadbar"></div><div class="row m"><span>CALM</span><span>CAUTION</span><span>STOP</span></div></div>
+    <div class="meta"><div>MODE<b>PAPER</b></div><div>RUNTIME<b id="rt">00:00:00</b></div><div>STATUS<b id="st">CLIMBING</b></div><div>BRAIN<b>GEMINI · FREE</b></div></div>
+    <div class="plus" id="plus" aria-hidden="true"></div>
+    <div class="rulelab" style="left:27.6rem">SAMPLE DATA · NOT A LIVE FEED</div>
+    <div class="rulelab" style="right:27.6rem" id="iso">ISOLATE · HERO</div>
+
+    <section class="card l" id="cMkt"><div class="ct"><span>MARKET</span><small>01</small></div>
+      <div class="jr"><div class="big" id="px">64,200</div><div class="tiny">BTC/USDT<br>SAMPLE</div></div>
+      <canvas id="chart"></canvas>
+      <div class="foot"><span>LOOKS <b>EVERY 10 MIN</b></span><span id="idea">NO IDEA YET</span></div></section>
+    <section class="card l" id="cBud"><div class="ct"><span>SURVIVAL BUDGET</span><small>02</small></div>
+      <div class="jr" style="align-items:center"><div class="big">468<small>/ 500</small></div><div id="batt"></div></div>
+      <div class="tri tiny"><div>AI COST<b>0.00</b></div><div>CALLS<b id="calls">38 / 500</b></div><div>AT ZERO<b>SHUTDOWN</b></div></div></section>
+    <section class="card l" id="cLim"><div class="ct"><span>HARD STOPS</span><small>03</small></div>
+      <div class="foot" style="margin-top:.4rem;align-items:center"><span>USED, OF EACH LIMIT</span><span class="ctag" id="limtag">ARMED</span></div>
+      <div id="lims"></div></section>
+
+    <section class="card r" id="cPos"><div class="ct"><span>PAPER BOOK</span><small>04</small></div>
+      <div class="dep"><svg id="hor" viewBox="-50 -50 100 100" aria-hidden="true"><circle r="42" class="track"/><circle r="42" class="used" pathLength="100" transform="rotate(-90)"/><text y="2">22%</text><text y="18" class="sm">OF 2% DAY</text></svg>
+      <dl><dt>EQUITY</dt><dd>10,042</dd><dt>OPEN</dt><dd id="open">0</dd><dt>STOP</dt><dd id="stop">NONE</dd><dt>TARGET</dt><dd id="target">NONE</dd></dl></div></section>
+    <section class="card r" id="cAsm"><div class="ct"><span>ASSEMBLIES</span><small>05</small></div><div class="btns" id="asm"></div></section>
+    <section class="card r" id="cDis"><div class="ct"><span>DISPLAY</span><small>06</small></div><div class="btns" id="dis"></div></section>
+    <section class="card r" id="cSub"><div class="ct"><span>SUBSYSTEMS</span><small>07</small></div><div id="subs"></div></section>
+
+    <div id="mode"><div class="t">OPERATING MODE</div><div class="m" id="mm" aria-live="off">CLIMBING</div><div class="t" id="ms"></div></div>
+    <section class="logcard"><div class="ct"><span>TRADE LOG</span><small>08</small></div>
+      <div class="lg"><button id="play" aria-label="Pause"><svg viewBox="0 0 12 12"><path id="pi" d="M2 1h3v10H2zM7 1h3v10H7z"/></svg></button>
+        <div><div class="lgh"><span>WATCH</span><span id="msg"></span><span>STRIKE</span></div>
+        <div id="rail" role="slider" tabindex="0" aria-label="Timeline" aria-valuemin="0" aria-valuemax="25"><div class="b"></div><div id="fill"></div><div id="knob"></div></div>
+        <div class="sm"><span id="tc">00:00 / 00:25</span><span>8 STEPS, ONE TRADE</span></div></div>
+        <button id="kill" aria-pressed="false">KILL</button></div></section>
+    <div class="hsoon" role="group" aria-label="Downloads"><span class="soon" aria-disabled="true">Mac &middot; coming soon</span><span class="soon" aria-disabled="true">Windows &middot; coming soon</span><span class="soon" aria-disabled="true">Android &middot; coming soon</span></div>
+    <div class="bot"><span>NO PROFIT PROMISED &nbsp;·&nbsp; YOU CAN LOSE MONEY &nbsp;·&nbsp; NOT FINANCIAL ADVICE</span><a href="#tutorial">WATCH THE TUTORIAL <b>↓</b></a></div>
+  </div>
+</header>
+
+<main class="page">
+  <section id="tutorial">
+    <h2>See how to use it</h2>
+    <p class="intro-p">A three minute walkthrough, from setting up to your first practice trade and beyond. It has sound and captions.</p>
+    <div class="vid">
+      <video id="tut" controls playsinline preload="none" poster="media/tutorial.jpg" width="1920" height="1080" aria-label="Kestrel tutorial video"><source src="media/tutorial.mp4" type="video/mp4"></video>
+      <button id="tutplay" type="button" hidden aria-label="Play the tutorial, 2 minutes 56 seconds"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1.5l7.5 4.5L3 10.5z"/></svg>Play 2:56</button>
+    </div>
+  </section>
+
+  <section id="how">
+    <h2>How one trade happens</h2>
+    <p class="intro-p">A person turns auto trading on. From then on the bot trades without asking about each trade, inside limits it cannot change.</p>
+    <ol class="flow">
+      <li><h3>The AI looks</h3><p>It reads prices for the markets you listed. Gemini's free tier is the default brain; you can switch to Claude.</p></li>
+      <li><h3>It proposes</h3><p>Every idea comes with a reason, an entry, a stop and a target.</p></li>
+      <li><h3>The Risk Engine checks</h3><p>It sets the size, or says no. The AI cannot choose a size or change the mode.</p></li>
+      <li><h3>The order goes in</h3><p>With its stop and target. An entry that has not filled after 15 minutes is cancelled.</p></li>
+      <li><h3>It goes in the journal</h3><p>The feed shows why and which model. Closed trades become short lessons for later decisions.</p></li>
+    </ol>
+  </section>
+
+  <section id="stops">
+    <h2>Where it stops</h2>
+    <p class="intro-p">The daily stop blocks new trades. Open positions, fast markets and price gaps can still lose more than that.</p>
+    <dl class="limits">
+      <div><dt>Loss in one day</dt><dd class="big n">2%</dd><dd>No new trades once the day's loss reaches it.</dd></div>
+      <div><dt>Risk on one trade</dt><dd class="big n">1% max</dd><dd>The Risk Engine's default is 0.5%.</dd></div>
+      <div><dt>Losses in a row</dt><dd class="big n">3</dd><dd>The third loss ends the armed session. A person has to start it again.</dd></div>
+      <div><dt>Survival budget</dt><dd class="big">You set it</dd><dd>Trading losses and AI costs both come out of it. At zero the desk shuts down until a person resets it.</dd></div>
+      <div><dt>Kill</dt><dd class="big">One button</dd><dd>Freezes the bot, or closes everything.</dd></div>
+    </dl>
+  </section>
+
+  <section id="real">
+    <div class="two">
+      <div>
+        <h2>Paper first, real money only when you say so</h2>
+        <p class="intro-p">Live trading is off until you turn it on. The chosen model has to pass a backtest, then a person arms the desk with an authenticator code. The AI can never do that itself.</p>
+      </div>
+      <ul class="gate n">
+        <li>Trades in the backtest<b>at least 20</b></li>
+        <li>Result after fees<b>made money</b></li>
+        <li>Fall from the peak<b>10% at most</b></li>
+        <li>AI answered<b>95% of the time</b></li>
+        <li>The pass lasts<b>30 days</b></li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="end">
+    <h2>Watch it on paper before you trust it</h2>
+    <p class="intro-p">Run it on a paper account and watch the feed for as long as you like.</p>
+    <div class="cta"><span class="soon" aria-disabled="true">Mac &middot; coming soon</span><span class="soon" aria-disabled="true">Windows &middot; coming soon</span><span class="soon" aria-disabled="true">Android &middot; coming soon</span></div>
+    <p class="risk">Kestrel promises no profit, return or win rate, and you can lose money, including all you put in. Nothing here is financial advice. Passing a backtest does not predict profit. The figures, trades and messages in the desk above are made-up sample data.</p>
+  </section>
+</main>
+<script type="module" src="kestrel.js"></script>
+</body>
+</html>

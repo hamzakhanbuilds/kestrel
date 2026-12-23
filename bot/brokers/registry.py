@@ -26,6 +26,7 @@ ADAPTER_CLASSES: dict[str, tuple[str, str]] = {
     "alpaca": ("bot.brokers.alpaca", "AlpacaAdapter"),
     "ibkr": ("bot.brokers.ibkr", "IbkrAdapter"),
     "ccxt": ("bot.brokers.ccxt", "CcxtAdapter"),
+    "perps_practice": ("bot.brokers.perps", "PerpPracticeBroker"),
     "oanda": ("bot.brokers.oanda", "OandaAdapter"),
     "tradier": ("bot.brokers.tradier", "TradierAdapter"),
     "upstox": ("bot.brokers.upstox", "UpstoxAdapter"),
@@ -78,7 +79,7 @@ class AdapterRegistry:
 
     def create_for_mode(self, name: str, mode: Mode, **kwargs: Any) -> BrokerAdapter:
         """Build ``name`` for ``mode`` and verify the environment matches the mode."""
-        if name == "paper":
+        if name in ("paper", "perps_practice"):  # simulators: there is nothing real behind them
             if mode is Mode.LIVE:
                 raise AdapterError("the paper simulator cannot be used in LIVE mode")
         elif "paper" in self._paper_flag(name):
@@ -141,6 +142,11 @@ def default_registry() -> AdapterRegistry:
         from bot.brokers.ccxt import CcxtAdapter
 
         return CcxtAdapter(**kw)
+
+    def perps_practice(**kw: Any) -> BrokerAdapter:
+        from bot.brokers.perps import PerpPracticeBroker
+
+        return PerpPracticeBroker(**kw)
 
     def oanda(**kw: Any) -> BrokerAdapter:
         from bot.brokers.oanda import OandaAdapter
@@ -213,6 +219,7 @@ def default_registry() -> AdapterRegistry:
         ("alpaca", alpaca),
         ("ibkr", ibkr),
         ("ccxt", ccxt),
+        ("perps_practice", perps_practice),
         ("oanda", oanda),
         ("tradier", tradier),
         ("upstox", upstox),

@@ -26,6 +26,7 @@ def test_builtin_names_and_protocol() -> None:
         "mt5",
         "oanda",
         "paper",
+        "perps_practice",
         "saxo",
         "schwab",
         "tradier",

@@ -145,12 +145,23 @@ def _alert(clock: Clock, level: str, code: str, message: str) -> Any:
 
 
 def _create_adapter(
-    setting: BrokerSettings, reg: AdapterRegistry, secrets: SecretsProvider, mode: Mode
+    setting: BrokerSettings,
+    reg: AdapterRegistry,
+    secrets: SecretsProvider,
+    mode: Mode,
+    data_dir: Path,
+    clock: Clock,
 ) -> BrokerAdapter:
     kwargs = build_adapter_kwargs(setting, reg, secrets)
+    if setting.adapter == "perps_practice":  # its account is kept with the bot's other data
+        kwargs.setdefault("state_file", str(data_dir / f"practice-{setting.name}.json"))
+        kwargs["clock"] = clock  # it stamps the prices it polls, so it must share the bot's clock
     if setting.paper is not None:
         kwargs["paper"] = setting.paper
-    return reg.create_for_mode(setting.adapter, mode, **kwargs)
+    adapter = reg.create_for_mode(setting.adapter, mode, **kwargs)
+    if setting.adapter == "perps_practice":
+        adapter.name = setting.name  # orders, accounts and the desk find it by the configured name
+    return adapter
 
 
 class _AccountSink:

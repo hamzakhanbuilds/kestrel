@@ -249,7 +249,7 @@ def build_app(
     if not built:
         if config.brokers:
             for b in config.brokers:
-                built[b.name] = _create_adapter(b, reg, secrets, mode)
+                built[b.name] = _create_adapter(b, reg, secrets, mode, data_dir, clock)
         elif mode is not Mode.LIVE:
             built["paper"] = PaperBroker(name="paper", clock=clock, currency=config.base_currency)
         else:

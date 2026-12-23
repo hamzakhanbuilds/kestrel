@@ -84,6 +84,52 @@ def _map_error(exc: Exception, *, mutating: bool) -> AdapterError:  # noqa: PLR0
     return AdapterError(text)
 
 
+async def fetch_bars(
+    call: Any,
+    clock: Clock,
+    inst: Instrument,
+    *,
+    symbol: str,
+    tf: Timeframe,
+    start: datetime,
+    end: datetime,
+) -> list[Bar]:
+    """Completed bars of ``symbol`` (the venue's name for ``inst``), paging through ``fetch_ohlcv``."""
+    if tf not in mapping.TIMEFRAMES:
+        raise NotSupportedError(f"timeframe {tf.value} is not available")
+    now = clock.now()
+    step = tf.duration
+    cursor, bars = int(start.timestamp() * 1000), {}
+    end_ms = int(end.timestamp() * 1000)
+    while cursor < end_ms:
+        rows = await call("fetch_ohlcv", symbol, mapping.TIMEFRAMES[tf], cursor, 1000)
+        if not rows:
+            break
+        for ts, o, h, low, c, v in (r[:6] for r in rows):
+            opened = datetime.fromtimestamp(int(ts) / 1000, UTC)
+            if int(ts) >= end_ms or opened + step > now:
+                continue  # outside the range, or not yet complete
+            po, ph, pl, pc, pv = (mapping.dec(x) for x in (o, h, low, c, v))
+            if po is None or ph is None or pl is None or pc is None or pv is None:
+                continue
+            bars[int(ts)] = Bar(
+                instrument_key=inst.key,
+                timeframe=tf,
+                open=po,
+                high=ph,
+                low=pl,
+                close=pc,
+                volume=pv,
+                exchange_ts=opened,
+                receive_ts=now,
+            )
+        last = int(rows[-1][0])
+        if last + 1 <= cursor:
+            break
+        cursor = last + 1
+    return [bars[k] for k in sorted(bars)]
+
+
 class CcxtAdapter:
     name: str
 
@@ -572,41 +618,9 @@ class CcxtAdapter:
         self, inst: Instrument, tf: Timeframe, start: datetime, end: datetime
     ) -> list[Bar]:
         self._require()
-        if tf not in mapping.TIMEFRAMES:
-            raise NotSupportedError(f"timeframe {tf.value} is not available")
-        now = self._clock.now()
-        step = tf.duration
-        cursor, bars = int(start.timestamp() * 1000), {}
-        end_ms = int(end.timestamp() * 1000)
-        while cursor < end_ms:
-            rows = await self._call(
-                "fetch_ohlcv", inst.symbol, mapping.TIMEFRAMES[tf], cursor, 1000
-            )
-            if not rows:
-                break
-            for ts, o, h, low, c, v in (r[:6] for r in rows):
-                opened = datetime.fromtimestamp(int(ts) / 1000, UTC)
-                if int(ts) >= end_ms or opened + step > now:
-                    continue  # outside the range, or not yet complete
-                po, ph, pl, pc, pv = (mapping.dec(x) for x in (o, h, low, c, v))
-                if po is None or ph is None or pl is None or pc is None or pv is None:
-                    continue
-                bars[int(ts)] = Bar(
-                    instrument_key=inst.key,
-                    timeframe=tf,
-                    open=po,
-                    high=ph,
-                    low=pl,
-                    close=pc,
-                    volume=pv,
-                    exchange_ts=opened,
-                    receive_ts=now,
-                )
-            last = int(rows[-1][0])
-            if last + 1 <= cursor:
-                break
-            cursor = last + 1
-        return [bars[k] for k in sorted(bars)]
+        return await fetch_bars(
+            self._call, self._clock, inst, symbol=inst.symbol, tf=tf, start=start, end=end
+        )
 
     async def instrument_master(self) -> list[InstrumentSpec]:
         if self._ex is None:
