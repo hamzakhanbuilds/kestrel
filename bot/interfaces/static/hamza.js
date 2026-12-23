@@ -296,7 +296,7 @@ async function refresh() {
     draw(desk, pnl);
   } catch (e) {
     if (e.status === 401) fail("Sign in first", "Sign in on the main dashboard, then come back here.", h("a", { href: "/" }, "Sign in"));
-    else if (e.status === 501) fail("Not set up", "Add your own AI key and choose a model, then restart the bot.", h("a", { href: "/brain" }, "Choose your model"));
+    else if (e.status === 501) fail("Not set up", "Choose the AI brain that will suggest trades.", h("a", { href: "/brain" }, "Choose your AI brain"));
     else fail("Not connected", e.status ? e.message : "The bot is not answering. Trying again every few seconds.");
   }
 }

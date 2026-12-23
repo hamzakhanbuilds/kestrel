@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="dark">
-  <title>{{product_name}}: your AI model</title>
+  <title>{{product_name}}: AI brain</title>
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/static/tokens.css">
   <link rel="stylesheet" href="/static/hamza.css">
@@ -15,50 +15,57 @@
     <header>
       <img src="/static/logo.svg" alt="" width="24" height="24">
       <span class="brand">{{product_name}}</span>
-      <a class="back" href="/hamza">Back to the desk</a>
+      <a class="back" id="back" href="/hamza">Back to the desk</a>
     </header>
 
-    <h1>Your AI model</h1>
-    <p class="muted">Use your own key and any model. The Risk Engine still sizes and can veto every trade, and nothing here switches trading on.</p>
-    <p class="muted" id="now"></p>
-
+    <p class="step" id="step" hidden>One more step</p>
+    <h1>Choose your AI brain</h1>
+    <p class="muted">It suggests trades. The Risk Engine still sizes and can veto each one, and nothing here switches trading on.</p>
+    <p class="result" id="said" role="status"></p>
     <div id="gate"></div>
 
-    <form id="test" hidden>
-      <fieldset>
-        <legend>1. Service and key</legend>
-        <label>Service <select id="provider"></select></label>
-        <label id="url-row" hidden>Address <input id="base-url" type="url" autocomplete="off" placeholder="https://host/v1"></label>
-        <label>Model <input id="model" autocomplete="off" spellcheck="false" maxlength="100" required></label>
-        <label>API key <input id="key" type="password" autocomplete="off" spellcheck="false"></label>
-        <p class="fine" id="key-note"></p>
-        <div class="pair">
-          <label>Price in <input id="price-in" inputmode="decimal" autocomplete="off" placeholder="5"></label>
-          <label>Price out <input id="price-out" inputmode="decimal" autocomplete="off" placeholder="25"></label>
-        </div>
-        <p class="fine">US dollars per million tokens, from your service's price page. It drives the daily cost cap. Left empty, 5 and 25 are assumed (Gemini: free). Enter 0 if the model is free to you.</p>
-        <label>Authenticator code <input id="code" class="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required></label>
-        <button type="submit" class="primary" id="test-button">Test</button>
-        <p class="fine">Sends one small request. Nothing is saved.</p>
-        <p class="result" id="test-result" role="status"></p>
-      </fieldset>
-    </form>
+    <ul class="choices" id="choices" aria-label="AI brains"></ul>
 
-    <form id="save" hidden>
+    <form id="connect" hidden>
       <fieldset>
-        <legend>2. What it trades</legend>
-        <label>Account <select id="account"></select></label>
-        <label>Instruments <input id="instruments" autocomplete="off" spellcheck="false" placeholder="BINANCE:BTC/USDT" required></label>
-        <label>Timeframe <select id="timeframe"></select></label>
+        <legend id="connect-title"></legend>
+        <p class="muted" id="blurb"></p>
+        <p><a id="keys-link" target="_blank" rel="noopener noreferrer"></a></p>
+        <div id="found"></div>
+        <label id="url-row" hidden>Address <input id="base-url" type="url" autocomplete="off" placeholder="https://host/v1"></label>
+        <label id="key-row">Paste your key <input id="key" type="password" autocomplete="off" spellcheck="false"></label>
+        <p class="fine" id="key-note"></p>
+
+        <details id="more">
+          <summary>Model, cost and what it trades</summary>
+          <label>Model <input id="model" autocomplete="off" spellcheck="false" maxlength="100" list="models" required></label>
+          <datalist id="models"></datalist>
+          <div class="pair">
+            <label>Price in <input id="price-in" inputmode="decimal" autocomplete="off"></label>
+            <label>Price out <input id="price-out" inputmode="decimal" autocomplete="off"></label>
+          </div>
+          <p class="fine">US dollars per million tokens. It drives the daily cost cap. Left empty, the cap assumes a high price. Enter 0 if the model is free to you.</p>
+          <label>Account <select id="account"></select></label>
+          <label>Instruments <input id="instruments" autocomplete="off" spellcheck="false" placeholder="BINANCE:BTC/USDT" required></label>
+          <label>Timeframe <select id="timeframe"></select></label>
+        </details>
+
         <div class="terms">
           <p id="terms"></p>
           <a id="terms-link" target="_blank" rel="noopener noreferrer">Read the terms</a>
-          <label class="check"><input type="checkbox" id="accepted"> I have read this and my service's terms. A model's idea is not licensed advice, and I can lose money.</label>
+          <label class="check"><input type="checkbox" id="accepted" required> I have read this and the service's terms. A model's idea is not licensed advice, and I can lose money.</label>
         </div>
-        <button type="submit" class="primary">Save</button>
-        <p class="result" id="save-result" role="status"></p>
+        <label>Code from your authenticator app <input id="code" class="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required></label>
+        <button type="submit" class="primary" id="go">Test and use</button>
+        <button type="button" id="anyway" hidden>Use it anyway</button>
+        <p class="fine">One small test request is sent first. Nothing is saved unless it works.</p>
+        <p class="result" id="result" role="status"></p>
+        <p><a id="fix-link" target="_blank" rel="noopener noreferrer" hidden></a></p>
+        <button type="button" class="plain" id="cancel">Cancel</button>
       </fieldset>
     </form>
+
+    <p class="skip" id="skip" hidden><a href="/">Skip for now</a></p>
   </main>
   <script type="module" src="/static/brain.js"></script>
 </body>

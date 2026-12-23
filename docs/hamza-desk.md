@@ -84,7 +84,8 @@ limit; the big ON/OFF switch and a separate Kill; positions; the trade feed, wit
 
 ## The brain
 
-To use your own key with any model, including OpenAI or a local server, see [your own AI key](own-keys.md).
+To connect or switch a brain inside the app (your own key, Grok, OpenAI, a model on your computer, Claude Code),
+see [your own AI key](own-keys.md). The settings below do the same from `config.yaml`.
 
 | `brain` | Default model | Key (secret) | Looks every |
 | --- | --- | --- | --- |

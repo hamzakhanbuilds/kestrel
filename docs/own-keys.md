@@ -1,24 +1,36 @@
 # Use your own AI key and any model
 
-The desk (`/hamza`) can be run on your own key with the model you choose. Kestrel supplies no AI key, and your key never
-leaves your machine except to the service you pick.
+The desk (`/hamza`) can be run with the AI brain you choose. Kestrel supplies no AI key, and your key never leaves your
+machine except to the service you pick.
 
 ## Set it up
 
-1. Connect a practice account for your broker first (Connect a broker on the dashboard, or `bot setup`).
-2. Sign in to the dashboard and open `/brain`.
-3. Pick the service, type the model's name as the service writes it, paste your key and enter your authenticator code.
-   **Test** sends one small request. Nothing is saved.
-4. Choose the account and instruments, read the note about the service's terms, tick the box and save.
-5. Restart the bot. Then open `/hamza` and switch auto trading ON when you want it.
+No Terminal and no config file is needed.
 
-| Service | Model | Secret name |
+1. Sign in to the dashboard. The first time, **Choose your AI brain** opens by itself; you can skip it. Later, open it
+   from **Connect or switch AI brain** at the bottom of `/hamza`, or go to `/brain`.
+2. Press **Connect** beside a service, paste your key, read the note about its terms, tick the box, enter your
+   authenticator code and press **Test and use**. One small request is sent. Nothing is saved unless it works.
+3. That brain is used straight away. No restart.
+
+Switch back to a brain you connected before with **Use**. Brains can only be changed while the desk is OFF, and changing
+one never switches the desk on, arms live trading or changes a Risk Engine limit.
+
+The model, its price, the account and the instruments are under **Model, cost and what it trades**. Connect a practice
+account for your broker first (Connect a broker on the dashboard, or `bot setup`).
+
+| Service | Suggested model | Secret name |
 | --- | --- | --- |
-| Google Gemini | `gemini-3.5-flash-lite` or another Gemini model | `gemini_api_key` |
-| Anthropic Claude | `claude-opus-5-6` or another Claude model | `anthropic_api_key` |
-| OpenAI | any chat model your key can use | `openai_api_key` |
-| OpenRouter | any model in its list | `openrouter_api_key` |
-| Other OpenAI-compatible | whatever the service or your local server offers | `custom_ai_api_key` (optional) |
+| Google Gemini | `gemini-3.5-flash-lite` | `gemini_api_key` |
+| Anthropic Claude | `claude-opus-5-6` | `anthropic_api_key` |
+| OpenAI | `gpt-6-luna` | `openai_api_key` |
+| Grok (xAI) | `grok-4.7` | `xai_api_key` |
+| OpenRouter | `openrouter/free`, or any model in its list | `openrouter_api_key` |
+| Model on this computer | any model installed in Ollama or LM Studio | none |
+| Another service | whatever an OpenAI-compatible service offers | `custom_ai_api_key` (optional) |
+| Claude Code | `claude-opus-5-6` | none: uses the Claude Code sign-in on this computer |
+
+A model name can change; write it as your service writes it.
 
 Claude needs the `ai` extra (`uv sync --extra ai`; the Docker image and installers that include extras have it).
 
@@ -49,6 +61,9 @@ You use your own key, so the service's terms bind you. Read them; these notes ar
 
 - **Gemini:** for professional or business use, not consumer use; not to be relied on for financial advice; 18 or older;
   only the paid tier in the EEA, Switzerland and the UK.
+- **Claude Code:** Anthropic's consumer terms say not to rely on Claude to buy or sell securities, and not to use it
+  through a bot or script without an API key unless Anthropic permits it. Your account may be limited or closed.
+- **Grok:** xAI's use policy bars high-stakes automated decisions affecting a person's legal or material rights.
 - **Claude:** a qualified person must review a buy or sell recommendation before it is acted on. A desk that trades real
   money on its own does not do that.
 - **OpenAI:** no automating high-stakes financial actions without human review.

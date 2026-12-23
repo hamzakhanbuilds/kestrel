@@ -1,4 +1,5 @@
-"""The "your AI model" page in a real browser: test a key, then save it, with no page errors."""
+"""The "choose your AI brain" screen in a real browser: offered at first sign-in, connect with a key,
+switch back without one, plain words when the account has no credit, and no page errors."""
 
 from __future__ import annotations
 
@@ -7,39 +8,69 @@ from pathlib import Path
 
 from tests.interfaces.browser import Browser, needs_chrome, serve
 from tests.interfaces.test_brain_setup import KEY, Rig
-from tests.interfaces.test_dashboard import build
+from tests.interfaces.test_dashboard import PASSWORD, build
 from tests.interfaces.test_ticket import Env, env  # noqa: F401
-from tests.interfaces.test_ui_shell import sign_in
 
 pytestmark = needs_chrome
 
+GROK_KEY = "xai-0123456789abcdefghij"
 
-async def test_a_key_is_tested_and_then_saved_from_the_page(env: Env, tmp_path: Path) -> None:
-    rig = Rig(tmp_path)
+
+def first_sign_in(b: Browser, site: object, url: str, *, width: int) -> None:
+    """Sign in and wait for the brain page. The shared helper waits for the dashboard, which this
+    first sign-in leaves at once."""
+    b.size(width, 900, mobile=width < 700)
+    b.go(
+        url + "/",
+        ready="document.getElementById('login-form') && !document.getElementById('login-card').classList.contains('hidden')",
+    )
+    b.js(f"""
+        document.getElementById('login-user').value = 'owner';
+        document.getElementById('login-password').value = '{PASSWORD}';
+        document.getElementById('login-code').value = '{site.code()}';
+        document.getElementById('login-form').requestSubmit();""")  # type: ignore[attr-defined]
+    b.wait("location.pathname === '/brain' && !!document.querySelector('[data-provider=openai]')")
+
+
+def card(provider: str) -> str:
+    return f"document.querySelector('[data-provider={provider}]')"
+
+
+def connect(b: Browser, env: Env, site: object, provider: str, key: str) -> None:
+    b.js(f"{card(provider)}.querySelector('button').click()")
+    b.wait("!document.getElementById('connect').hidden")
+    env.plane.clock.advance(timedelta(seconds=31))  # type: ignore[attr-defined]
+    b.js(f"""
+        document.getElementById('key').value = '{key}';
+        document.getElementById('accepted').checked = true;
+        document.getElementById('code').value = '{site.code()}';
+        document.getElementById('connect').requestSubmit();""")  # type: ignore[attr-defined]
+
+
+async def test_choose_a_brain_at_first_sign_in_and_switch(env: Env, tmp_path: Path) -> None:
+    rig = Rig(tmp_path, live=True)
     site = build(
         env.plane, tmp_path, require_https=False, requests_per_minute=0, brain_setup=rig.setup
     )
     with serve(site.client.app) as url:
         b = Browser()
         try:
-            sign_in(b, site, url, width=390)
-            b.go(url + "/brain", ready="!document.getElementById('test').hidden")
-            env.plane.clock.advance(timedelta(seconds=31))  # type: ignore[attr-defined]
-            b.js(f"""
-                const set = (id, v) => {{ const el = document.getElementById(id); el.value = v;
-                    el.dispatchEvent(new Event(id === 'provider' ? 'change' : 'input')); }};
-                set('provider', 'openai'); set('model', 'some-model'); set('key', '{KEY}');
-                set('code', '{site.code()}');
-                document.getElementById('test').requestSubmit();""")
-            b.wait("!document.getElementById('save').hidden")
-            assert rig.secrets == {} and "usage policies" in b.js(
-                "document.getElementById('terms').textContent"
-            )
-            b.js("""document.getElementById('accepted').checked = true;
-                    document.getElementById('save').requestSubmit();""")
-            b.wait("document.getElementById('save-result').textContent.includes('Restart')")
+            first_sign_in(b, site, url, width=390)
+            assert b.js("document.getElementById('skip').hidden") is False
+            connect(b, env, site, "openai", KEY)
+            b.wait("document.getElementById('said').textContent.includes('Now using OpenAI')")
             assert rig.secrets == {"openai_api_key": KEY}
-            assert KEY not in b.js("document.documentElement.outerHTML")
+            connect(b, env, site, "xai", GROK_KEY)
+            b.wait("document.getElementById('said').textContent.includes('Now using Grok')")
+            b.js(f"{card('openai')}.querySelector('button').click()")  # "Use": no key, no code
+            b.wait("document.getElementById('said').textContent.includes('Now using OpenAI')")
+            assert rig.config()["ai"]["hamza"]["brain"] == "openai" and len(rig.sent) == 2
+            rig.fail, rig.kind = "no", "billing"
+            connect(b, env, site, "claude", "sk-" + "ant-0123456789abcdefghij")
+            b.wait("document.getElementById('result').textContent.includes('no credit')")
+            assert b.js("document.getElementById('fix-link').href").endswith("/settings/billing")
+            html = b.js("document.documentElement.outerHTML")
+            assert KEY not in html and GROK_KEY not in html
             assert b.js("document.documentElement.scrollWidth <= window.innerWidth")
             assert not b.errors, b.errors
         finally:
