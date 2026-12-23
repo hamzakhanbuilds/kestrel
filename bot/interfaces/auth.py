@@ -353,6 +353,21 @@ class AuthService:
     def has_users(self) -> bool:
         return any(u.get("active") for u in self._store.load().values())
 
+    def finish_signup(self, user: str, code: str, ip: str, now: datetime) -> tuple[str, Session]:
+        """Confirm the first account and sign it in.  Wrong codes lock the address out like a failed login."""
+        if not self._address_allowed(ip):
+            raise LoginFailedError(f"address {ip} is not on the allowlist", forbidden_address=True)
+        with self._lock:
+            if self._locked(f"ip:{ip}", now):
+                raise LoginFailedError("locked out", locked=True)
+        try:
+            self.confirm_enrollment(user.strip(), code, now)
+        except AuthError:
+            with self._lock:
+                self._record_failure(f"ip:{ip}", now)
+            raise
+        return self._open_session(user.strip(), ip, now)
+
     # ------------------------------------------------------------------ the linked Google account (one, for one user)
     def link_google(self, user: str, email: str, code: str, now: datetime) -> None:
         """Allow this Google address to sign in as ``user``.  Needs a current authenticator code; replaces any earlier link."""

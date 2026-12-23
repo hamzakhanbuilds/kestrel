@@ -71,6 +71,46 @@ async function api(path, options = {}) {
   return data;
 }
 
+// Before there is any account the card creates one (only on the bot's own computer); after that it signs in.
+function showSignIn(session) {
+  const first = !!session.setup_needed;
+  $("signup-form").classList.toggle("hidden", !(first && session.setup_here));
+  $("signup-elsewhere").classList.toggle("hidden", !(first && !session.setup_here));
+  $("signup-code-form").classList.add("hidden");
+  $("login-form").classList.toggle("hidden", first);
+  if (!first) api("/api/auth/google/status").then((g) => $("google-signin").classList.toggle("hidden", !g.enabled)).catch(() => {});
+}
+
+function initSignup() {
+  let user = "";
+  $("signup-form").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    msg("signup-error", "");
+    if ($("signup-password").value !== $("signup-repeat").value) { msg("signup-error", t("signup.mismatch")); return; }
+    try {
+      const e = await api("/api/signup", { body: { user: $("signup-user").value, password: $("signup-password").value } });
+      user = e.user;
+      $("signup-password").value = ""; $("signup-repeat").value = "";
+      $("signup-qr").src = e.qr;
+      $("signup-secret").textContent = e.secret.match(/.{1,4}/g).join(" ");
+      $("signup-form").classList.add("hidden");
+      $("signup-code-form").classList.remove("hidden");
+      $("signup-code").focus();
+    } catch (e) { msg("signup-error", e.message); }
+  });
+  $("signup-code-form").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    msg("signup-code-error", "");
+    try {
+      const s = await api("/api/signup/confirm", { body: { user, code: $("signup-code").value } });
+      $("signup-code").value = ""; $("signup-secret").textContent = ""; $("signup-qr").removeAttribute("src");
+      $("signup-code-form").classList.add("hidden");
+      $("login-form").classList.remove("hidden");
+      showApp(s);
+    } catch (e) { msg("signup-code-error", e.message); }
+  });
+}
+
 function showLogin() {
   hint(false);
   clearInterval(timer);
@@ -366,7 +406,8 @@ async function init() {
       showApp(s);
     } catch (e) { msg("login-error", e.message); }
   });
-  $("logout").addEventListener("click", async () => { await api("/api/logout", { body: {} }).catch(() => {}); showLogin(); });
+  initSignup();
+  $("logout").addEventListener("click", async () => { await api("/api/logout", { body: {} }).catch(() => {}); showLogin(); showSignIn({}); });
   $("freeze").addEventListener("click", (e) => guarded(e.target, () => runKill("freeze"), "kill-msg"));
   $("flatten").addEventListener("click", (e) => guarded(e.target, () => runKill("flatten"), "kill-msg"));
   $("rearm").addEventListener("click", (e) => guarded(e.target, async () => {
@@ -402,7 +443,7 @@ async function init() {
     $("ask-confirm").classList.add("hidden"); msg("ask-out", r.text); refresh(); }, "ask-out"));
   $("ask-no").addEventListener("click", () => { pendingToken = null; $("ask-confirm").classList.add("hidden"); msg("ask-out", "Cancelled."); });
   const session = await api("/api/session");
-  if (session.authenticated) showApp(session); else showLogin();
+  if (session.authenticated) showApp(session); else { showLogin(); showSignIn(session); }
 }
 
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});  // installable app shell only

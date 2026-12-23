@@ -24,6 +24,16 @@ class GoogleAppBody(BaseModel):
     verifier: str = Field(min_length=43, max_length=128)
 
 
+class SignupBody(_Strict):
+    user: str = Field(max_length=64)
+    password: str = Field(max_length=256)
+
+
+class SignupConfirmBody(_Strict):
+    user: str = Field(max_length=64)
+    code: str = Field(max_length=16)
+
+
 class LoginBody(_Strict):
     user: str = Field(max_length=64)
     password: str = Field(max_length=256)
