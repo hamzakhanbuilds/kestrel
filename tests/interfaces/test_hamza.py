@@ -42,7 +42,9 @@ IDEA = json.dumps(
 )
 
 
-def desk_for(e: Env, *script: str, rules: DeskRules | None = None) -> tuple[HamzaDesk, FakeLlm]:
+def desk_for(
+    e: Env, *script: str, rules: DeskRules | None = None, autonomous: bool = False
+) -> tuple[HamzaDesk, FakeLlm]:
     llm = FakeLlm(*script)
     config = AiConfig(enabled=True)
     clock = e.plane.clock
@@ -58,6 +60,7 @@ def desk_for(e: Env, *script: str, rules: DeskRules | None = None) -> tuple[Hamz
         instruments=[KEY],
         account=ADAPTER,
         rules=rules or DeskRules(),
+        live_autonomous=lambda: autonomous,
     )
     e.plane.hamza = desk
     return desk, llm
@@ -288,9 +291,10 @@ async def test_the_switch_needs_a_sign_in_and_the_csrf_token(env: Env, tmp_path:
 
 
 # ---------------------------------------------------------------------- live (simulated brokers only)
-def live_desk(env: Env, *script: str) -> tuple[HamzaDesk, FakeLlm]:
+def live_desk(env: Env, *script: str, autonomous: bool = True) -> tuple[HamzaDesk, FakeLlm]:
     """The desk set up for live, the bot in LIVE mode and the accounts recorded as LIVE."""
-    desk, llm = desk_for(env, *script, rules=DeskRules(live=True, survival_budget=D(1000)))
+    rules = DeskRules(live=True, survival_budget=D(1000))
+    desk, llm = desk_for(env, *script, rules=rules, autonomous=autonomous)
     desk.gate = passed_gate(env)
     make_live(env)
     env.plane.modes._store.load = lambda: SimpleNamespace(mode=Mode.LIVE, changed_at=None)  # type: ignore  # noqa: SLF001
@@ -339,6 +343,112 @@ async def test_a_ticket_the_desk_did_not_make_cannot_skip_the_code(env: Env) -> 
     with pytest.raises(ControlError, match="desk"):
         await env.plane.hamza_send(ticket, by="owner")
     assert env.rig.broker_orders() == []
+
+
+# ------------------------------------------------------------ approve each real-money trade
+async def held(env: Env) -> tuple[HamzaDesk, FakeLlm, str]:
+    """A desk without the autonomy feature, armed, with one trade waiting."""
+    desk, llm = live_desk(env, IDEA, IDEA, autonomous=False)
+    desk.arm(GOOD_CODE, by="owner", source="dashboard")
+    await desk.think()
+    return desk, llm, desk.state()["waiting"]["id"]
+
+
+async def approve(desk: HamzaDesk, idea_id: str, code: str = GOOD_CODE) -> None:
+    await desk.approve(idea_id, code, by="owner", source="dashboard")
+
+
+async def test_a_real_money_trade_waits_and_nothing_is_sent_or_asked(env: Env) -> None:
+    desk, llm, _ = await held(env)
+    waiting = desk.state()["waiting"]
+    assert env.rig.broker_orders() == []
+    assert desk.state()["live_approval"] == "each_trade"
+    assert (waiting["instrument"], waiting["side"], waiting["stop"]) == (KEY, "buy", "180.35")
+    assert waiting["quantity"] and waiting["risk"] and waiting["reason"] and waiting["model"]
+    await desk.think()
+    assert len(llm.requests) == 1  # no more AI calls while one waits
+
+
+async def test_approving_with_a_code_sends_it_once(env: Env) -> None:
+    desk, _, idea_id = await held(env)
+    await approve(desk, idea_id)
+    assert env.rig.broker_orders() and desk.state()["waiting"] is None
+    sent = len(env.rig.broker_orders())
+    with pytest.raises(ControlError, match="no longer waiting"):
+        await approve(desk, idea_id)
+    assert len(env.rig.broker_orders()) == sent
+
+
+async def test_a_wrong_code_sends_nothing_and_it_keeps_waiting(env: Env) -> None:
+    desk, _, idea_id = await held(env)
+    with pytest.raises(ControlError, match="code"):
+        await approve(desk, idea_id, "000000")
+    assert env.rig.broker_orders() == [] and desk.state()["waiting"]["id"] == idea_id
+
+
+async def test_skipping_sends_nothing(env: Env) -> None:
+    desk, _, idea_id = await held(env)
+    desk.skip(idea_id, by="owner", source="dashboard")
+    assert env.rig.broker_orders() == [] and desk.state()["waiting"] is None
+    with pytest.raises(ControlError, match="no longer waiting"):
+        await approve(desk, idea_id)
+
+
+async def test_an_unapproved_trade_expires(env: Env) -> None:
+    desk, _, idea_id = await held(env)
+    env.rig.h.at(env.rig.h.clock.now() + timedelta(minutes=16))
+    with pytest.raises(ControlError, match="no longer waiting"):
+        await approve(desk, idea_id)
+    assert env.rig.broker_orders() == []
+
+
+@pytest.mark.parametrize("stop", ["off", "disarm"])
+async def test_switching_off_drops_the_waiting_trade(env: Env, stop: str) -> None:
+    desk, _, idea_id = await held(env)
+    await getattr(desk, stop)(by="owner", source="dashboard")
+    assert desk.state()["waiting"] is None
+    if stop == "off":
+        switch_on(desk)
+    else:
+        desk.arm(GOOD_CODE, by="owner", source="dashboard")
+    with pytest.raises(ControlError, match="no longer waiting"):
+        await approve(desk, idea_id)
+    assert env.rig.broker_orders() == []
+
+
+async def test_a_trade_that_grew_is_shown_again_before_it_can_be_sent(env: Env) -> None:
+    desk, _, idea_id = await held(env)
+    assert desk._waiting is not None  # noqa: SLF001
+    desk._waiting.row = {**desk._waiting.row, "quantity": "1", "risk_at_stop": "1"}  # noqa: SLF001
+    with pytest.raises(ControlError, match="larger"):
+        await approve(desk, idea_id)
+    assert env.rig.broker_orders() == []
+    new_id = desk.state()["waiting"]["id"]
+    assert new_id != idea_id
+    await approve(desk, new_id)
+    assert env.rig.broker_orders()
+
+
+async def test_practice_trades_never_wait(env: Env) -> None:
+    paper_only(env)
+    desk, _ = desk_for(env, IDEA)
+    switch_on(desk)
+    await desk.think()
+    assert env.rig.broker_orders() and desk.state()["waiting"] is None
+
+
+async def test_the_approve_route_needs_a_sign_in_and_the_token(env: Env, tmp_path: Path) -> None:
+    desk, _, idea_id = await held(env)
+    site = build(env.plane, tmp_path)
+    body = {"id": idea_id, "code": GOOD_CODE}
+    assert site.client.post("/api/hamza/approve", json=body).status_code == 401
+    assert site.client.post("/api/hamza/skip", json={"id": idea_id}).status_code == 401
+    assert site.login().status_code == 200
+    assert site.client.post("/api/hamza/approve", json=body).status_code == 403
+    token = {"X-CSRF-Token": site.client.get("/api/session").json()["csrf"]}
+    headers = {**token, "Origin": str(site.client.base_url).rstrip("/")}
+    reply = site.client.post("/api/hamza/skip", json={"id": idea_id}, headers=headers)
+    assert reply.status_code == 200 and desk.state()["waiting"] is None
 
 
 def test_the_rules_have_the_owners_defaults_and_refuse_nonsense() -> None:

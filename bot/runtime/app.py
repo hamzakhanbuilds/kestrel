@@ -91,6 +91,7 @@ from bot.learning.regime import RegimeService
 from bot.learning.store import LearningStore
 from bot.learning.versions import VersionRegistry
 from bot.licensing.manager import LicenseManager
+from bot.licensing.models import Feature
 from bot.markets.registry import RulePackRegistry, build_registry
 from bot.oms import OmsConfig, OmsKillSwitch, OrderManager
 from bot.oms.baskets import BasketManager
@@ -539,6 +540,10 @@ def build_app(
             lessons=ai.lessons if ai else LessonStore(Path(config.data_dir) / "ai_lessons.db"),
             rules=desk_rules(desk_settings),
             brains=brains,
+            live_autonomous=lambda: (
+                license_manager is not None
+                and license_manager.has_feature(Feature.AI_AUTONOMY, clock.now())
+            ),
         )
 
     learning = None

@@ -40,6 +40,9 @@ class Feature(StrEnum):
     MULTI_ACCOUNT = "multi_account"
     WHITE_LABEL = "white_label"
     PRIORITY_SUPPORT = "priority_support"
+    # The AI desk may send real-money trades without asking about each one.  In no tier: the seller
+    # adds it to one license by hand.  Without it, a person approves every real-money trade.
+    AI_AUTONOMY = "ai_autonomy"
 
 
 _STANDARD = frozenset({Feature.CORE_STRATEGIES, Feature.DASHBOARD, Feature.TELEGRAM})
@@ -101,7 +104,7 @@ class LicenseClaims(BaseModel):
             raise ValueError("license expires before it was issued")
         if self.ceilings.license_id != self.license_id:
             raise ValueError("ceilings are not stamped with this license id")
-        if not self.features <= TIER_FEATURES[Tier.ENTERPRISE]:
+        if not self.features <= TIER_FEATURES[Tier.ENTERPRISE] | {Feature.AI_AUTONOMY}:
             raise ValueError("unknown features")
         if self.tier is Tier.STANDARD and self.max_brokers != 1:
             raise ValueError("the Standard tier is limited to one broker")

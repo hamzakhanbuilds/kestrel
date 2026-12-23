@@ -43,6 +43,7 @@ is used up the seller tool refuses. Revocation lists are signed, offline, and re
 
 ```bash
 python -m tools.seller.licensectl keygen --dir ./seller-keys           # keep seller.pem OFFLINE; embed public_key.b64 in the build
+# Add --live-autonomy only to your own license: without it the AI desk asks before every real-money trade.
 python -m tools.seller.licensectl issue --key seller-keys/seller.pem --customer acme --tier pro --days 365 \
     --machine <fingerprint> --jurisdictions IN --out acme.license
 python -m tools.seller.licensectl renew --key ... --license acme.license --days 365 --out acme-2.license

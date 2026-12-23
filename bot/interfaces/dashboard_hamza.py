@@ -14,9 +14,11 @@ from bot.interfaces.auth import (
     Session,
 )
 from bot.interfaces.dashboard_bodies import (
+    ApproveBody,
     ArmBody,
     BrainBody,
     ChatBody,
+    IdeaBody,
 )
 from bot.interfaces.hamza_agent import ChatError
 from bot.interfaces.service import ControlPlane, jsonable
@@ -85,6 +87,17 @@ def register_hamza_routes(
     @app.post("/api/hamza/arm")
     async def hamza_arm(body: ArmBody, s: Session = Depends(writer)) -> dict[str, bool]:
         run(lambda: need_desk().arm(body.code, by=s.user, source=source()))
+        return {"ok": True}
+
+    @app.post("/api/hamza/approve")
+    async def hamza_approve(body: ApproveBody, s: Session = Depends(writer)) -> dict[str, bool]:
+        desk = need_desk()
+        await arun(lambda: desk.approve(body.id, body.code, by=s.user, source=source()))
+        return {"ok": True}
+
+    @app.post("/api/hamza/skip")
+    async def hamza_skip(body: IdeaBody, s: Session = Depends(writer)) -> dict[str, bool]:
+        run(lambda: need_desk().skip(body.id, by=s.user, source=source()))
         return {"ok": True}
 
     @app.post("/api/hamza/brain")

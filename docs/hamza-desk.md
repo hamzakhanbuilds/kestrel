@@ -160,6 +160,14 @@ The bot itself must be in live mode (with its usual 2FA and start-up checks). A 
 authenticator code, which also switches it on. It stays armed across days. A restart, a mode change, any use of the kill
 switch, the daily loss stop or the losses-in-a-row stop ends it, and a person has to arm it again.
 
+**Approving each trade.** Arming does not let the desk spend by itself. Each real-money trade waits on the screen with
+its entry, stop, target, money at risk and the AI's reason. It is sent only when you approve it with a fresh
+authenticator code. **Skip** drops it, and it expires after 15 minutes, so check the screen. Nothing else is asked of
+the AI while one waits. The Risk Engine looks at it again when you approve. Practice trades never wait.
+
+The one exception is a license that carries the `ai_autonomy` feature, which the seller adds by hand
+(`licensectl issue --live-autonomy`). With it, an armed desk sends real-money trades without asking about each one.
+
 ## AI cost
 
 The free Gemini tier costs nothing. With `claude`, each look is a paid call: every 30 minutes is 48 a day, roughly 2 to

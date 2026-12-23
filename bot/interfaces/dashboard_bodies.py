@@ -47,6 +47,14 @@ class ArmBody(_Strict):
     code: str = Field(max_length=10)
 
 
+class IdeaBody(_Strict):
+    id: str = Field(max_length=32)
+
+
+class ApproveBody(IdeaBody):
+    code: str = Field(max_length=10)
+
+
 class BrainBody(_Strict):
     brain: str = Field(max_length=20)
 
