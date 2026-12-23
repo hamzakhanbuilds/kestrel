@@ -53,6 +53,7 @@ from bot.interfaces.dashboard_bodies import (
     BacktestBody,
     BrainSaveBody,
     BrainTestBody,
+    BrainUseBody,
     BrokerConnectBody,
     BrokerTestBody,
     CloseBody,
@@ -473,7 +474,21 @@ def create_dashboard(
 
     @app.get("/api/brain")
     async def brain_options(_: Session = Depends(current)) -> Any:
-        return need_brain_setup().options()
+        if brain_setup is None:  # asked at every sign-in, so this is an answer and not an error
+            return {"available": False, "current": {"enabled": False}, "accounts": []}
+        return brain_setup.options()
+
+    @app.get("/api/brain/local")
+    async def brain_local(_: Session = Depends(current)) -> Any:
+        return await need_brain_setup().local_models()
+
+    @app.post("/api/brain/use")
+    async def brain_use(body: BrainUseBody, s: Session = Depends(writer)) -> Any:
+        setup = need_brain_setup()
+        try:
+            return setup.use(user=s.user, provider=body.provider)
+        except SetupError as exc:
+            raise HTTPException(409, str(exc)) from exc
 
     @app.post("/api/brain/test")
     async def brain_test(body: BrainTestBody, s: Session = Depends(writer)) -> Any:
@@ -733,7 +748,14 @@ def create_dashboard(
         }
 
     register_hamza_routes(
-        app, plane=plane, current=current, writer=writer, run=run, arun=arun, source=source
+        app,
+        plane=plane,
+        current=current,
+        writer=writer,
+        run=run,
+        arun=arun,
+        source=source,
+        remember=brain_setup.remember if brain_setup else lambda _: None,
     )
 
     register_account_routes(

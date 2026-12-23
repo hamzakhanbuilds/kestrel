@@ -288,14 +288,13 @@ class TradingApp(MaintenanceLoops):
                 )
         if self.learning is not None:
             self.supervisor.spawn("learning", self._learning_loop)
-        if self.plane.hamza is not None:
-            self.supervisor.spawn("hamza", self._hamza_loop)
+        self.supervisor.spawn("hamza", self._hamza_loop)
 
     async def _hamza_loop(self) -> None:
         """Run the Hamza desk: it trades only while a person has it switched on."""
-        assert self.plane.hamza is not None
         while not self.stop_event.is_set():
-            await self.plane.hamza.tick()
+            if self.plane.hamza is not None:  # one can be connected from the dashboard later
+                await self.plane.hamza.tick()
             await self.sleep(5)
 
     async def _warm_up(self) -> None:

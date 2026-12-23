@@ -47,6 +47,10 @@ class ArmBody(_Strict):
     code: str = Field(max_length=10)
 
 
+class BrainUseBody(_Strict):
+    provider: str = Field(max_length=20)
+
+
 class IdeaBody(_Strict):
     id: str = Field(max_length=32)
 

@@ -4,8 +4,10 @@ Two steps, like connecting a broker (:mod:`bot.interfaces.connect`):
 
 1. ``test``: one small request to the chosen service with the key typed in.  Nothing is saved.
 2. ``save``: only for a test that just passed.  The key goes to the OS keychain or the owner-only
-   secrets file, never to ``config.yaml``; the choice of model goes into ``ai.hamza``.  It takes
-   effect when the bot restarts.
+   secrets file, never to ``config.yaml``; the choice of model goes into ``ai.hamza``.  The desk
+   takes it at once; if that is not possible, at the next restart.
+
+``use`` goes back to a service connected before, without typing its key again.
 
 Safeguards, each covered by a test:
 
@@ -13,30 +15,47 @@ Safeguards, each covered by a test:
 * A key never appears in an answer, an error, a log line or the journal.  A stored key is never
   sent to an address it was not saved for.
 * Nothing here changes the trading mode, writes ``live``, or switches the desk on.
+* The model can be changed only while the desk is OFF.
 """
 
 from __future__ import annotations
 
 import asyncio
 import contextlib
+import logging
 import os
 import secrets as pysecrets
+import shutil
 import tempfile
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+import httpx
 import yaml
 
+from bot.ai.claude_cli import ClaudeCliClient
 from bot.ai.client import AnthropicClient, LlmClient, LlmError, LlmRequest
 from bot.ai.compatible import OPENAI_URL, CompatibleClient
 from bot.ai.config import ModelPrice
 from bot.ai.gemini import GeminiClient
 from bot.ai.openrouter import OpenRouterClient
-from bot.ai.providers import PROVIDERS, Provider, check_base_url, check_model, read_price
+from bot.ai.providers import (
+    CHOICES,
+    LOCAL_URLS,
+    NEEDS_ADDRESS,
+    PROVIDERS,
+    XAI_URL,
+    Provider,
+    check_base_url,
+    check_key,
+    check_model,
+    read_price,
+)
 from bot.ai.schemas import MalformedOutput, extract_json_object
+from bot.core.clock import SystemClock
 from bot.core.enums import Timeframe
 from bot.core.journal import EventType, Journal, NewEvent
 from bot.core.secrets import Secret, redact_secret_patterns
@@ -44,6 +63,8 @@ from bot.core.secrets import Secret, redact_secret_patterns
 __all__ = ["BrainSetup", "SetupError"]
 
 PENDING_TTL = timedelta(minutes=10)
+_PER_SERVICE = ("model", "base_url", "price_per_million")
+_LOG = logging.getLogger(__name__)
 _PROBE_SYSTEM = 'Answer with exactly this JSON object and nothing else: {"ok": true}'
 
 # What the person must know about each service before giving the desk their key.  Read 2026-12-23;
@@ -72,6 +93,24 @@ TERMS = {
         "answers. You must be 18 or older. Each model also has its maker's terms, and free "
         "models may keep and train on prompts.",
         "https://openrouter.ai/terms",
+    ),
+    "claude_code": (
+        "This uses your own Claude plan. Anthropic's consumer terms say not to rely on Claude to "
+        "buy or sell securities, and not to use it through a bot or script without an API key "
+        "unless Anthropic permits it. Your account may be limited or closed. An Anthropic API key "
+        "is the other way to use Claude.",
+        "https://www.anthropic.com/legal/consumer-terms",
+    ),
+    "xai": (
+        "xAI's acceptable use policy does not allow unlawful trading or advice on securities "
+        "outside the rules, or high-stakes automated decisions that affect a person's money "
+        "rights or well-being. Check it before using Grok with real money.",
+        "https://x.ai/legal/acceptable-use-policy",
+    ),
+    "local": (
+        "The model runs on this computer, so nothing is sent away. Read the licence of the model "
+        "you downloaded. Small models can give poor or unreadable ideas.",
+        "",
     ),
     "custom": (
         "Read the terms of the service or model you connect. You are responsible for how you use "
@@ -107,7 +146,14 @@ class BrainSetup:
         journal: Journal | None = None,
         client_for: Callable[[str, Secret | None, str], LlmClient] | None = None,
         timeout: float = 45.0,
+        blocked: Callable[[], str] = lambda: "",
+        apply: Callable[[], None] | None = None,
+        local_models: Callable[[str], Awaitable[list[str]]] | None = None,
     ) -> None:
+        """``blocked`` says why the model cannot change now; ``apply`` hands a saved choice to the
+        running desk."""
+        self._blocked, self._apply = blocked, apply
+        self._local_models = local_models or _local_models
         self.config_path = Path(config_path)
         self._write_secret, self._read_secret, self._now = write_secret, read_secret, now
         self.journal, self._timeout = journal, timeout
@@ -127,22 +173,35 @@ class BrainSetup:
         ai = doc.get("ai") or {}
         desk = ai.get("hamza") or {}
         brokers = doc.get("brokers") or []
+        chosen = desk.get("brain", "gemini") if desk else None
+        connected = desk.get("connected") or {}
         return {
+            "available": True,
             "providers": [
                 {
                     "key": p.key,
                     "label": p.label,
                     "default_model": p.default_model,
                     "key_needed": p.key_needed,
-                    "has_key": self._read_secret(p.secret) is not None,
+                    "has_key": bool(p.secret) and self._read_secret(p.secret) is not None,
+                    "connected": p.key == chosen or p.key in connected,
+                    "keys_url": p.keys_url,
+                    "blurb": p.blurb,
+                    "suggested": p.suggested,
+                    "model": desk.get("model", "")
+                    if p.key == chosen
+                    else (connected.get(p.key) or {}).get("model", ""),
                     "terms": TERMS[p.key][0],
                     "terms_url": TERMS[p.key][1],
                 }
-                for p in PROVIDERS.values()
+                for p in CHOICES.values()
             ],
+            "local_urls": LOCAL_URLS,
+            "blocked": self._blocked(),
             "current": {
                 "enabled": bool(ai.get("enabled")) and bool(desk),
-                "provider": desk.get("brain", "gemini") if desk else None,
+                "provider": chosen,
+                "label": CHOICES[chosen].label if chosen in CHOICES else "",
                 "model": desk.get("model", ""),
                 "base_url": desk.get("base_url", ""),
                 "price_per_million": desk.get("price_per_million"),
@@ -170,19 +229,18 @@ class BrainSetup:
         api_key: str = "",
         price: dict[str, str] | None = None,
     ) -> dict[str, Any]:
-        found = PROVIDERS.get(provider)
+        found = CHOICES.get(provider)
         if found is None:
             raise SetupError("Choose a service from the list.")
         try:
             model = check_model(model or found.default_model)
-            base_url = check_base_url(base_url) if provider == "custom" else ""
+            base_url = check_base_url(base_url) if provider in NEEDS_ADDRESS else ""
             asked = read_price(price)
+            typed = api_key.strip() if found.secret else ""
+            if typed:
+                check_key(found, typed)
         except ValueError as exc:
-            text = str(exc)
-            raise SetupError(text[0].upper() + text[1:] + ".") from None
-        typed = api_key.strip()
-        if len(typed) > 4096 or any(c.isspace() for c in typed):
-            raise SetupError("That key has a space or line break in it. Paste it again.")
+            raise SetupError(_sentence(str(exc))) from None
         key = Secret(typed) if typed else None
         using = key or self._stored_key(found, base_url)
         if using is None and found.key_needed:
@@ -194,12 +252,14 @@ class BrainSetup:
                 client.complete(request, timeout=self._timeout), self._timeout
             )
         except (LlmError, TimeoutError) as exc:
-            message = str(exc) or "no answer in time"
+            detail, link, link_text = _why(found, exc)
             if using is not None:
-                message = message.replace(using.reveal(), "[hidden]")
+                detail = detail.replace(using.reveal(), "[hidden]")
             return {
                 "ok": False,
-                "detail": redact_secret_patterns(message)[:300],
+                "detail": redact_secret_patterns(detail)[:300],
+                "link": link,
+                "link_text": link_text,
                 "pending": None,
             }
         try:
@@ -217,10 +277,15 @@ class BrainSetup:
         )
         return {"ok": True, "detail": note, "model": answer.model, "pending": token}
 
+    def _desk(self) -> dict[str, Any]:
+        return dict((self._config().get("ai") or {}).get("hamza") or {})
+
     def _stored_key(self, provider: Provider, base_url: str) -> Secret | None:
-        if provider.key == "custom":  # only to the address it was saved for
-            desk = (self._config().get("ai") or {}).get("hamza") or {}
-            if str(desk.get("base_url", "")).rstrip("/") != base_url:
+        if not provider.secret:
+            return None
+        if provider.key in NEEDS_ADDRESS:  # only to the address it was saved for
+            saved = _entries(self._desk()).get(provider.key) or {}
+            if str(saved.get("base_url", "")).rstrip("/") != base_url:
                 return None
         return self._read_secret(provider.secret)
 
@@ -246,6 +311,7 @@ class BrainSetup:
             raise SetupError("That test has expired. Test again, then save.")
         if not accepted_terms:
             raise SetupError("Read the service's terms note and tick the box first.")
+        self._check_free()
         cleaned = [i.strip() for i in instruments if i.strip()]
         if not cleaned or len(cleaned) > 20 or not all(_instrument(i) for i in cleaned):
             raise SetupError("List up to 20 instruments, written like BINANCE:BTC/USDT.")
@@ -255,14 +321,14 @@ class BrainSetup:
         names = [b.get("name") for b in doc.get("brokers") or [] if isinstance(b, dict)]
         if account not in names:
             raise SetupError("Connect a broker first, then choose its account here.")
-        provider = PROVIDERS[p.provider]
+        provider = CHOICES[p.provider]
         desk = (doc.get("ai") or {}).get("hamza") or {}
         if desk.get("live") is True and desk.get("account") != account:
             raise SetupError(
                 "Real-money trading is set up for another account. Change it in config.yaml."
             )
         orphaned = (  # an old key saved for another address must not start going to this one
-            p.provider == "custom"
+            p.provider in NEEDS_ADDRESS
             and p.key is None
             and self._stored_key(provider, p.base_url) is None
             and self._read_secret(provider.secret) is not None
@@ -282,30 +348,89 @@ class BrainSetup:
                     f"Another value named {provider.secret} (an environment variable or Docker "
                     "secret) is used before the saved one. Remove it, then save again."
                 )
-        ai = dict(doc.get("ai") or {})
-        desk = dict(ai.get("hamza") or {})
-        for name in ("model", "base_url", "price_per_million"):
-            desk.pop(name, None)
-        desk.update(brain=p.provider, model=p.model, instruments=cleaned)
-        desk.update(account=account, timeframe=timeframe)
+        entry: dict[str, Any] = {"model": p.model}
         if p.base_url:
-            desk["base_url"] = p.base_url
+            entry["base_url"] = p.base_url
         if p.price is not None:
-            desk["price_per_million"] = {"input": str(p.price.input), "output": str(p.price.output)}
+            entry["price_per_million"] = {
+                "input": str(p.price.input),
+                "output": str(p.price.output),
+            }
+        desk = _chosen(dict((doc.get("ai") or {}).get("hamza") or {}), p.provider, entry)
+        desk.update(instruments=cleaned, account=account, timeframe=timeframe)
+        ai = dict(doc.get("ai") or {})
         ai.update(enabled=True, hamza=desk)
         doc["ai"] = ai
         self._write_config(doc)
-        if self.journal is not None:
-            self.journal.append(
-                NewEvent(
-                    event_type=EventType.CONFIG_CHANGE,
-                    payload={
-                        "ai_model_saved": {"provider": p.provider, "model": p.model, "by": user}
-                    },
-                )
-            )
+        self._record(p.provider, p.model, user)
         del self._pending[pending]
-        return {"saved": True, "restart_needed": True}
+        return {"saved": True, "restart_needed": not self._hand_over()}
+
+    # ------------------------------------------------------------------ back to a connected one
+    def use(self, *, user: str, provider: str) -> dict[str, Any]:
+        """Switch to a service connected before.  Nothing is typed again."""
+        self._check_free()
+        doc = self._config()
+        desk = dict((doc.get("ai") or {}).get("hamza") or {})
+        entry = _entries(desk).get(provider)
+        found = CHOICES.get(provider)
+        if found is None or entry is None:
+            raise SetupError("Connect that service first.")
+        if found.key_needed and self._read_secret(found.secret) is None:
+            raise SetupError("Its key is no longer saved. Connect it again.")
+        desk = _chosen(desk, provider, entry)
+        doc["ai"] = {**(doc.get("ai") or {}), "hamza": desk}
+        self._write_config(doc)
+        self._record(provider, entry["model"], user)
+        return {"saved": True, "restart_needed": not self._hand_over()}
+
+    def remember(self, provider: str) -> None:
+        """Keep a choice made on the desk for the next start.  The desk already has it."""
+        doc = self._config()
+        desk = dict((doc.get("ai") or {}).get("hamza") or {})
+        entry = _entries(desk).get(provider)
+        if entry is None and provider in CHOICES and CHOICES[provider].default_model:
+            entry = {"model": CHOICES[provider].default_model}
+        if not desk or entry is None:
+            return
+        doc["ai"] = {**(doc.get("ai") or {}), "hamza": _chosen(desk, provider, entry)}
+        self._write_config(doc)
+
+    async def local_models(self) -> list[dict[str, Any]]:
+        """The models that Ollama or LM Studio on this computer offer.  Only these two fixed
+        addresses are asked."""
+        found = []
+        for name, url in LOCAL_URLS.items():
+            models = await self._local_models(url)
+            if models:
+                found.append({"name": name, "base_url": url, "models": models})
+        return found
+
+    def _check_free(self) -> None:
+        why = self._blocked()
+        if why:
+            raise SetupError(_sentence(why))
+
+    def _hand_over(self) -> bool:
+        """Give the saved choice to the running desk.  ``False``: it waits for a restart."""
+        if self._apply is None:
+            return False
+        try:
+            self._apply()
+        except Exception:  # it is saved, so a restart picks it up
+            _LOG.warning("the new model could not be applied while running", exc_info=True)
+            return False
+        return True
+
+    def _record(self, provider: str, model: str, user: str) -> None:
+        if self.journal is None:
+            return
+        self.journal.append(
+            NewEvent(
+                event_type=EventType.CONFIG_CHANGE,
+                payload={"ai_model_saved": {"provider": provider, "model": model, "by": user}},
+            )
+        )
 
     def _write_config(self, doc: dict[str, Any]) -> None:
         """Atomic, keeping the file's permissions."""
@@ -327,7 +452,80 @@ def _instrument(text: str) -> bool:
     return len(text) <= 64 and ":" in text and all(c.isalnum() or c in ":-._/" for c in text)
 
 
+def _entries(desk: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """Every service connected so far, the one in use included."""
+    found = {k: dict(v) for k, v in (desk.get("connected") or {}).items()}
+    if not desk:
+        return found
+    name = desk.get("brain", "gemini")
+    entry = {k: desk[k] for k in _PER_SERVICE if k in desk}
+    default = CHOICES[name].default_model if name in CHOICES else ""
+    if entry.get("model") or default:
+        found[name] = {"model": default, **entry}
+    return found
+
+
+def _chosen(desk: dict[str, Any], provider: str, entry: dict[str, Any]) -> dict[str, Any]:
+    """``ai.hamza`` with ``provider`` in use, keeping what was entered for every other one."""
+    connected = _entries(desk)
+    connected[provider] = dict(entry)
+    for name in _PER_SERVICE:
+        desk.pop(name, None)
+    desk.update(brain=provider, **entry)
+    desk["connected"] = connected
+    return desk
+
+
+def _sentence(text: str) -> str:
+    return text[0].upper() + text[1:] + "."
+
+
+def _why(provider: Provider, exc: Exception) -> tuple[str, str, str]:
+    """A failed test in plain words, with the page where the person can put it right."""
+    name = provider.label
+    kind = getattr(exc, "kind", "")
+    if provider.key == "claude_code":
+        return str(exc) or "Claude Code did not answer.", provider.keys_url, "About Claude Code"
+    if kind == "billing":
+        return (
+            f"Your key is read, but your {name} account has no credit, so it cannot answer. Add "
+            "credit, then test again. API credit is separate from a chat subscription.",
+            provider.billing_url,
+            f"Add credit at {name}",
+        )
+    if kind == "key":
+        return (
+            f"{name} refused this key. Copy the whole key again, or make a new one.",
+            provider.keys_url,
+            "Get a key",
+        )
+    if kind == "limit":
+        return (
+            f"{name} says a request limit is used up. Wait a while, or check your plan.",
+            provider.billing_url,
+            "Check your plan",
+        )
+    if kind == "model":
+        return f"{name} does not know that model name. Check how the service writes it.", "", ""
+    if kind == "offline" or isinstance(exc, TimeoutError):
+        if provider.key == "local":
+            return "Nothing answered. Start Ollama or LM Studio, then test again.", "", ""
+        return f"{name} could not be reached. Check your internet connection.", "", ""
+    return str(exc) or "There was no answer in time.", "", ""
+
+
+async def _local_models(base_url: str) -> list[str]:
+    try:
+        async with httpx.AsyncClient() as http:
+            res = await http.get(f"{base_url}/models", timeout=2.0)
+        return [str(m["id"]) for m in res.json()["data"]][:100] if res.status_code == 200 else []
+    except (httpx.HTTPError, ValueError, KeyError, TypeError):
+        return []  # not running
+
+
 def _client_for(provider: str, key: Secret | None, base_url: str) -> LlmClient:
+    if provider == "claude_code":
+        return ClaudeCliClient(SystemClock(), program=shutil.which("claude") or "claude")
     reveal: Any = key.reveal if key is not None else None
     if provider == "gemini":
         return GeminiClient(reveal)
@@ -335,6 +533,5 @@ def _client_for(provider: str, key: Secret | None, base_url: str) -> LlmClient:
         return AnthropicClient(reveal)
     if provider == "openrouter":
         return OpenRouterClient(reveal)
-    return CompatibleClient(
-        reveal, base_url=base_url or OPENAI_URL, label=PROVIDERS[provider].label
-    )
+    url = base_url or (XAI_URL if provider == "xai" else OPENAI_URL)
+    return CompatibleClient(reveal, base_url=url, label=PROVIDERS[provider].label)

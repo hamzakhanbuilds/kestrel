@@ -61,17 +61,25 @@ class CompatibleClient:
         except httpx.TimeoutException as exc:
             raise LlmTimeout(f"{self.label} did not answer in time", retryable=True) from exc
         except httpx.HTTPError as exc:
-            raise LlmError(f"{self.label}: {type(exc).__name__}", retryable=True) from exc
+            raise LlmError(
+                f"{self.label}: {type(exc).__name__}", retryable=True, kind="offline"
+            ) from exc
+        # the body of an error is only looked at, never repeated: some services echo the key in it
+        said = res.text.lower() if res.status_code != 200 else ""
+        no_credit = res.status_code == 402 or "insufficient_quota" in said or "credit" in said
+        if no_credit:
+            raise LlmQuota(f"{self.label}: there is no credit left", retryable=True, kind="billing")
         if res.status_code == 429:
             wait = res.headers.get("Retry-After", "")
             raise LlmQuota(
                 f"{self.label}: the request or credit limit is used up",
                 retryable=True,
                 retry_after=float(wait) if wait.isdigit() else None,
+                kind="limit",
             )
-        # the body of an error is never repeated: some services echo part of the key in it
         if res.status_code != 200:
-            raise LlmError(f"{self.label} answered HTTP {res.status_code}")
+            kind = {401: "key", 403: "key", 404: "model"}.get(res.status_code, "")
+            raise LlmError(f"{self.label} answered HTTP {res.status_code}", kind=kind)
         try:
             data = res.json()
             choice = data["choices"][0]

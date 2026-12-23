@@ -74,7 +74,9 @@ class OpenRouterClient:
         except httpx.TimeoutException as exc:
             raise LlmTimeout("OpenRouter did not answer in time", retryable=True) from exc
         except httpx.HTTPError as exc:
-            raise LlmError(f"OpenRouter: {type(exc).__name__}", retryable=True) from exc
+            raise LlmError(
+                f"OpenRouter: {type(exc).__name__}", retryable=True, kind="offline"
+            ) from exc
         try:
             data = res.json()
             error = data.get("error")
@@ -90,11 +92,13 @@ class OpenRouterClient:
                 "OpenRouter's request limit is used up",
                 retryable=True,
                 retry_after=float(wait) if wait.isdigit() else None,
+                kind="limit",
             )
         if code == 402:
-            raise LlmQuota("OpenRouter has no credit left", retryable=True)
+            raise LlmQuota("OpenRouter has no credit left", retryable=True, kind="billing")
         if res.status_code != 200 or error:
-            raise LlmError(f"OpenRouter answered with error {code}")
+            kind = {401: "key", 403: "key", 404: "model"}.get(int(code or 0), "")
+            raise LlmError(f"OpenRouter answered with error {code}", kind=kind)
         try:
             choice = data["choices"][0]
             finish = choice.get("finish_reason")

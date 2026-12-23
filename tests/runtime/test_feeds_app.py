@@ -13,6 +13,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+import yaml
 
 from bot.brokers.base import AdapterError, TransientError
 from bot.brokers.paper import PaperBroker
@@ -21,6 +22,7 @@ from bot.core.config import load_config
 from bot.core.enums import Mode, Timeframe
 from bot.core.market import Quote
 from bot.data.freshness import FreshnessGuard
+from bot.interfaces.brain_setup import BrainSetup
 from bot.interfaces.control_socket import ControlClient, socket_path
 from bot.oms import OmsConfig
 from bot.risk.alerts import AlertLevel
@@ -862,7 +864,7 @@ async def test_the_nightly_report_is_acted_on(tmp_path: Path, registry: Any) -> 
         (
             {"brain": "custom", "model": "llama3", "base_url": "http://localhost:11434/v1"},
             {},
-            "Other OpenAI-compatible",
+            "Another service",
         ),
     ],
 )
@@ -886,6 +888,44 @@ async def test_the_desk_takes_your_own_key_and_any_model(
         assert not state["on"] and not state["armed"]
     finally:
         await app.stop()
+
+
+@pytest.mark.parametrize("started_with", [{}, {"instruments": [KEY], "brain": "gemini"}])
+async def test_a_model_connected_on_the_dashboard_works_without_a_restart(
+    tmp_path: Path, registry: Any, monkeypatch: pytest.MonkeyPatch, started_with: dict[str, Any]
+) -> None:
+    made: list[BrainSetup] = []
+    original = BrainSetup.__init__
+
+    def keep(self: BrainSetup, **kwargs: Any) -> None:
+        original(self, **kwargs)
+        made.append(self)
+
+    monkeypatch.setattr(BrainSetup, "__init__", keep)
+    monkeypatch.chdir(tmp_path)
+    ai = {"enabled": True, "hamza": started_with} if started_with else {}
+    app, _ = make_app(
+        tmp_path,
+        registry,
+        config={"ai": ai, "dashboard": {"enabled": True}},
+        secrets=keys(
+            gemini_api_key="AIza-test-0123456789abcdef", openai_api_key="sk-test-0123456789"
+        ),
+    )
+    hamza = {
+        "brain": "openai",
+        "model": "some-model",
+        "instruments": [KEY],
+        "live": True,
+        "account": "paper",
+    }
+    (tmp_path / "config.yaml").write_text(yaml.safe_dump({"ai": {"enabled": True, "hamza": hamza}}))
+    assert not made[0].use(user="owner", provider="openai")["restart_needed"]
+    desk = app.plane.hamza
+    assert desk is not None
+    state = desk.state()
+    assert (state["brain"], state["model"]) == ("openai", "some-model")
+    assert desk.rules.live is False and not state["on"] and not state["armed"]
 
 
 @pytest.mark.parametrize(

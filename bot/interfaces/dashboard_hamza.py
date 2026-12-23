@@ -35,6 +35,7 @@ def register_hamza_routes(
     run: Callable[[Callable[[], Any]], Any],
     arun: Callable[[Callable[[], Awaitable[Any]]], Awaitable[Any]],
     source: Callable[[], str],
+    remember: Callable[[str], None] = lambda _: None,
 ) -> None:
     # ------------------------------------------------------------------ the Hamza desk
     def need_desk() -> Any:
@@ -103,6 +104,7 @@ def register_hamza_routes(
     @app.post("/api/hamza/brain")
     async def hamza_brain(body: BrainBody, s: Session = Depends(writer)) -> dict[str, bool]:
         run(lambda: need_desk().set_brain(body.brain, by=s.user, source=source()))
+        remember(body.brain)  # so a restart keeps the choice
         return {"ok": True}
 
     @app.post("/api/hamza/chat")

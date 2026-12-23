@@ -31,7 +31,9 @@ SAVE = {
 
 
 class Rig:
-    def __init__(self, tmp: Path, config: dict[str, Any] | None = None) -> None:
+    def __init__(
+        self, tmp: Path, config: dict[str, Any] | None = None, *, live: bool = False
+    ) -> None:
         self.path = tmp / "config.yaml"
         self.path.write_text(yaml.safe_dump(config or CONFIG))
         self.secrets: dict[str, str] = {}
@@ -39,13 +41,21 @@ class Rig:
         self.now = datetime(2026, 12, 23, 9, 0, tzinfo=UTC)
         self.fail: str | None = None
         self.answer = '{"ok": true}'
+        self.kind = ""
+        self.applied = 0
+        self.busy = ""
         self.setup = BrainSetup(
             config_path=self.path,
             write_secret=self.secrets.__setitem__,
             read_secret=lambda n: Secret(self.secrets[n]) if n in self.secrets else None,
             now=lambda: self.now,
             client_for=self._client,
+            blocked=lambda: self.busy,
+            apply=self._applied if live else None,
         )
+
+    def _applied(self) -> None:
+        self.applied += 1
 
     def _client(self, provider: str, key: Secret | None, base_url: str) -> Any:
         rig = self
@@ -56,7 +66,7 @@ class Rig:
             ) -> LlmResponse:
                 rig.sent.append((provider, key.reveal() if key else None, base_url, request.model))
                 if rig.fail:
-                    raise LlmError(rig.fail)
+                    raise LlmError(rig.fail, kind=rig.kind)
                 return LlmResponse(rig.answer, request.model, Usage(1, 1))
 
         return Probe()
@@ -88,6 +98,12 @@ async def test_a_test_saves_nothing_and_a_save_keeps_the_key_out_of_the_config(
             "account": "binance-paper",
             "timeframe": "1h",
             "price_per_million": {"input": "1", "output": "2"},
+            "connected": {
+                "openai": {
+                    "model": "some-model",
+                    "price_per_million": {"input": "1", "output": "2"},
+                }
+            },
         },
     }
     assert rig.config()["mode"] == "paper" and "live" not in ai["hamza"]
@@ -183,3 +199,88 @@ def test_the_dashboard_asks_for_a_sign_in_and_a_code(env: Env, tmp_path: Path) -
     events = json.dumps([e.payload for e in env.plane.journal.events(limit=None)], default=str)
     assert KEY not in events
     site.client.close()
+
+
+# ------------------------------------------------------------------ for someone who is not technical
+@pytest.mark.parametrize(
+    ("provider", "typed", "why"),
+    [
+        ("claude", "cd ~/dev/work && keyring set trading-bot anthropic_api_key", "copied command"),
+        ("claude", "sk-or-v1-0123456789abcdef0123", "for OpenRouter"),
+        ("openai", "sk-ant-api03-0123456789abcdef", "for Anthropic Claude"),
+        ("xai", "sk-0123456789abcdef0123456789", "for OpenAI"),
+        ("gemini", "hello-this-is-not-a-key-at-all", "starts with AIza or AQ."),
+        ("claude", "sk-ant-", "too long or too short"),
+    ],
+)
+async def test_what_is_clearly_not_the_key_is_never_sent(
+    tmp_path: Path, provider: str, typed: str, why: str
+) -> None:
+    rig = Rig(tmp_path)
+    with pytest.raises(SetupError, match=why):
+        await rig.tested(provider=provider, api_key=typed)
+    assert rig.sent == [] and rig.secrets == {}
+
+
+async def test_no_credit_is_said_plainly_with_the_billing_page(tmp_path: Path) -> None:
+    rig = Rig(tmp_path)
+    rig.fail, rig.kind = "BadRequestError: your credit balance is too low", "billing"
+    result = await rig.tested(provider="claude", model="", api_key="sk-ant-0123456789abcdefghij")
+    assert "no credit" in result["detail"] and "BadRequest" not in result["detail"]
+    assert result["link"] == "https://platform.claude.com/settings/billing"
+
+
+async def connect(rig: Rig, **over: Any) -> dict[str, Any]:
+    result = await rig.tested(**over)
+    assert result["ok"], result
+    return rig.setup.save(user="owner", pending=result["pending"], **SAVE)
+
+
+async def test_switching_back_needs_no_key_and_no_restart(tmp_path: Path) -> None:
+    rig = Rig(tmp_path, live=True)
+    assert not (await connect(rig))["restart_needed"]
+    await connect(rig, provider="xai", api_key="xai-0123456789abcdefghij", model="grok-x")
+    sent = len(rig.sent)
+    assert not rig.setup.use(user="owner", provider="openai")["restart_needed"]
+    desk = rig.config()["ai"]["hamza"]
+    assert (desk["brain"], desk["model"]) == ("openai", "some-model")
+    assert set(desk["connected"]) == {"openai", "xai"} and rig.applied == 3
+    assert len(rig.sent) == sent  # nothing was asked of anyone
+    with pytest.raises(SetupError, match="Connect"):
+        rig.setup.use(user="owner", provider="openrouter")
+
+
+async def test_the_model_cannot_change_while_the_desk_is_on(tmp_path: Path) -> None:
+    rig = Rig(tmp_path, live=True)
+    await connect(rig)
+    token = (await rig.tested(provider="xai", api_key="xai-0123456789abcdefghij"))["pending"]
+    before = rig.path.read_text()
+    rig.busy = "turn auto trading OFF before changing the model"
+    with pytest.raises(SetupError, match="OFF"):
+        rig.setup.save(user="owner", pending=token, **SAVE)
+    with pytest.raises(SetupError, match="OFF"):
+        rig.setup.use(user="owner", provider="openai")
+    assert rig.path.read_text() == before and "xai_api_key" not in rig.secrets
+
+
+async def test_claude_code_needs_no_key_and_carries_the_warning(tmp_path: Path) -> None:
+    rig = Rig(tmp_path)
+    await connect(rig, provider="claude_code", model="", api_key="")
+    assert rig.secrets == {} and rig.config()["ai"]["hamza"]["brain"] == "claude_code"
+    found = {p["key"]: p for p in rig.setup.options()["providers"]}
+    assert "buy or sell securities" in found["claude_code"]["terms"]
+
+
+async def test_a_model_on_this_computer_is_found_and_connected(tmp_path: Path) -> None:
+    rig = Rig(tmp_path)
+
+    async def offered(url: str) -> list[str]:
+        return ["llama-small"] if ":11434" in url else []
+
+    rig.setup._local_models = offered  # noqa: SLF001
+    (found,) = await rig.setup.local_models()
+    assert found["name"] == "Ollama" and found["models"] == ["llama-small"]
+    await connect(
+        rig, provider="local", model="llama-small", base_url=found["base_url"], api_key=""
+    )
+    assert rig.config()["ai"]["hamza"]["base_url"] == "http://localhost:11434/v1"

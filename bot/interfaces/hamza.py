@@ -27,7 +27,13 @@ from bot.ai.config import Role
 from bot.ai.lessons import LessonStore
 from bot.ai.openrouter import FREE_ROUTER
 from bot.ai.proposer import ProposalInput, TradeProposer
-from bot.ai.providers import PROVIDERS, check_base_url, check_model, read_price
+from bot.ai.providers import (
+    NEEDS_ADDRESS,
+    PROVIDERS,
+    check_base_url,
+    check_model,
+    read_price,
+)
 from bot.ai.schemas import ProposalOutput
 from bot.core.enums import Mode
 from bot.core.money import Money
@@ -106,7 +112,7 @@ def desk_rules(settings: Mapping[str, Any]) -> DeskRules:
         raise ValueError(f"ai.hamza.model is needed with brain: {brain}")
     try:
         check_model(model)
-        if brain == "custom":
+        if brain in NEEDS_ADDRESS:
             check_base_url(str(settings.get("base_url") or ""))
         read_price(settings.get("price_per_million"))
     except ValueError as exc:
@@ -355,6 +361,42 @@ class HamzaDesk:
             await self._backtest
 
     # ------------------------------------------------------------------ brain and chat
+    @property
+    def changing_blocked(self) -> str:
+        """Why the model cannot be changed right now, or empty."""
+        if self.is_on or self._lock.locked():
+            return "turn auto trading OFF before changing the model"
+        return ""
+
+    def reconfigure(
+        self,
+        brains: Mapping[str, Brain],
+        rules: DeskRules,
+        instruments: Sequence[str],
+        account: str,
+    ) -> None:
+        """Take a newly connected model without a restart.  Only the model, its pace and what it
+        watches change: the stops, the budget and whether real money is allowed stay as they were,
+        and a person has to arm again."""
+        if self.changing_blocked:
+            raise ControlError(self.changing_blocked)
+        brain = brains[rules.brain]
+        if brain.proposer is None:
+            raise ControlError(brain.missing)
+        self._armed = None
+        self.brains = dict(brains)
+        self.proposer = brain.proposer
+        self.rules = replace(
+            self.rules,
+            brain=rules.brain,
+            model=rules.model,
+            every_minutes=rules.every_minutes,
+        )
+        self.instruments, self.account = list(instruments), account
+        self._resting.clear()
+        self._count_costs()
+        self._note("You", f"Connected {brain.label}, {brain.model}.")
+
     def _brain(self) -> Brain:
         found = self.brains.get(self.rules.brain)
         if found is not None:

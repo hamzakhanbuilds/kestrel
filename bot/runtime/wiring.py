@@ -32,7 +32,14 @@ from bot.ai.gateway import AiGateway
 from bot.ai.gemini import GeminiClient
 from bot.ai.openrouter import FREE_ROUTER, OpenRouterClient, is_free
 from bot.ai.proposer import TradeProposer
-from bot.ai.providers import PROVIDERS, UNKNOWN_PRICE, check_base_url, read_price
+from bot.ai.providers import (
+    NEEDS_ADDRESS,
+    PROVIDERS,
+    UNKNOWN_PRICE,
+    XAI_URL,
+    check_base_url,
+    read_price,
+)
 from bot.ai.safety import Scrubber
 from bot.ai.service import AiService, build_ai_service
 from bot.brokers.base import BrokerAdapter
@@ -413,19 +420,29 @@ def _desk_brains(
     settings = dict(config.ai.get("hamza") or {})
     rules = desk_rules(settings)
     brains: dict[str, Brain] = {}
+    connected: Mapping[str, Any] = settings.get("connected") or {}
     price = read_price(settings.get("price_per_million"))  # for the chosen model only
     for name, (default_model, default_minutes) in BRAINS.items():
         chosen = name == rules.brain
-        model = rules.model if chosen else default_model
+        saved = connected.get(name)  # what was entered when this one was connected
+        model = rules.model if chosen else str((saved or {}).get("model") or default_model)
         minutes = int(settings.get("every_minutes") or default_minutes)
-        if name in ("openai", "openrouter", "custom"):
-            if chosen:  # only listed when the owner has set it up
+        if name in ("openai", "xai", "openrouter", "local", "custom"):
+            if chosen or saved:  # only listed when the owner has set it up
                 brains[name] = _own_key_brain(
-                    config, secrets, settings, clock, name, model, minutes, client
+                    config,
+                    secrets,
+                    settings if chosen else dict(saved or {}),
+                    clock,
+                    name,
+                    model,
+                    minutes,
+                    client,
                 )
             continue
         if name == "claude_code":
-            if chosen or settings.get("claude_code") is True:  # off unless the owner sets it up
+            # off unless the owner sets it up
+            if chosen or saved or settings.get("claude_code") is True:
                 brains[name] = _claude_code_brain(settings, clock, model, minutes, client)
             continue
         if name == "claude":
@@ -527,11 +544,12 @@ def _own_key_brain(
     elif name == "openrouter":  # it says what each answer cost
         inner = OpenRouterClient(cast(Any, reveal))
     else:
-        base_url = OPENAI_URL
-        if name == "custom":
+        base_url = XAI_URL if name == "xai" else OPENAI_URL
+        if name in NEEDS_ADDRESS:
             base_url = check_base_url(str(settings.get("base_url") or ""))
         inner = CompatibleClient(reveal, base_url=base_url, label=provider.label)
-    price = price or UNKNOWN_PRICE
+    free = ModelPrice(input=Decimal(0), output=Decimal(0))
+    price = price or (free if name == "local" else UNKNOWN_PRICE)  # your own computer is free
     if name != "openrouter":
         inner = PricedClient(inner, price)
     extra: dict[str, Any] = {}
