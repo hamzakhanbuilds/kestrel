@@ -36,12 +36,19 @@ export function applyTheme(theme) {
 }
 
 // ------------------------------------------------------------------ modes
+// Connecting a broker and its practice gate are reached from links in every mode, so they are shown in every mode.
+const overMode = () => /^#\/(connect|gate)/.test(location.hash);
+
+function place(screen) {
+  const easy = state.mode === "easy" || overMode();
+  $("easy").classList.toggle("hidden", !easy);
+  $("app").classList.toggle("hidden", easy);
+  if (easy) showEasyScreen(screen || currentEasyScreen());
+}
+
 export function applyMode(mode, { screen } = {}) {
   state.mode = MODES.some((m) => m.id === mode) ? mode : "easy";
   document.body.dataset.uiMode = state.mode;
-  const easy = state.mode === "easy";
-  $("easy").classList.toggle("hidden", !easy);
-  $("app").classList.toggle("hidden", easy);
   $("app").classList.toggle("pro", state.mode === "pro");
   for (const s of document.querySelectorAll("[data-tier=pro]")) s.hidden = state.mode !== "pro";
   for (const b of $("ui-mode").querySelectorAll("[role=radio]")) {
@@ -50,7 +57,7 @@ export function applyMode(mode, { screen } = {}) {
     b.tabIndex = on ? 0 : -1;
   }
   renderTabbar();
-  if (easy) showEasyScreen(screen || currentEasyScreen());
+  place(screen);
 }
 
 function buildModeSwitch() {
@@ -73,6 +80,7 @@ function buildModeSwitch() {
 
 async function chooseMode(mode) {
   if (mode === state.mode) return;
+  if (overMode() && mode !== "easy") history.replaceState(null, "", location.pathname);  // a chosen view is shown, not left behind
   applyMode(mode);
   try { await state.savePrefs({ ui_mode: mode }); } catch (_) { toast("Couldn't save this choice; it applies until you reload.", { tone: "attention" }); }
 }
@@ -196,7 +204,10 @@ export function initShell({ api, refresh, savePrefs, prefs, getPrefs, onAsk }) {
   $("shell-tools").classList.remove("hidden");
   $("kill-handle").classList.remove("hidden");
   $("tabbar").classList.remove("hidden");
-  window.addEventListener("hashchange", () => { if (state.mode === "easy") showEasyScreen(currentEasyScreen()); });
+  window.addEventListener("hashchange", () => {
+    place();
+    if (state.mode !== "easy" && /^#sec-/.test(location.hash)) $(location.hash.slice(1))?.scrollIntoView();  // it was hidden a moment ago
+  });
   // a link from the trading desk's sidebar asks for one of the Easy screens, whatever the saved mode (nothing is saved)
   const fromDesk = new URLSearchParams(location.search).get("view") === "easy";
   if (fromDesk) history.replaceState(null, "", location.pathname + location.hash);

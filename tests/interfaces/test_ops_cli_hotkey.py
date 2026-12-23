@@ -11,13 +11,20 @@ import sys
 import tempfile
 from collections.abc import AsyncIterator
 from datetime import timedelta
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from bot.core.enums import Mode
-from bot.interfaces.auth import AuthConfig, AuthService, CredentialStore, MemoryTotpSecrets
+from bot.interfaces.auth import (
+    AuthConfig,
+    AuthService,
+    CredentialStore,
+    MemoryTotpSecrets,
+    login_for,
+)
 from bot.interfaces.cli import COMMANDS, Cli, main, render
 from bot.interfaces.control_socket import (
     ControlClient,
@@ -211,6 +218,38 @@ async def test_refusals_travel_as_errors_and_a_client_cannot_pose_as_another_sou
     big = json.dumps({"op": "status", "args": {"pad": "x" * 70_000}}).encode() + b"\n"
     assert not (await asyncio.to_thread(raw, big))["ok"]
     assert (await asyncio.to_thread(raw, b"\n"))["ok"] is False
+
+
+async def test_a_code_typed_in_the_terminal_is_checked_against_the_kestrel_login(
+    plane: ControlPlane, tmp_path: Path
+) -> None:
+    """The computer's user name and the Kestrel login differ on most machines; 2FA belongs to the login."""
+    store = CredentialStore(tmp_path)
+    store.save({"hamza": {"active": True}})
+    folder = Path(tempfile.mkdtemp(prefix="bot"))
+    server = ControlServer(plane, folder / "control.sock", login_for=partial(login_for, store))
+    await server.start()
+    client = ControlClient(folder / "control.sock", timeout=20)
+    await call(client, "freeze", {"reason": "test"})
+    await call(client, "rearm_kill_switch", {"code": GOOD_CODE})
+    await server.stop()
+    used = [
+        e["payload"]["by"]
+        for e in plane.journal_events(event_type="system", limit=50)
+        if e["payload"].get("control") == "rearm_kill_switch"
+    ]
+    assert used == ["hamza"]
+
+
+def test_only_a_single_kestrel_login_stands_in_for_the_computer_user(tmp_path: Path) -> None:
+    store = CredentialStore(tmp_path)
+    assert login_for(store, "mac") == "mac"  # nobody enrolled
+    store.save({"hamza": {"active": True}, "half": {"active": False}})
+    assert login_for(store, "mac") == "hamza"
+    store.save({"hamza": {"active": True}, "sam": {"active": True}})
+    assert login_for(store, "mac") == "mac" and login_for(store, "sam") == "sam"
+    store.path.write_text("damaged")
+    assert login_for(store, "mac") == "mac"
 
 
 async def test_unavailable_features_are_flagged(

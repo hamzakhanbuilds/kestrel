@@ -19,8 +19,15 @@ export function rememberLanguage(code) {
   try { localStorage.setItem(HINT, code); } catch (_) { /* storage blocked: the saved preference still applies after sign-in */ }
 }
 
-async function load(code) {
-  const res = await fetch(`/static/msg-${code}.json`);
+// Without the words every label would show as its key, so a failed fetch is tried again before giving up.
+async function load(code, tries = 5) {
+  let res = null;
+  try { res = await fetch(`/static/msg-${code}.json`); } catch (_) { /* tried again below */ }
+  if ((!res || res.status === 429 || res.status >= 500) && tries > 1) {
+    await new Promise((again) => setTimeout(again, 1500));
+    return load(code, tries - 1);
+  }
+  if (!res) throw new Error(`no messages for ${code}`);
   if (!res.ok) throw new Error(`no messages for ${code}`);
   return res.json();
 }

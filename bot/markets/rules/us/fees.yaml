@@ -25,5 +25,15 @@ versions:
     brokerage_profiles: *us_brokerage
     charges:
       - {id: sec_fee, name: SEC Section 31 fee, basis: turnover, segments: [equity, etf], sides: [SELL], rate_pct: 0.00206}
-  # No version beyond 2026-12-31 on purpose: estimating fees then raises FeeRulesMissingError,
+  - effective_from: 2027-01-01
+    effective_to: 2027-12-31
+    source: >-
+      SEC Section 31 $20.60 per $1M: sec.gov fee rate advisory FY2026 #2, in effect until 60 days after
+      the FY2027 appropriation is enacted; no later rate published on 2026-12-23, so check again then.
+      FINRA TAF resumes 1 Jan 2027 at $0.000195/share, max $9.79 (finra.org SR-FINRA-2024-019 fee
+      adjustment schedule; SR-FINRA-2026-021), read 2026-12-23.
+    currency: USD
+    brokerage_profiles: *us_brokerage
+    charges: *us_charges_active
+  # No version beyond 2027-12-31 on purpose: estimating fees then raises FeeRulesMissingError,
   # forcing an update of this file (see docs/rules-data-updates.md).

@@ -4,6 +4,7 @@ let csrf = "";
 let busy = false;
 let shown = "";
 let asking = false;
+let stuck = false;
 
 function h(tag, attrs = {}, ...children) {
   const el = document.createElement(tag);
@@ -214,7 +215,7 @@ function entry(f) {
 
 function feed(d) {
   fill("feed", d.feed, () => d.feed.length ? d.feed.map(entry) : [h("li", {}, empty("No trades yet",
-    "Every look, trade and veto shows here with the model that made it. The feed starts again when the bot restarts."))]);
+    "Every look, trade and veto shows here with the model that made it."))]);
 }
 
 const SUGGESTIONS = ["Why did you take the last trade?", "What would make you exit?", "What do you see in the market now?"];
@@ -288,6 +289,7 @@ function fail(title, text, ...extra) {
 }
 
 async function refresh() {
+  if (stuck) return;  // a failed Kill stays on screen until the page is reloaded
   try {
     const session = await api("/api/session");
     if (!session.authenticated) throw Object.assign(new Error("Sign in first."), { status: 401 });
@@ -295,6 +297,7 @@ async function refresh() {
     const [desk, pnl] = await Promise.all([api("/api/hamza"), api("/api/pnl")]);
     draw(desk, pnl);
   } catch (e) {
+    if (e.status === 429 && drawn.size) return;  // busy for a moment: keep the screen, the next round tries again
     if (e.status === 401) fail("Sign in first", "Sign in on the main dashboard, then come back here.", h("a", { href: "/" }, "Sign in"));
     else if (e.status === 501) fail("Not set up", "Choose the AI brain that will suggest trades.", h("a", { href: "/brain" }, "Choose your AI brain"));
     else fail("Not connected", e.status ? e.message : "The bot is not answering. Trying again every few seconds.");
@@ -309,7 +312,7 @@ for (const tab of document.querySelectorAll("[role=tab]")) {
 }
 $("ask").addEventListener("submit", (event) => { event.preventDefault(); ask($("question").value); });
 $("disarm").addEventListener("click", async () => {
-  try { await api("/api/hamza/disarm", {}); } catch (e) { fail("Could not turn it off", `${e.message} Use Kill.`); return; }
+  try { await api("/api/hamza/disarm", {}); } catch (e) { $("error").textContent = `Could not turn it off. ${e.message} Use Kill.`; return; }
   refresh();
 });
 $("kill").addEventListener("click", () => $("sheet").showModal());
@@ -321,9 +324,11 @@ for (const choice of document.querySelectorAll("[data-kill]")) {
       await api("/api/kill", { scope: "all", action: choice.dataset.kill, reason: "Kill on the desk screen" });
     } catch (e) {
       fail("Kill did not go through", `${e.message} Use the main dashboard or \`bot kill\` now.`, h("a", { href: "/" }, "Open the main dashboard"));
-      busy = true;
+      stuck = true;
       return;
     }
+    stuck = false;
+    shown = "";
     refresh();
   });
 }

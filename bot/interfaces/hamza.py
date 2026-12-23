@@ -38,6 +38,7 @@ from bot.ai.schemas import ProposalOutput
 from bot.core.enums import Mode
 from bot.core.money import Money
 from bot.interfaces.hamza_agent import Brain, ChatError, DeskChat
+from bot.interfaces.hamza_feed import FeedStore
 from bot.interfaces.hamza_gate import GateStore
 from bot.interfaces.hamza_guard import CostedClient, DeskLedger, money_left, trade_entries
 from bot.interfaces.hamza_learning import DeskLearning, as_prompt, learning_curve
@@ -173,6 +174,7 @@ class HamzaDesk:
         | None = None,
         lessons: LessonStore | None = None,
         live_autonomous: Callable[[], bool] = lambda: False,
+        feed: FeedStore | None = None,
     ) -> None:
         """``market(instrument_key, account)`` returns the current prices and recent bars.
 
@@ -182,7 +184,10 @@ class HamzaDesk:
         self._waiting: Idea | None = None  # a real-money trade not yet approved
         self.plane, self.proposer, self.market = plane, proposer, market
         self.instruments, self.account, self.rules = list(instruments), account, rules
+        self._store = feed or FeedStore(None)
         self._feed: deque[dict[str, Any]] = deque(maxlen=200)
+        for item in self._store.load():  # what it said before the restart
+            self._feed.appendleft(item)
         self._lock = asyncio.Lock()
         self._next = 0
         self._on: tuple[Any, ...] | None = None  # what was true when a person switched it on
@@ -202,11 +207,14 @@ class HamzaDesk:
         self.backtest_error: str | None = None
         self._count_costs()
         self.learning = DeskLearning(lessons or LessonStore(), STRATEGY_ID)
-        self._recall()
+        if not self._feed:
+            self._recall()
 
     # ------------------------------------------------------------------ helpers
     def _note(self, who: str, text: str, **extra: Any) -> None:
-        self._feed.appendleft({"at": self.plane.clock.now(), "who": who, "text": text, **extra})
+        item = {"at": self.plane.clock.now(), "who": who, "text": text, **extra}
+        self._feed.appendleft(item)
+        self._store.add(item)
 
     # ------------------------------------------------------------------ costs, survival, journal
     def _count_costs(self) -> None:
@@ -277,7 +285,7 @@ class HamzaDesk:
         return trade_entries(self.plane.journal, STRATEGY_ID)[-limit:][::-1]
 
     def _recall(self) -> None:
-        """Put the last trades back in the feed, which is held in memory."""
+        """With no saved feed, show the last trades from the journal."""
         for e in trade_entries(self.plane.journal, STRATEGY_ID)[-20:]:
             self._feed.appendleft(
                 {

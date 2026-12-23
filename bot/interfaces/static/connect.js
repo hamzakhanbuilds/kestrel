@@ -14,7 +14,7 @@ const NEEDS = {
 };
 const STATUS = { pass: ["check", "Passed"], warn: ["attention", "Worth a look"], fail: ["attention", "Needs fixing"] };
 
-const st = { draft: {}, brokers: null, error: null, region: "all", query: "", broker: null, step: 0, live: false, label: "", test: null, busy: false, ip: null, saved: null };
+const st = { draft: {}, brokers: null, error: null, region: "all", query: "", broker: null, step: 0, live: false, label: "", test: null, busy: false, ip: null, saved: null, names: [] };
 
 async function loadCatalog() {
   try { st.brokers = await ctx.api("/api/brokers/catalog"); st.error = null; } catch (e) { st.error = e.message; }
@@ -72,12 +72,36 @@ async function findAddress() {
   render();
 }
 
+// A second account at the same broker needs its own name, or it would replace the first.
+function freeName(id) {
+  const taken = new Set(st.names);
+  let name = id;
+  for (let n = 2; taken.has(name); n += 1) name = `${id}-${n}`;
+  return name;
+}
+
+async function loadNames() {
+  try { st.names = ((await ctx.api("/api/accounts")).accounts || []).map((a) => a.account_id); } catch (_) { st.names = []; }
+  render(false);
+}
+
+function nameField(b) {
+  const input = h("input", { id: "conn-name", class: "k-input", maxlength: "32", autocomplete: "off", autocapitalize: "none", spellcheck: "false" });
+  input.value = st.label || freeName(b.id);
+  const replaces = h("p", { class: "note small", role: "status" });
+  const warn = () => { replaces.textContent = st.names.includes(input.value.trim().toLowerCase()) ? "You already have an account with this name. Saving replaces its details." : ""; };
+  input.addEventListener("input", () => { st.label = input.value; st.test = null; warn(); });
+  warn();
+  return h("div", { class: "cred-field" }, h("label", { class: "k-field" }, "Name for this account", input),
+    h("p", { class: "note small" }, "Letters, numbers, - and _ only. It tells your accounts apart."), replaces);
+}
+
 async function runTest(b) {
   const code = $("conn-code").value.trim();
   if (!/^\d{6}$/.test(code)) { $("conn-code").setAttribute("aria-invalid", "true"); $("conn-code").focus(); return; }
   st.busy = true; st.test = null; render();
   try {
-    st.test = await ctx.api("/api/brokers/test", { body: { adapter: b.id, label: st.label || b.id, live: st.live, credentials: values(), code } });
+    st.test = await ctx.api("/api/brokers/test", { body: { adapter: b.id, label: st.label.trim() || freeName(b.id), live: st.live, credentials: values(), code } });
     if (st.test.ok) wipe();  // the server holds the tested details for a few minutes; the page doesn't need them any more
   } catch (e) { st.test = { ok: false, checks: [{ name: "request", title: "The test couldn't run", status: "fail", detail: e.message, how: "" }], pending: null }; }
   st.busy = false; render();
@@ -124,11 +148,13 @@ function flow(b) {
     h("p", { class: "k-muted" }, b.summary),
     b.needs.length ? h("p", { class: "need-chips" }, b.needs.map((n) => h("span", { class: "need-chip" }, NEEDS[n] || n))) : null,
     h("p", { class: "note maturity" }, h("strong", {}, "Good to know: "), b.maturity),
+    entering ? null : Button({ label: "I already have my key: skip to the form", variant: "quiet", onClick: () => { st.step = b.steps.length; render(); } }),
     steps(b),
   ];
   if (entering) {
     body.push(h("section", { class: "k-card conn-form", "aria-labelledby": "conn-h" },
       h("h3", { id: "conn-h" }, "Enter your details"),
+      nameField(b),
       h("fieldset", { class: "env-choice" }, h("legend", {}, "Which account?"),
         h("label", { class: "env-opt" }, h("input", { type: "radio", name: "env", checked: !st.live, onchange: () => { st.live = false; st.test = null; render(); } }), h("span", {}, h("strong", {}, "Practice with fake money first"), h("small", {}, "Recommended. Uses your broker's practice account. Nothing real is at stake."))),
         h("label", { class: "env-opt" }, h("input", { type: "radio", name: "env", checked: st.live, onchange: () => { st.live = true; st.test = null; render(); } }), h("span", {}, h("strong", {}, "Real money"), h("small", {}, "Uses your real account. Connecting doesn't start live trading: that needs the start-up check, your authenticator code and a typed acknowledgement.")))),
@@ -149,7 +175,7 @@ function flow(b) {
 function done() {
   return h("section", { class: "k-card" }, h("h2", {}, "Broker connected"),
     h("p", {}, `${st.saved.label} is saved.${st.saved.mode_set_to_paper ? " The bot is set to practice mode." : ""}`),
-    h("p", { class: "check-how" }, h("strong", {}, "One more step: "), "restart Kestrel so it uses the new connection. Close its window and open it again."),
+    h("p", { class: "check-how" }, h("strong", {}, "One more step: "), "restart the bot so it uses the new connection. In Kestrel Desk choose Bot, Stop Bot, then Bot, Start Paper Bot."),
     h("a", { href: "#/safety", class: "see-details" }, "Run the start-up check in Safety", " ›"));
 }
 
@@ -164,7 +190,7 @@ export function render(force = true) {
   if (st.saved) { root.replaceChildren(done()); return; }
   const b = r && st.brokers ? st.brokers.find((x) => x.id === r) : null;
   if (r && st.brokers && !b) { root.replaceChildren(h("section", { class: "k-card" }, EmptyState({ title: "That broker isn't in the list" }), h("a", { href: "#/connect", class: "see-details" }, "‹ All brokers"))); return; }
-  if (b && st.broker !== b.id) { Object.assign(st, { broker: b.id, step: 0, live: false, test: null, ip: null, label: "", draft: {} }); }
+  if (b && st.broker !== b.id) { Object.assign(st, { broker: b.id, step: 0, live: false, test: null, ip: null, label: "", draft: {} }); loadNames(); }
   root.replaceChildren(b ? flow(b) : chooser());
 }
 

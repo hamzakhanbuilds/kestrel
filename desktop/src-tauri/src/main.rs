@@ -5,7 +5,7 @@ mod settings;
 mod webkit;
 
 use settings::Settings;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 use tauri::menu::{AboutMetadata, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::webview::{DownloadEvent, WebviewWindowBuilder};
@@ -18,6 +18,8 @@ const DASHBOARD: &str = "/";
 /// One start, stop or quit question at a time.
 static BUSY: AtomicBool = AtomicBool::new(false);
 static QUITTING: AtomicBool = AtomicBool::new(false);
+/// Counts the screens asked for, so that only the newest one keeps being retried.
+static ASKED: AtomicU64 = AtomicU64::new(0);
 
 fn main() {
     tauri::Builder::default()
@@ -149,8 +151,25 @@ fn window(app: &AppHandle, s: &Settings) -> tauri::Result<()> {
     Ok(())
 }
 
-/// Show one of the bot's screens, or the app's own page saying why it cannot.
+/// Show one of the bot's screens. While it cannot, the app's own page says why and the app keeps trying, so a restarted
+/// or busy bot comes back on screen by itself.
 fn open(app: &AppHandle, path: &str) {
+    let mine = ASKED.fetch_add(1, Ordering::SeqCst) + 1;
+    if show(app, path) {
+        return;
+    }
+    // Retried on its own thread: whoever asked (Start, Stop) must not stay waiting.
+    let (app, path) = (app.clone(), path.to_string());
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_secs(3));
+        if ASKED.load(Ordering::SeqCst) != mine || QUITTING.load(Ordering::SeqCst) || show(&app, &path) {
+            break;
+        }
+    });
+}
+
+/// One try at `open`: false when the app's own page is up instead of the screen.
+fn show(app: &AppHandle, path: &str) -> bool {
     let s = app.state::<Settings>().inner().clone();
     match bot::state(&s) {
         bot::State::Running(_) => {}
@@ -160,13 +179,18 @@ fn open(app: &AppHandle, path: &str) {
             } else {
                 "Nothing is trading. Starting it here runs it in paper mode."
             };
-            return local(app, "Your bot is not running", detail, bot::own_pid(&s).is_none());
+            local(app, "Your bot is not running", detail, bot::own_pid(&s).is_none());
+            return false;
         }
-        bot::State::Unclear(why) => return local(app, "Cannot reach your bot", &why, false),
+        bot::State::Unclear(why) => {
+            local(app, "Cannot reach your bot", &why, false);
+            return false;
+        }
     }
     let mut code = bot::http_status(&s, path);
     for _ in 0..20 {
-        if code.is_some() {
+        // 429: the bot answered that it is busy for the moment.
+        if code.is_some_and(|c| c != 429) {
             break;
         }
         std::thread::sleep(Duration::from_millis(500));
@@ -178,8 +202,12 @@ fn open(app: &AppHandle, path: &str) {
             go(app, &s, DASHBOARD);
             tell(app, "No desk screen in this install", "The bot that is running is an older Kestrel without the desk screen. The main dashboard is open instead.");
         }
-        _ => local(app, "Cannot open the screen", "The bot is running but its dashboard did not answer over its own secure connection.", false),
+        _ => {
+            local(app, "Waiting for your bot…", "The bot is running but its screen is not answering yet. Trying again by itself.", false);
+            return false;
+        }
     }
+    true
 }
 
 fn go(app: &AppHandle, s: &Settings, path: &str) {

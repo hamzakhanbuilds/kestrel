@@ -42,7 +42,6 @@ from bot.core.money import Money
 from bot.interfaces.auth import (
     AuthService,
     LoginFailedError,
-    RequestRateLimiter,
     Session,
     resolve_client_ip,
 )
@@ -77,8 +76,10 @@ from bot.interfaces.dashboard_bodies import (
     TokenBody,
     _decimal,
 )
+from bot.interfaces.dashboard_boot import BUSY_PAGE, SCRIPT_HASH, STYLE_HASH, with_boot_guard
 from bot.interfaces.dashboard_google import register_google_routes
 from bot.interfaces.dashboard_hamza import register_hamza_routes
+from bot.interfaces.dashboard_limits import DashboardLimits
 from bot.interfaces.dashboard_signup import at_this_computer, register_signup_routes
 from bot.interfaces.explain import describe_preflight
 from bot.interfaces.google_auth import GoogleSignIn
@@ -135,7 +136,8 @@ CONTENT_TYPES = {
     "mascot.png": "image/png",
 }
 CSP = (
-    "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; "
+    f"default-src 'none'; script-src 'self' {SCRIPT_HASH}; style-src 'self' {STYLE_HASH}; "
+    "img-src 'self' data:; connect-src 'self'; manifest-src 'self'; "
     "base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 )
 
@@ -167,11 +169,7 @@ def create_dashboard(
     prefs = preferences or PreferencesStore(auth._store.path.parent)
     helper = guide or Guide(plane, lambda: getattr(getattr(plane, "ai", None), "gateway", None))
     clock: Callable[[], datetime] = now or plane.clock.now
-    _rate_limiter = (
-        RequestRateLimiter(max_requests=cfg.requests_per_minute)
-        if cfg.requests_per_minute > 0
-        else None
-    )
+    allowance = DashboardLimits(cfg.requests_per_minute) if cfg.requests_per_minute > 0 else None
     app = FastAPI(title=cfg.product_name, docs_url=None, redoc_url=None, openapi_url=None)
 
     @app.exception_handler(RequestValidationError)
@@ -188,7 +186,7 @@ def create_dashboard(
 
     pages = {name: (STATIC / name).read_bytes() for name in CONTENT_TYPES}
     for templated in ("index.html", "hamza.html", "brain.html"):
-        pages[templated] = pages[templated].replace(
+        pages[templated] = with_boot_guard(pages[templated]).replace(
             b"{{product_name}}", html.escape(cfg.product_name).encode()
         )
 
@@ -220,6 +218,15 @@ def create_dashboard(
                 NewEvent(event_type=EventType.SYSTEM, payload={"auth": event, **details})
             )
 
+    def within_limits(request: Request, ip: str) -> bool:
+        if allowance is None:
+            return True
+        method, path, now = request.method, request.url.path, clock()
+        session = None
+        if not allowance.is_page(method, path):
+            session = auth.authenticate(request.cookies.get(cfg.cookie_name), ip, now)
+        return allowance.is_allowed(method, path, ip, session, now)
+
     @app.middleware("http")
     async def guard(
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
@@ -227,8 +234,13 @@ def create_dashboard(
         ip = client_ip(request)
         if auth.config.ip_allowlist and not auth._address_allowed(ip):
             response: Response = JSONResponse({"detail": "forbidden"}, status_code=403)
-        elif _rate_limiter is not None and not _rate_limiter.is_allowed(ip, clock()):
-            response = JSONResponse({"detail": "rate limit exceeded"}, status_code=429)
+        elif not within_limits(request, ip):
+            wants_page = "text/html" in request.headers.get("accept", "")
+            response = (
+                Response(BUSY_PAGE, status_code=429, media_type="text/html")
+                if wants_page
+                else JSONResponse({"detail": "rate limit exceeded"}, status_code=429)
+            )
         elif cfg.require_https and scheme(request) != "https":
             response = JSONResponse({"detail": "HTTPS is required"}, status_code=400)
         elif int(request.headers.get("content-length", "0") or 0) > cfg.max_body_bytes:
