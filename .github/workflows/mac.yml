@@ -23,7 +23,7 @@ jobs:
       - name: Install the bot and start its command line
         run: |
           uv sync --frozen --extra all --no-dev
-          uv run --no-sync kestrel --help
+          uv run --no-sync bot --help
       - name: Build Kestrel Desk
         working-directory: desktop
         run: |
