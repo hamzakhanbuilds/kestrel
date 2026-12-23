@@ -113,6 +113,14 @@ def main() -> None:
             bot.kill()
             bot.wait()
 
+    live = subprocess.run(  # a tester who switches to live without a license must not trade
+        [app], env={**env, "BOT__MODE": "live"}, capture_output=True, text=True, timeout=120,
+        check=False,
+    )  # fmt: skip
+    if live.returncode == 0 or "LIVE needs a valid license" not in live.stdout + live.stderr:
+        raise SystemExit(f"FAILED: live without a license: {live.stdout}{live.stderr}")
+    print("ok: live without a license is refused")
+
     monitor_dir = str(home / "monitor")
     invite = run(
         "monitor", "--data-dir", monitor_dir, "invite", "ci", "--url", "https://pc.example.ts.net"

@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import io
+import sys
 from datetime import UTC, datetime
 from decimal import Decimal as D
 from pathlib import Path
@@ -322,4 +323,6 @@ def test_auth_in_a_container_keeps_the_authenticator_secret_in_an_owner_only_fil
     out, err = io.StringIO(), io.StringIO()
     assert cli_auth(argparse.Namespace(user="owner"), out, err) == 0, err.getvalue()
     stored = tmp_path / "data" / "keys" / "totp.owner"
-    assert stored.is_file() and stat.S_IMODE(stored.stat().st_mode) == 0o600
+    assert stored.is_file() and (
+        sys.platform == "win32" or stat.S_IMODE(stored.stat().st_mode) == 0o600
+    )

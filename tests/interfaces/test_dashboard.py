@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from collections.abc import Iterator
 from datetime import timedelta
 from decimal import Decimal as D
@@ -407,9 +408,8 @@ async def test_close_position_and_alert_rules_and_reconciliation(rig: Rig, authe
 # ------------------------------------------------------------------------- serving
 def test_a_self_signed_certificate_is_created_once_with_a_private_key(tmp_path: Path) -> None:
     cert, key = ensure_self_signed_certificate(tmp_path / "tls")
-    assert (
-        cert.read_bytes().startswith(b"-----BEGIN CERTIFICATE-----")
-        and key.stat().st_mode & 0o077 == 0
+    assert cert.read_bytes().startswith(b"-----BEGIN CERTIFICATE-----") and (
+        sys.platform == "win32" or key.stat().st_mode & 0o077 == 0
     )
     assert ensure_self_signed_certificate(tmp_path / "tls") == (cert, key)
     assert cert.read_bytes() == cert.read_bytes()

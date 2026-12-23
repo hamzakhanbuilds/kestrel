@@ -28,6 +28,9 @@ PARSERS: dict[str, Callable[[str], datetime]] = {
 @pytest.fixture
 def mumbai() -> Iterator[None]:
     """Run as if the computer's clock were set to India: a naive time would be misread by five and a half hours."""
+    if not hasattr(time, "tzset"):  # Windows cannot change zone in a running process
+        yield
+        return
     old = os.environ.get("TZ")
     os.environ["TZ"] = "Asia/Kolkata"
     time.tzset()

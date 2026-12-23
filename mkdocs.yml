@@ -28,6 +28,7 @@ nav:
       - Updates and rollback: guides/updates.md
       - The Hamza desk (paper): hamza-desk.md
       - Beta-tester monitoring: beta-monitoring.md
+      - Installers: installers.md
   - Broker quick-starts:
       - India:
           - Zerodha: quickstart/zerodha.md

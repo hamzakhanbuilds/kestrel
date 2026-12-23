@@ -683,7 +683,8 @@ async def test_the_dashboard_really_serves_over_https_from_the_running_app(
         )
         import stat as stat_module  # noqa: PLC0415
 
-        assert stat_module.S_IMODE(key.stat().st_mode) == 0o600
+        if sys.platform != "win32":  # Windows has no POSIX file modes
+            assert stat_module.S_IMODE(key.stat().st_mode) == 0o600
     finally:
         await app.stop()
 

@@ -25,6 +25,11 @@ OK = {
 }
 
 
+pytestmark = pytest.mark.skipif(
+    sys.platform == "win32", reason="the stand-in program is a Unix script"
+)
+
+
 def program(tmp_path: Path, *lines: object, wait: int = 0) -> str:
     """A stand-in that writes down what it was given and prints ``lines``."""
     seen = tmp_path / "seen.json"

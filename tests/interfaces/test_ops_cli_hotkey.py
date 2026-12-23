@@ -158,7 +158,8 @@ async def test_the_socket_is_private_and_serves_operations(
     served: tuple[ControlServer, ControlClient, Path], plane: ControlPlane
 ) -> None:
     _, client, path = served
-    assert path.stat().st_mode & 0o777 == 0o600
+    if sys.platform != "win32":  # Windows has no POSIX file modes
+        assert path.stat().st_mode & 0o777 == 0o600
     assert (await call(client, "status"))["mode"] == "paper"
     await call(client, "pause", {"strategy_id": "trend_following"})
     assert plane.switchboard.is_paused("trend_following")
@@ -170,6 +171,10 @@ async def test_the_socket_is_private_and_serves_operations(
     assert audit[0]["source"] == "cli" and audit[0]["by"]  # the OS user's name
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="Unix socket and user ids; Windows uses the token channel (tests/desktop)",
+)
 async def test_refusals_travel_as_errors_and_a_client_cannot_pose_as_another_source(
     served: tuple[ControlServer, ControlClient, Path],
 ) -> None:
@@ -227,6 +232,10 @@ async def test_a_stale_socket_file_is_replaced_and_stop_removes_it(plane: Contro
     assert not path.exists()
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="Unix socket and user ids; Windows uses the token channel (tests/desktop)",
+)
 def test_a_deep_data_directory_gets_a_short_private_socket_path(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -240,6 +249,10 @@ def test_a_deep_data_directory_gets_a_short_private_socket_path(
     )  # stable per data directory, distinct between them
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="Unix socket and user ids; Windows uses the token channel (tests/desktop)",
+)
 async def test_the_private_fallback_directory_is_created_closed_and_cannot_be_squatted(
     plane: ControlPlane, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -261,6 +274,10 @@ async def test_the_private_fallback_directory_is_created_closed_and_cannot_be_sq
         _private_directory(path.parent)
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="Unix socket and user ids; Windows uses the token channel (tests/desktop)",
+)
 async def test_the_client_refuses_a_socket_another_user_owns(
     served: tuple[ControlServer, ControlClient, Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -288,6 +305,10 @@ def test_peer_uid_reports_this_process_user() -> None:
         b.close()
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="Unix socket and user ids; Windows uses the token channel (tests/desktop)",
+)
 async def test_a_connection_from_another_user_is_refused(
     plane: ControlPlane, monkeypatch: pytest.MonkeyPatch
 ) -> None:

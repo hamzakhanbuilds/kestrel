@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import stat
+import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -98,7 +99,8 @@ def test_the_pdf_is_a_real_pdf_with_the_reports_text_and_private_permissions(
     assert path.name == report_filename(report) == "weekly-report-more-20260907-20260914.pdf"
     data = path.read_bytes()
     assert data.startswith(b"%PDF-") and b"%%EOF" in data[-1024:]
-    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    if sys.platform != "win32":  # Windows has no POSIX file modes
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600
     assert not [p for p in path.parent.iterdir() if p.name.endswith(".tmp")]
 
 

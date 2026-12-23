@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
+import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -49,9 +50,8 @@ def data(tmp_path: Path) -> Path:
 
 def test_round_trip_restores_every_database_exactly(data: Path, tmp_path: Path) -> None:
     backup = create_backup(data, tmp_path / "out", PASS, now=T0)
-    assert (
-        backup.name == "bot-backup-20261005T030000Z.botbak"
-        and backup.stat().st_mode & 0o777 == 0o600
+    assert backup.name == "bot-backup-20261005T030000Z.botbak" and (
+        sys.platform == "win32" or backup.stat().st_mode & 0o777 == 0o600
     )
     assert verify_backup(backup, PASS) == ["ai_lessons.db", "live.db"]
     fresh = tmp_path / "restored"

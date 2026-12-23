@@ -18,5 +18,7 @@ for distribution in ("trading-bot", "keyring"):
 
 a = Analysis(["entry.py"], pathex=["../.."], datas=datas, binaries=binaries, hiddenimports=hidden,
              excludes=["pytest", "hypothesis", "mypy", "tkinter"])  # fmt: skip
-exe = EXE(PYZ(a.pure), a.scripts, [], exclude_binaries=True, name="kestrel", console=True, upx=False)
+# UTF-8 mode: files and the console are read and written as on the Mac and Linux, not in the PC's code page.
+exe = EXE(PYZ(a.pure), a.scripts, [("X utf8", None, "OPTION")], exclude_binaries=True, name="kestrel",
+          console=True, upx=False)  # fmt: skip
 COLLECT(exe, a.binaries, a.datas, name="kestrel", upx=False)

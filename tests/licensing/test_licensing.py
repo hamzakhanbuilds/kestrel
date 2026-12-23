@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ast
 import json
+import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -300,7 +301,8 @@ def test_cli_end_to_end(
 ) -> None:
     d = tmp_path / "keys"
     assert licensectl.main(["keygen", "--dir", str(d)]) == 0
-    assert (d / "seller.pem").stat().st_mode & 0o077 == 0  # owner-only
+    if sys.platform != "win32":  # Windows has no POSIX file modes
+        assert (d / "seller.pem").stat().st_mode & 0o077 == 0  # owner-only
     with pytest.raises(FileExistsError):
         licensectl.main(["keygen", "--dir", str(d)])  # never overwrite a private key
     key, log = str(d / "seller.pem"), str(tmp_path / "issued.jsonl")
