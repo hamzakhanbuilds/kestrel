@@ -113,6 +113,10 @@ COMMANDS: dict[str, Command] = {
         (_a("--equity", required=True), _a("--currency", required=True), CODE),
         True,
     ),
+    "desk": Command("desk", "the desk's survival budget, AI costs and backtests"),
+    "desk-journal": Command("desk_journal", "the desk's trades and why they were made"),
+    "desk-reset": Command("desk_reset", "start the survival budget again", (CODE,), True),
+    "desk-backtest": Command("desk_backtest", "backtest the desk's model (needed before live)"),
     "pause": Command("pause", "pause a strategy", (_a("strategy_id"), _a("--reason", default=""))),
     "resume": Command("resume", "resume a strategy", (_a("strategy_id"),)),
     "close": Command(

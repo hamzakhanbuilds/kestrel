@@ -133,3 +133,20 @@ dialog .kill { background: var(--c-live); color: var(--c-text); min-height: var(
   .chat, .chat.on { grid-area: chat; border-left: 1px solid var(--c-line); padding-right: 0; }
   footer { grid-area: foot; border-top: 1px solid var(--c-line); }
 }
+
+/* Computer screens: the same sidebar as the dashboard. */
+.side { display: none; }
+
+@media (min-width: 1000px) {
+  .side {
+    display: flex; flex-direction: column; gap: 2px; position: fixed; z-index: 30; inset-block: 0; inset-inline-start: 0; inline-size: 212px;
+    padding: 76px var(--s-2) var(--s-3); background: var(--c-surface); border-inline-end: 1px solid var(--c-line); overflow-y: auto;
+  }
+  .side a { display: flex; flex: none; align-items: center; min-block-size: var(--target); padding: 0 var(--s-3); border-radius: 6px; color: var(--c-muted); text-decoration: none; }
+  .side a:hover { background: var(--c-surface-2); color: var(--c-text); }
+  .side a[aria-current="page"] { background: var(--c-surface-2); color: var(--c-accent-text); }
+  .side + .desk { margin-inline-start: 212px; }
+  .side + .desk header img { position: fixed; inset-block-start: 21px; inset-inline-start: var(--s-4); z-index: 31; }
+  .side + .desk header .brand { position: fixed; inset-block-start: 22px; inset-inline-start: 52px; z-index: 31; font: 700 var(--t-l)/1 var(--font-display); letter-spacing: .16em; text-transform: uppercase; }
+}
+@media (min-width: 1000px) and (max-width: 1400px) { .side + .desk .stat:not(:first-child) .value { font-size: 1.4rem; } }

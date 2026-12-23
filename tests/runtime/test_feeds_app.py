@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import random
+import sys
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal as D
 from pathlib import Path
@@ -448,6 +449,67 @@ async def test_the_hamza_desk_is_wired_in_and_trades_only_when_switched_on(
                 break
         assert app.plane.positions(), app.plane.hamza.state()["feed"]
         assert broker.history_bars[KEY] and app.plane.positions()[0].stop_price is not None
+    finally:
+        await app.stop()
+
+
+@pytest.mark.parametrize(
+    ("hamza", "why"),
+    [
+        ({}, "training_cutoffs"),
+        ({"training_cutoffs": {"claude-opus-5-6": "2000-01-01"}}, None),
+    ],
+)
+async def test_the_desk_backtest_reads_history_and_refuses_what_it_cannot_trust(
+    tmp_path: Path, registry: Any, hamza: dict[str, Any], why: str | None
+) -> None:
+    desk_config = {"instruments": [KEY], "timeframe": "1d", **hamza}
+    if why is None:
+        desk_config["training_cutoffs"] = {
+            "gemini-3.5-flash-lite": "2000-01-01",
+            "claude-opus-5-6": "2000-01-01",
+        }
+    app, broker = make_app(
+        tmp_path,
+        registry,
+        config={"ai": {"enabled": True, "hamza": desk_config}},
+        llm_client=FakeLlm('{"action": "pass", "reason": "no"}'),
+    )
+    await app.start()
+    try:
+        desk = app.plane.hamza
+        assert desk is not None
+        desk.start_backtest(by="owner", source="dashboard")
+        await desk.backtest_done()
+        if why is None:  # it ran on the broker's history and was judged, or said why it could not
+            assert broker.history_bars[KEY]
+            assert desk.report()["backtests"] or "bars" in desk.report()["backtest_error"]
+        else:
+            assert why in desk.report()["backtest_error"]
+    finally:
+        await app.stop()
+
+
+@pytest.mark.parametrize(("installed", "available"), [(True, True), (False, False)])
+async def test_claude_code_is_offered_only_when_asked_for_and_only_if_installed(
+    tmp_path: Path, registry: Any, installed: bool, available: bool
+) -> None:
+    program = sys.executable if installed else str(tmp_path / "no-claude")
+    hamza = {"instruments": [KEY], "claude_code": True, "claude_program": program}
+    app, _ = make_app(
+        tmp_path,
+        registry,
+        config={"ai": {"enabled": True, "hamza": hamza}},
+        llm_client=None if not installed else FakeLlm(),
+    )
+    await app.start()
+    try:
+        assert app.plane.hamza is not None or not installed
+        if app.plane.hamza is None:
+            return
+        brains = {b["key"]: b for b in app.plane.hamza.state()["brains"]}
+        assert brains["claude_code"]["available"] is available
+        assert app.plane.hamza.brains["claude_code"].warning is not None
     finally:
         await app.stop()
 

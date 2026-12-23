@@ -1,0 +1,6 @@
+{
+  "name": "kestrel-mac",
+  "private": true,
+  "scripts": { "build": "tauri build --bundles app" },
+  "devDependencies": { "@tauri-apps/cli": "^2" }
+}

@@ -14,19 +14,25 @@ from __future__ import annotations
 
 import asyncio
 from collections import deque
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Coroutine, Mapping, Sequence
 from dataclasses import dataclass, replace
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from bot.ai.budget import BudgetExhausted
+from bot.ai.client import LlmError
 from bot.ai.config import Role
 from bot.ai.gemini import LlmQuota
+from bot.ai.lessons import LessonStore
 from bot.ai.proposer import ProposalInput, TradeProposer
+from bot.ai.schemas import ProposalOutput
 from bot.core.enums import Mode
 from bot.core.money import Money
-from bot.interfaces.hamza_agent import Brain, DeskChat
+from bot.interfaces.hamza_agent import Brain, ChatError, DeskChat
+from bot.interfaces.hamza_gate import GateStore
+from bot.interfaces.hamza_guard import CostedClient, DeskLedger, money_left, trade_entries
+from bot.interfaces.hamza_learning import DeskLearning, as_prompt, learning_curve
 from bot.interfaces.service import ControlError, ControlPlane
 from bot.interfaces.tickets import TicketError
 from bot.risk.switch_state import KillSwitchState
@@ -38,7 +44,11 @@ ENTRY_TTL = timedelta(minutes=15)  # an entry not filled by then was priced on s
 QUOTA_WAIT = timedelta(hours=1)  # after "quota used up", don't keep knocking
 # brain -> (default model, default minutes between looks).  Gemini's free tier allows about 500
 # Flash-Lite requests a day (not published by Google); every 10 minutes uses 144.
-BRAINS = {"gemini": ("gemini-3.5-flash-lite", 10), "claude": ("claude-opus-5-6", 30)}
+BRAINS = {
+    "gemini": ("gemini-3.5-flash-lite", 10),
+    "claude": ("claude-opus-5-6", 30),  # the Anthropic API, with a key
+    "claude_code": ("claude-opus-5-6", 30),  # the owner's Claude Code sign-in; off unless set up
+}
 _USER = "hamza-desk"
 
 
@@ -53,6 +63,19 @@ class DeskRules:
     every_minutes: int = 10
     brain: str = "gemini"
     model: str = "gemini-3.5-flash-lite"
+    # Trading losses and AI costs together, in the base currency.  LIVE needs one.
+    survival_budget: Decimal | None = None
+
+
+def training_cutoffs(settings: Mapping[str, Any]) -> dict[str, date]:
+    """``ai.hamza.training_cutoffs``: the last date each model may have learned prices from."""
+    raw = settings.get("training_cutoffs") or {}
+    try:
+        return {str(k): date.fromisoformat(str(v)) for k, v in raw.items()}
+    except (AttributeError, ValueError):
+        raise ValueError(
+            "ai.hamza.training_cutoffs must map a model to a YYYY-MM-DD date"
+        ) from None
 
 
 def desk_rules(settings: Mapping[str, Any]) -> DeskRules:
@@ -76,8 +99,17 @@ def desk_rules(settings: Mapping[str, Any]) -> DeskRules:
 
     brain = settings.get("brain", base.brain)
     if brain not in BRAINS:
-        raise ValueError("ai.hamza.brain must be gemini or claude")
+        raise ValueError("ai.hamza.brain must be gemini, claude or claude_code")
     model = str(settings.get("model") or BRAINS[brain][0])
+    budget = None
+    if settings.get("survival_budget") is not None:
+        try:
+            budget = Decimal(str(settings["survival_budget"]))
+            if not (budget.is_finite() and budget > 0):
+                raise ValueError
+        except (InvalidOperation, ValueError):
+            raise ValueError("ai.hamza.survival_budget must be an amount above 0") from None
+    training_cutoffs(settings)  # a date that cannot be read stops the start
     live = settings.get("live", False)
     if type(live) is not bool:
         raise ValueError("ai.hamza.live must be true or false")
@@ -91,6 +123,7 @@ def desk_rules(settings: Mapping[str, Any]) -> DeskRules:
         every_minutes=whole("every_minutes", BRAINS[brain][1]),
         brain=brain,
         model=model,
+        survival_budget=budget,
     )
 
 
@@ -105,6 +138,10 @@ class HamzaDesk:
         account: str,
         rules: DeskRules = DeskRules(),  # noqa: B008 - frozen
         brains: Mapping[str, Brain] | None = None,
+        gate: GateStore | None = None,
+        backtester: Callable[[TradeProposer, str], Coroutine[Any, Any, dict[str, Any]]]
+        | None = None,
+        lessons: LessonStore | None = None,
     ) -> None:
         """``market(instrument_key, account)`` returns the current prices and recent bars."""
         self.plane, self.proposer, self.market = plane, proposer, market
@@ -116,14 +153,164 @@ class HamzaDesk:
         self._armed: tuple[Any, ...] | None = None  # the same, for arming LIVE
         self._since = plane.clock.now()  # losses in a row are counted from here
         self._next_look = self._since
+        self._warned = ""
         self._told: set[str] = set()  # closed trades already explained
         self._started = self._since
         self.brains = dict(brains or {})
         self.chat = DeskChat(plane.clock, self._chat_facts)
+        self.ledger = DeskLedger(lambda: plane.journal, plane.clock)
+        self.gate, self.backtester = gate, backtester
+        self._backtest: asyncio.Task[None] | None = None
+        self.backtest_error: str | None = None
+        self._count_costs()
+        self.learning = DeskLearning(lessons or LessonStore(), STRATEGY_ID)
+        self._recall()
 
     # ------------------------------------------------------------------ helpers
     def _note(self, who: str, text: str, **extra: Any) -> None:
         self._feed.appendleft({"at": self.plane.clock.now(), "who": who, "text": text, **extra})
+
+    # ------------------------------------------------------------------ costs, survival, journal
+    def _count_costs(self) -> None:
+        """Every desk request is counted, whichever brain makes it."""
+        gateways = [self.proposer.gateway]
+        for brain in self.brains.values():
+            gateways += [brain.proposer.gateway] if brain.proposer else []
+            gateways += [brain.chat] if brain.chat else []
+        for gateway in gateways:
+            if not isinstance(gateway.client, CostedClient):
+                gateway.client = CostedClient(gateway.client, gateway.config, self.ledger)
+
+    def _base_amount(self, amount: Decimal, currency: str) -> Decimal:
+        """``amount`` in the base currency.  With no rate the number is counted as it is."""
+        base = self.plane.system.base_currency
+        fx = self.plane.oms.fx
+        if currency == base or fx is None or not amount:
+            return amount
+        try:
+            return fx.convert(Money(amount=amount, currency=currency), base).amount
+        except Exception:
+            return amount
+
+    def money_left(self) -> Decimal | None:
+        """What is left of the survival budget; ``None`` when no budget is set."""
+        budget = self.rules.survival_budget
+        if budget is None:
+            return None
+        state = self.ledger.read()
+        trades = self.plane.journal.trades(strategy_id=STRATEGY_ID, since=self.ledger.since)
+        open_loss = sum(
+            (
+                p["pnl"]
+                for p in self._positions()[0]
+                if p["instrument"] in self.instruments and p["pnl"] is not None
+            ),
+            Decimal(0),
+        )
+        return money_left(
+            budget,
+            [t.pnl_base.amount for t in trades],
+            self._base_amount(Decimal(state["cost_usd"]), "USD"),
+            open_loss,
+        )
+
+    def _dead(self) -> str | None:
+        if self.rules.survival_budget is None:
+            return None
+        if self.ledger.read()["dead"] is None:
+            left = self.money_left()
+            if left is None or left > 0:
+                return None
+            self.ledger.shut_down()
+            self.plane.record("hamza_dead", by=_USER, source="ai", left=left)
+        return (
+            "the survival budget is used up, so the desk is shut down until you reset it "
+            "with `bot desk-reset`"
+        )
+
+    def reset(self, code: str, *, by: str, source: str) -> None:
+        """A person starts the survival budget again.  Needs a 2FA code the AI does not have."""
+        self.plane.confirm_person("hamza_reset", user=by, code=code, source=source)
+        self._on = self._armed = None
+        self.ledger.reset()
+        self._note("You", "Reset the survival budget. Auto trading is OFF.")
+
+    def journal_entries(self, limit: int = 50) -> list[dict[str, Any]]:
+        return trade_entries(self.plane.journal, STRATEGY_ID)[-limit:][::-1]
+
+    def _recall(self) -> None:
+        """Put the last trades back in the feed, which is held in memory."""
+        for e in trade_entries(self.plane.journal, STRATEGY_ID)[-20:]:
+            self._feed.appendleft(
+                {
+                    "at": e["at"],
+                    "who": "Trade",
+                    "text": f"Earlier: {e['side']} {e['instrument']}. Entry {e['entry']}, stop "
+                    f"{e['stop']}, target {e['target']}. Why, from {e['model']}: {e['reason']}",
+                    "model": e["model"],
+                }
+            )
+
+    def report(self) -> dict[str, Any]:
+        """Survival budget, AI costs and backtest results, for ``bot desk``."""
+        costs = self.ledger.read()
+        today = self.plane.clock.now().date().isoformat()
+        return {
+            "survival_budget": self.rules.survival_budget,
+            "survival_left": self.money_left(),
+            "shut_down": self._dead() is not None,
+            "since": costs["since"],
+            "ai_calls": costs["calls"],
+            "ai_tokens": costs["tokens"],
+            "ai_cost_usd": Decimal(costs["cost_usd"]),
+            "ai_cost_today_usd": Decimal(costs["day_cost_usd"] if costs["day"] == today else "0"),
+            "ai_by_model": costs["by_model"],
+            "learning": learning_curve(
+                trade_entries(self.plane.journal, STRATEGY_ID), self.learning.count()
+            ),
+            "backtests": self.gate.all() if self.gate else {},
+            "backtest_running": self._backtest is not None and not self._backtest.done(),
+            "backtest_error": self.backtest_error,
+        }
+
+    # ------------------------------------------------------------------ the backtest gate
+    def start_backtest(self, *, by: str, source: str) -> str:
+        """Test the chosen model on recent bars, in the background."""
+        brain = self._brain()
+        if self.backtester is None or self.gate is None or brain.proposer is None:
+            raise ControlError(brain.missing or "the backtest is not set up on this desk")
+        if self._backtest is not None and not self._backtest.done():
+            raise ControlError("a backtest is already running")
+        if self.is_on:
+            raise ControlError("turn auto trading OFF before running a backtest")
+        problem = self._dead()
+        if problem:
+            raise ControlError(problem)
+        self.plane.record("hamza_backtest", by=by, source=source, model=brain.model)
+        self.backtest_error = None
+        self._backtest = asyncio.create_task(self._run_backtest(brain.proposer, brain.model))
+        self._note("Desk", f"Backtest of {brain.model} started.")
+        return brain.model
+
+    async def _run_backtest(self, proposer: TradeProposer, model: str) -> None:
+        assert self.backtester is not None and self.gate is not None
+        try:
+            result = await self.backtester(proposer, model)
+            self.gate.save(result)
+        except Exception as exc:  # the person must see why there is no result
+            self.backtest_error = str(exc) or type(exc).__name__
+            self._note("Desk", f"Backtest of {model} stopped: {self.backtest_error}")
+            return
+        verdict = "passed" if result["passed"] else "did not pass: " + "; ".join(result["reasons"])
+        self._note(
+            "Desk",
+            f"Backtest of {model} {verdict}. {result['trades']} trades, result {result['net']} "
+            f"{result['currency']} after fees. This does not predict profit.",
+        )
+
+    async def backtest_done(self) -> None:
+        if self._backtest is not None:
+            await self._backtest
 
     # ------------------------------------------------------------------ brain and chat
     def _brain(self) -> Brain:
@@ -157,7 +344,11 @@ class HamzaDesk:
         self._note("You", f"Changed the model to {brain.model}.")
 
     async def ask(self, text: str) -> None:
-        await self.chat.ask(text, self._brain())
+        dead = self._dead()
+        if dead:
+            raise ChatError(f"No answer: {dead}.")
+        brain = self._brain()
+        await self.chat.ask(text, brain, self._fallback(brain))
 
     async def _chat_facts(self) -> str:
         """What the chat may see.  No balances: on a free tier the provider may read this."""
@@ -207,8 +398,19 @@ class HamzaDesk:
     def _problem(self) -> str | None:
         """Why the desk must not trade at all right now, switched on or not."""
         mode = self.plane.current_mode()
+        dead = self._dead()  # first, so running out is recorded whatever else is wrong
+        if dead:
+            return dead
         if mode is Mode.LIVE and not self.rules.live:
             return "the bot is in live mode, and this desk is set up for practice money only"
+        if mode is Mode.LIVE:
+            if self.rules.survival_budget is None:
+                return (
+                    "live trading needs ai.hamza.survival_budget: set what you can afford to lose"
+                )
+            gate = self._gate_problem(self._brain().model)
+            if gate:
+                return gate
         if self.plane.system.kill_holder.state is not KillSwitchState.ARMED:
             return "the kill switch is on"
         account = self.plane.accounts.get(self.account) if self.plane.accounts else None
@@ -234,6 +436,44 @@ class HamzaDesk:
         ):
             return "today's loss limit has been hit, so there are no new trades until tomorrow"
         return None
+
+    def _gate_problem(self, model: str) -> str | None:
+        if self.gate is None:
+            return f"{model} has no backtest yet"
+        return self.gate.problem(model, self.instruments, self.plane.clock.now())
+
+    def _fallback(self, brain: Brain) -> Brain | None:
+        """The stand-in for ``brain``.  With real money it needs its own passing backtest."""
+        other = self.brains.get(brain.fallback)
+        if other is None or other.proposer is None:
+            return None
+        if self.plane.current_mode() is Mode.LIVE and self._gate_problem(other.model):
+            return None
+        return other
+
+    async def _propose(self, data: ProposalInput, lessons: str) -> tuple[ProposalOutput, str]:
+        """The idea, and the model that had it.  Asks the fallback brain if the chosen one fails."""
+        brain = self._brain()
+        try:
+            out = await self.proposer.propose(data, lessons=lessons)
+            return out, self.proposer.last_model
+        except LlmError as exc:
+            other = self._fallback(brain)
+            if other is None or other.proposer is None:
+                raise
+            why = str(exc) if brain.key == "claude_code" else type(exc).__name__
+            self._note("Desk", f"{brain.label} could not answer ({why}). Asking {other.label}.")
+            out = await other.proposer.propose(data, lessons=lessons)
+            return out, other.proposer.last_model
+        finally:
+            self._pass_on_warning(brain)
+
+    def _pass_on_warning(self, brain: Brain) -> None:
+        warning = brain.warning() if brain.warning else ""
+        # once per kind of warning, not once per change of the countdown
+        if warning and warning.split(".")[0] != self._warned:
+            self._note("Desk", warning)
+        self._warned = warning.split(".")[0]
 
     def _losing_streak(self) -> bool:
         need = self.rules.max_losses_in_a_row
@@ -427,7 +667,29 @@ class HamzaDesk:
         now = self.plane.clock.now()
         if on and now >= self._next_look:
             self._next_look = now + timedelta(minutes=self.rules.every_minutes)
+            await self._learn()  # at most one review per look, so retries are spread out
             await self.think()
+
+    async def _learn(self) -> None:
+        """Review one closed trade.  A lesson that cannot be written never stops trading."""
+        async with self._lock:
+            trade = self.learning.next_to_review(self.plane.journal.trades(strategy_id=STRATEGY_ID))
+            if trade is None:
+                return
+            reason = next(
+                (
+                    e["reason"]
+                    for e in trade_entries(self.plane.journal, STRATEGY_ID)
+                    if e["instrument"] == trade.instrument_key and e["closed_at"] == trade.closed_at
+                ),
+                None,
+            )
+            written = await self.learning.review(self.proposer.gateway, trade, reason)
+            other = self._fallback(self._brain())
+            if not written and other is not None and other.proposer is not None:
+                written = await self.learning.review(other.proposer.gateway, trade, reason)
+            if written:
+                self._note("Desk", f"Wrote a lesson from the closed {trade.instrument_key} trade.")
 
     async def think(self) -> None:
         """One look at one instrument, and the trade if the Risk Engine passes it."""
@@ -445,7 +707,8 @@ class HamzaDesk:
                 if data is None:
                     self._note("Desk", f"No fresh prices for {key}.")
                     return
-                out = await self.proposer.propose(data)
+                lessons = self.learning.relevant(key)
+                out, model = await self._propose(data, as_prompt(lessons))
             except LlmQuota:
                 self._next_look = self.plane.clock.now() + max(
                     QUOTA_WAIT, timedelta(minutes=self.rules.every_minutes)
@@ -460,11 +723,16 @@ class HamzaDesk:
                 return
             if switched is None or not self.is_on or self._on is not switched:
                 return  # switched off while the AI was thinking
+            used = ""
+            if lessons:
+                used = (
+                    " Lessons shown to it: " + ", ".join(f"#{x.lesson_id}" for x in lessons) + "."
+                )
             if out.action != "propose":
                 self._note(
                     "AI",
-                    f"{key}: passed. {out.reason} ({self.proposer.last_model})",
-                    model=self.proposer.last_model,
+                    f"{key}: passed. {out.reason} ({model}){used}",
+                    model=model,
                 )
                 return
             assert out.side and out.entry and out.stop and out.target
@@ -476,11 +744,18 @@ class HamzaDesk:
                 "target_price": str(out.target),
             }
             try:
-                await self._trade(form, out.reason, switched)
+                await self._trade(form, out.reason, switched, model, used)
             except (ControlError, TicketError) as exc:
                 self._note("Desk", f"{key}: not sent. {exc}")
 
-    async def _trade(self, form: dict[str, str], reason: str, switched: tuple[Any, ...]) -> None:
+    async def _trade(
+        self,
+        form: dict[str, str],
+        reason: str,
+        switched: tuple[Any, ...],
+        model: str,
+        used: str,
+    ) -> None:
         tickets = self.plane.tickets
         if tickets is None:
             raise ControlError("the trade ticket is not set up in this installation")
@@ -491,8 +766,17 @@ class HamzaDesk:
             self._note(
                 "Risk Engine",
                 f"Vetoed the {side} {key} idea: {row['plain'] or row['reason']} "
-                f"{self.proposer.last_model}'s reason was: {reason}",
-                model=self.proposer.last_model,
+                f"{model}'s reason was: {reason}",
+                model=model,
+            )
+            return
+        left = self.money_left()
+        at_risk = self._base_amount(Decimal(str(row["risk_at_stop"])), row["currency"])
+        if left is not None and at_risk > left:
+            self._note(
+                "Desk",
+                f"{key}: not sent. It risks {at_risk:.2f} and only {left:.2f} is left of the "
+                "survival budget.",
             )
             return
         basket = await self.plane.hamza_send(result["ticket_id"], by=_USER)
@@ -505,8 +789,8 @@ class HamzaDesk:
             f"{'Bought' if side == 'buy' else 'Sold'} {row['quantity']} {key} "
             f"({leg['outcome']}). Entry {form['limit_price']}, stop {form['stop_price']}, target "
             f"{form['target_price']}, about {row['risk_at_stop']} {row['currency']} at risk. "
-            f"Why, from {self.proposer.last_model}: {reason}",
-            model=self.proposer.last_model,
+            f"Why, from {model}: {reason}{used}",
+            model=model,
             trade={
                 "side": side,
                 "instrument": key,
@@ -527,7 +811,7 @@ class HamzaDesk:
             instrument=key,
             side=side,
             reason=reason,
-            model=self.proposer.last_model,
+            model=model,
             **{k: form[k] for k in ("limit_price", "stop_price", "target_price")},
         )
         if self._on is not switched:  # switched off while it was being sent
