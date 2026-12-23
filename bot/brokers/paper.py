@@ -371,7 +371,8 @@ class PaperBroker:
         else:
             new_avg = price  # flipped through zero: the remainder opened at this price
         self._positions[key] = (new_q, new_avg)
-        self.cash -= signed * price * spec.multiplier
+        fee = self._fee(qty, price, spec)
+        self.cash -= signed * price * spec.multiplier + (fee.amount if fee else ZERO)
         fill = Fill(
             fill_id=f"{self.name}-x{next(self._exec_ids)}",
             broker=self.name,
@@ -381,11 +382,16 @@ class PaperBroker:
             side=req.side,
             quantity=qty,
             price=price,
+            fees=fee,
             exchange_ts=now,
             receive_ts=now,
         )
         self._fills.append(fill)
         self._fill_q.put_nowait(fill)
+
+    def _fee(self, qty: Decimal, price: Decimal, spec: InstrumentSpec) -> Money | None:
+        """What a fill costs.  The plain simulator charges nothing."""
+        return None
 
     # ------------------------------------------------------------------ streams / history / master
     async def executions_since(self, since: datetime) -> list[Fill]:

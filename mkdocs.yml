@@ -53,6 +53,7 @@ nav:
           - MetaTrader 5: quickstart/mt5.md
           - Crypto (CCXT): quickstart/ccxt.md
           - Paper only: quickstart/paper.md
+          - Practice crypto futures: quickstart/perps_practice.md
   - Using the bot:
       - Risk guide: guides/risk-guide.md
       - Several broker accounts: multi-account.md

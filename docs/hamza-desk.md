@@ -10,6 +10,31 @@ looks at the listed instruments and trades on its own. Nobody approves each trad
 - An entry that has not filled after 15 minutes is cancelled.
 - The desk starts OFF, also after a restart. It can never switch itself on.
 
+## Practice crypto futures
+
+The `perps_practice` account follows an exchange's public USDT perpetual prices (Binance by default) and trades them with
+pretend money. It needs no exchange account and no key, and it cannot trade for real: the bot refuses it in live mode.
+`config.yaml`:
+
+```yaml
+brokers:
+  - name: futures-practice
+    adapter: perps_practice
+    instruments: ["CRYPTO:BTC/USDT-PERP", "CRYPTO:ETH/USDT-PERP"]
+    options: {starting_cash: "10000"}
+ai:
+  enabled: true
+  hamza: {instruments: ["CRYPTO:BTC/USDT-PERP", "CRYPTO:ETH/USDT-PERP"], account: futures-practice, timeframe: 1h}
+```
+
+Long and short at 1x only, so there is no borrowed money and no liquidation. Fees (0.05% per fill), slippage and funding
+are charged to the practice account; funding is not part of a trade's recorded result. USDT counts as 1 US dollar. Stops
+and targets are watched by the bot, so they fill only while it runs. The account is kept in the data folder
+(`practice-<name>.json`).
+
+With the Balanced limits (0.5% risk per trade, 15% in one coin) the Risk Engine refuses a trade whose stop is closer
+than about 3.3% to the entry.
+
 ## The stops
 
 | Stop | Default | Setting |
