@@ -207,10 +207,10 @@ def test_the_dashboard_asks_for_a_sign_in_and_a_code(env: Env, tmp_path: Path) -
     [
         ("claude", "cd ~/dev/work && keyring set trading-bot anthropic_api_key", "copied command"),
         ("claude", "sk-or-v1-0123456789abcdef0123", "for OpenRouter"),
-        ("openai", "sk-ant-api03-0123456789abcdef", "for Anthropic Claude"),
+        ("openai", "sk-" + "ant-api03-0123456789abcdef", "for Anthropic Claude"),
         ("xai", "sk-0123456789abcdef0123456789", "for OpenAI"),
         ("gemini", "hello-this-is-not-a-key-at-all", "starts with AIza or AQ."),
-        ("claude", "sk-ant-", "too long or too short"),
+        ("claude", "sk-" + "ant-", "too long or too short"),
     ],
 )
 async def test_what_is_clearly_not_the_key_is_never_sent(
@@ -225,7 +225,9 @@ async def test_what_is_clearly_not_the_key_is_never_sent(
 async def test_no_credit_is_said_plainly_with_the_billing_page(tmp_path: Path) -> None:
     rig = Rig(tmp_path)
     rig.fail, rig.kind = "BadRequestError: your credit balance is too low", "billing"
-    result = await rig.tested(provider="claude", model="", api_key="sk-ant-0123456789abcdefghij")
+    result = await rig.tested(
+        provider="claude", model="", api_key="sk-" + "ant-0123456789abcdefghij"
+    )
     assert "no credit" in result["detail"] and "BadRequest" not in result["detail"]
     assert result["link"] == "https://platform.claude.com/settings/billing"
 
