@@ -523,7 +523,7 @@ function draw(t) { apply(t); renderer.render(scene, camera); hud(t); }
 let last = performance.now(), visible = true;
 new IntersectionObserver(([e]) => visible = e.isIntersecting).observe(sim);
 function loop(now) {
-  const dt = Math.min(.05, (now - last) / 1000); last = now; wall = now / 1000;
+  const dt = Math.max(0, Math.min(.05, (now - last) / 1000)); last = now; wall = now / 1000;
   if (playing && !scrub && visible) { playT = (playT + dt) % DUR; draw(playT); }
   requestAnimationFrame(loop);
 }
