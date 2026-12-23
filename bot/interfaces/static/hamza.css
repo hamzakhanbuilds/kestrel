@@ -58,6 +58,7 @@ progress.high::-moz-progress-bar { background: var(--c-live-text); }
 .error:empty { display: none; }
 
 .models { padding: 0 0 var(--s-4); }
+.own-key { margin-top: var(--s-3); }
 #models { margin-top: var(--s-2); border-top: 1px solid var(--c-line-soft); }
 #models button { display: grid; grid-template-columns: 14px 1fr; column-gap: var(--s-3); width: 100%; text-align: left; border: 0; border-bottom: 1px solid var(--c-line-soft); border-radius: 0; padding: var(--s-2) 0; }
 #models button::before { content: ""; grid-row: span 2; align-self: center; width: 9px; height: 9px; border-radius: 50%; border: 1px solid var(--c-muted); }

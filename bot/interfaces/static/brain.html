@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en" data-theme="dark" data-desk>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <title>{{product_name}}: your AI model</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/tokens.css">
+  <link rel="stylesheet" href="/static/hamza.css">
+  <link rel="stylesheet" href="/static/brain.css">
+</head>
+<body>
+  <main class="setup">
+    <header>
+      <img src="/static/logo.svg" alt="" width="24" height="24">
+      <span class="brand">{{product_name}}</span>
+      <a class="back" href="/hamza">Back to the desk</a>
+    </header>
+
+    <h1>Your AI model</h1>
+    <p class="muted">Use your own key and any model. The Risk Engine still sizes and can veto every trade, and nothing here switches trading on.</p>
+    <p class="muted" id="now"></p>
+
+    <div id="gate"></div>
+
+    <form id="test" hidden>
+      <fieldset>
+        <legend>1. Service and key</legend>
+        <label>Service <select id="provider"></select></label>
+        <label id="url-row" hidden>Address <input id="base-url" type="url" autocomplete="off" placeholder="https://host/v1"></label>
+        <label>Model <input id="model" autocomplete="off" spellcheck="false" maxlength="100" required></label>
+        <label>API key <input id="key" type="password" autocomplete="off" spellcheck="false"></label>
+        <p class="fine" id="key-note"></p>
+        <div class="pair">
+          <label>Price in <input id="price-in" inputmode="decimal" autocomplete="off" placeholder="5"></label>
+          <label>Price out <input id="price-out" inputmode="decimal" autocomplete="off" placeholder="25"></label>
+        </div>
+        <p class="fine">US dollars per million tokens, from your service's price page. It drives the daily cost cap. Left empty, 5 and 25 are assumed (Gemini: free). Enter 0 if the model is free to you.</p>
+        <label>Authenticator code <input id="code" class="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required></label>
+        <button type="submit" class="primary" id="test-button">Test</button>
+        <p class="fine">Sends one small request. Nothing is saved.</p>
+        <p class="result" id="test-result" role="status"></p>
+      </fieldset>
+    </form>
+
+    <form id="save" hidden>
+      <fieldset>
+        <legend>2. What it trades</legend>
+        <label>Account <select id="account"></select></label>
+        <label>Instruments <input id="instruments" autocomplete="off" spellcheck="false" placeholder="BINANCE:BTC/USDT" required></label>
+        <label>Timeframe <select id="timeframe"></select></label>
+        <div class="terms">
+          <p id="terms"></p>
+          <a id="terms-link" target="_blank" rel="noopener noreferrer">Read the terms</a>
+          <label class="check"><input type="checkbox" id="accepted"> I have read this and my service's terms. A model's idea is not licensed advice, and I can lose money.</label>
+        </div>
+        <button type="submit" class="primary">Save</button>
+        <p class="result" id="save-result" role="status"></p>
+      </fieldset>
+    </form>
+  </main>
+  <script type="module" src="/static/brain.js"></script>
+</body>
+</html>

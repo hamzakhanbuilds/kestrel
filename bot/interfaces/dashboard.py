@@ -95,6 +95,9 @@ CONTENT_TYPES = {
     "hamza.html": "text/html; charset=utf-8",
     "hamza.css": "text/css; charset=utf-8",
     "hamza.js": "text/javascript; charset=utf-8",
+    "brain.html": "text/html; charset=utf-8",
+    "brain.css": "text/css; charset=utf-8",
+    "brain.js": "text/javascript; charset=utf-8",
     "app.js": "text/javascript; charset=utf-8",
     "style.css": "text/css; charset=utf-8",
     "tokens.css": "text/css; charset=utf-8",
@@ -179,7 +182,7 @@ def create_dashboard(
         )
 
     pages = {name: (STATIC / name).read_bytes() for name in CONTENT_TYPES}
-    for templated in ("index.html", "hamza.html"):
+    for templated in ("index.html", "hamza.html", "brain.html"):
         pages[templated] = pages[templated].replace(
             b"{{product_name}}", html.escape(cfg.product_name).encode()
         )
@@ -278,6 +281,11 @@ def create_dashboard(
         """The one-screen desk. The page holds no data; every read behind it needs a sign-in."""
         return page("hamza.html", request)
 
+    @app.get("/brain", include_in_schema=False)
+    async def brain_screen(request: Request) -> Response:
+        """Your own AI key and model. The page holds no data, and no key is ever sent back to it."""
+        return page("brain.html", request)
+
     @app.get("/manifest.webmanifest", include_in_schema=False)
     async def manifest() -> Response:
         """The installable-app description.  Public and static in content (no account data); the name is the licensed
@@ -326,7 +334,7 @@ def create_dashboard(
 
     @app.get("/static/{name}", include_in_schema=False)
     async def static(name: str, request: Request) -> Response:
-        if name not in pages or name in ("index.html", "hamza.html"):
+        if name not in pages or name in ("index.html", "hamza.html", "brain.html"):
             raise HTTPException(404, "not found")
         return page(name, request)
 

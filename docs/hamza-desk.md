@@ -84,6 +84,8 @@ limit; the big ON/OFF switch and a separate Kill; positions; the trade feed, wit
 
 ## The brain
 
+To use your own key with any model, including OpenAI or a local server, see [your own AI key](own-keys.md).
+
 | `brain` | Default model | Key (secret) | Looks every |
 | --- | --- | --- | --- |
 | `gemini` (default) | `gemini-3.5-flash-lite` | `gemini_api_key` | 10 minutes |

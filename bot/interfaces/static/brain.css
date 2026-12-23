@@ -1,0 +1,24 @@
+/* Choosing your own model: one narrow column in the desk's look. Colours come from tokens.css only. */
+.setup { max-width: 34rem; margin: 0 auto; padding: 0 var(--s-4) var(--s-6); }
+.setup header { margin-bottom: var(--s-5); }
+.back { margin-left: auto; }
+.setup h1 { font: 300 1.75rem/1.2 var(--font-display); margin-bottom: var(--s-2); }
+#now:not(:empty) { margin-top: var(--s-3); }
+fieldset { border: 0; border-top: 1px solid var(--c-line); margin-top: var(--s-5); padding-top: var(--s-4); display: grid; gap: var(--s-3); min-width: 0; }
+legend { float: left; width: 100%; font: 300 1.125rem var(--font-display); }
+legend + * { clear: both; }
+.setup label { display: grid; gap: var(--s-1); color: var(--c-muted); }
+.setup label[hidden] { display: none; }
+.setup input:not([type="checkbox"]), .setup select { min-height: var(--target); width: 100%; min-width: 0; font: 1rem var(--font-text); color: var(--c-text); background: var(--c-surface); border: 1px solid var(--c-line); border-radius: 3px; padding: 0 var(--s-3); }
+.setup input::placeholder { color: var(--c-muted); }
+.setup select:focus-visible { outline: 1px solid var(--c-accent-text); outline-offset: 2px; }
+.setup .code { font: 300 var(--t-l) var(--font-mono); letter-spacing: .4em; text-align: center; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-3); }
+.primary { background: var(--c-accent); border-color: var(--c-accent); color: var(--c-on-accent); font-weight: 600; letter-spacing: .08em; }
+.primary:hover:not(:disabled) { border-color: var(--c-accent-text); background: var(--c-accent-text); }
+.terms { display: grid; gap: var(--s-2); border: 1px solid var(--c-line); border-radius: 6px; padding: var(--s-4); }
+.setup .check { grid-template-columns: auto 1fr; gap: var(--s-3); align-items: start; color: var(--c-text); }
+.check input { width: 18px; height: 18px; accent-color: var(--c-accent); }
+.result:empty { display: none; }
+.result.bad { color: var(--c-live-text); }
+.result.good { color: var(--c-accent-text); }

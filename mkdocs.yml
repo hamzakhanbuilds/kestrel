@@ -27,6 +27,7 @@ nav:
       - Phone app (Android and iOS): guides/mobile.md
       - Updates and rollback: guides/updates.md
       - The Hamza desk (paper): hamza-desk.md
+      - Your own AI key and any model: own-keys.md
   - Broker quick-starts:
       - India:
           - Zerodha: quickstart/zerodha.md
