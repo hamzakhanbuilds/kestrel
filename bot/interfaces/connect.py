@@ -77,6 +77,9 @@ GENERIC_FIXES: list[tuple[str, str]] = [
 FALLBACK_FIX = "The broker answered with something unexpected. If it happens again, check the broker's status page or ask the seller."
 
 
+_SIMULATORS = ("paper", "perps_practice")  # nothing to connect: there is no broker behind them
+
+
 class AccountSink(Protocol):
     """Where a newly connected broker is recorded as one of the customer's accounts (the licence is checked first)."""
 
@@ -169,7 +172,7 @@ class BrokerConnector:
         """Every broker that exists in the code, with its plain-language copy and the details it needs."""
         out = []
         for name in self.registry.names:
-            if name == "paper":
+            if name in _SIMULATORS:
                 continue
             cls = self.registry.adapter_class(name)
             specs = self._specs_of(cls) if cls else []
@@ -226,7 +229,7 @@ class BrokerConnector:
     async def test(
         self, *, user: str, adapter: str, label: str, live: bool, credentials: dict[str, Any]
     ) -> dict[str, Any]:
-        if adapter not in self.registry.names or adapter == "paper":
+        if adapter not in self.registry.names or adapter in _SIMULATORS:
             raise ConnectError("That broker isn't available.")
         label = (label or adapter).strip().lower()
         if not label.replace("_", "").replace("-", "").isalnum() or len(label) > 32:
