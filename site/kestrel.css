@@ -144,7 +144,8 @@ ul,ol{list-style:none}
 .gate b{font-weight:500;color:var(--gold);white-space:nowrap}
 .cta{margin-top:20px;display:flex;flex-wrap:wrap;gap:12px}
 .soon{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 22px;border-radius:99px;border:1px solid var(--gold);color:var(--gold);font:600 15px/1 "Inter",system-ui,sans-serif;cursor:default}
-.hsoon{position:absolute;left:50%;transform:translateX(-50%);top:69.1rem;min-height:2.7rem;padding:0 2rem;font-size:1.1rem}
+.hsoon{position:absolute;left:50%;transform:translateX(-50%);top:69.1rem;display:flex;gap:.8rem;white-space:nowrap}
+.hsoon .soon{min-height:2.7rem;padding:0 1.3rem;font-size:1.05rem}
 .btn{display:inline-flex;align-items:center;min-height:44px;padding:0 22px;border-radius:99px;font-size:15px;font-weight:600;background:var(--gold);color:#231705}
 .page .end{padding-bottom:64px}
 .risk{margin-top:64px;padding-top:24px;border-top:1px solid var(--line);color:var(--mid);font-size:14px;max-width:64em}
@@ -169,6 +170,7 @@ ul,ol{list-style:none}
   .limits div{grid-template-columns:1fr auto}
   .limits dd:last-child{grid-column:1/-1}
   .page section{padding-top:72px}
-  .hsoon{top:13.2rem;left:1.6rem;transform:none;min-height:36px;font-size:13px}
+  .hsoon{top:13.2rem;left:1.6rem;right:1.6rem;transform:none;flex-wrap:wrap;gap:6px}
+  .hsoon .soon{min-height:32px;padding:0 10px;font-size:12px}
 }
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{animation:none!important;transition:none!important}}
