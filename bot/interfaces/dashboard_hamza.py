@@ -14,9 +14,11 @@ from bot.interfaces.auth import (
     Session,
 )
 from bot.interfaces.dashboard_bodies import (
+    ApproveBody,
     ArmBody,
     BrainBody,
     ChatBody,
+    IdeaBody,
 )
 from bot.interfaces.hamza_agent import ChatError
 from bot.interfaces.service import ControlPlane, jsonable
@@ -33,6 +35,7 @@ def register_hamza_routes(
     run: Callable[[Callable[[], Any]], Any],
     arun: Callable[[Callable[[], Awaitable[Any]]], Awaitable[Any]],
     source: Callable[[], str],
+    remember: Callable[[str], None] = lambda _: None,
 ) -> None:
     # ------------------------------------------------------------------ the Hamza desk
     def need_desk() -> Any:
@@ -60,11 +63,13 @@ def register_hamza_routes(
         return {"ok": True}
 
     @app.post("/api/hamza/backtest")
-    async def hamza_backtest(s: Session = Depends(writer)) -> dict[str, bool]:
+    async def hamza_backtest(
+        stand_in: bool = False, s: Session = Depends(writer)
+    ) -> dict[str, bool]:
         desk = need_desk()
 
         async def start() -> None:
-            desk.start_backtest(by=s.user, source=source())
+            desk.start_backtest(by=s.user, source=source(), stand_in=stand_in)
 
         await arun(start)
         return {"ok": True}
@@ -85,9 +90,21 @@ def register_hamza_routes(
         run(lambda: need_desk().arm(body.code, by=s.user, source=source()))
         return {"ok": True}
 
+    @app.post("/api/hamza/approve")
+    async def hamza_approve(body: ApproveBody, s: Session = Depends(writer)) -> dict[str, bool]:
+        desk = need_desk()
+        await arun(lambda: desk.approve(body.id, body.code, by=s.user, source=source()))
+        return {"ok": True}
+
+    @app.post("/api/hamza/skip")
+    async def hamza_skip(body: IdeaBody, s: Session = Depends(writer)) -> dict[str, bool]:
+        run(lambda: need_desk().skip(body.id, by=s.user, source=source()))
+        return {"ok": True}
+
     @app.post("/api/hamza/brain")
     async def hamza_brain(body: BrainBody, s: Session = Depends(writer)) -> dict[str, bool]:
         run(lambda: need_desk().set_brain(body.brain, by=s.user, source=source()))
+        remember(body.brain)  # so a restart keeps the choice
         return {"ok": True}
 
     @app.post("/api/hamza/chat")

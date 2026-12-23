@@ -9,6 +9,7 @@ its starting amount and no further; AI costs are never won back.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Sequence
+from dataclasses import replace
 from datetime import datetime
 from decimal import Decimal
 from typing import Any
@@ -19,14 +20,15 @@ from bot.ai.client import (
     BatchOutcome,
     BatchStatus,
     LlmClient,
+    LlmError,
     LlmRequest,
     LlmResponse,
 )
-from bot.ai.config import AiConfig
+from bot.ai.config import AiConfig, ModelPrice
 from bot.core.clock import Clock
 from bot.core.journal import EventType, Journal
 
-__all__ = ["CostedClient", "DeskLedger", "money_left", "trade_entries"]
+__all__ = ["CostedClient", "DeskLedger", "PricedClient", "money_left", "trade_entries"]
 
 _KEY = "hamza_ledger"
 
@@ -96,11 +98,53 @@ class CostedClient:
         self.inner, self.config, self.ledger = inner, config, ledger
 
     async def complete(self, request: LlmRequest, *, timeout: float | None = None) -> LlmResponse:
-        response = await self.inner.complete(request, timeout=timeout)
-        model = response.model or request.model
-        price = self.config.prices.get(model) or self.config.price_for(request.model)
-        self.ledger.add_cost(model, response.usage.total, cost_usd(price, response.usage))
+        try:
+            response = await self.inner.complete(request, timeout=timeout)
+        except LlmError as exc:
+            if exc.billed is not None:
+                self._count(request, exc.billed)
+            raise
+        self._count(request, response)
         return response
+
+    def _count(self, request: LlmRequest, response: LlmResponse) -> None:
+        model = response.model or request.model
+        charged = response.cost_usd
+        if charged is None:
+            price = self.config.prices.get(model) or self.config.price_for(request.model)
+            charged = cost_usd(price, response.usage)
+        self.ledger.add_cost(model, response.usage.total, charged)
+
+    async def submit_batch(self, items: Sequence[BatchItem]) -> str:
+        return await self.inner.submit_batch(items)
+
+    async def batch_status(self, batch_id: str) -> BatchStatus:
+        return await self.inner.batch_status(batch_id)
+
+    async def batch_results(self, batch_id: str) -> list[BatchOutcome]:
+        return await self.inner.batch_results(batch_id)
+
+
+class PricedClient:
+    """Puts the price on each answer, so a model the price list does not know still costs money
+    on the daily cap, the cost meter and the survival budget."""
+
+    def __init__(self, inner: LlmClient, price: ModelPrice) -> None:
+        self.inner, self.price = inner, price
+
+    def _priced(self, response: LlmResponse) -> LlmResponse:
+        if response.cost_usd is not None:
+            return response
+        return replace(response, cost_usd=cost_usd(self.price, response.usage))
+
+    async def complete(self, request: LlmRequest, *, timeout: float | None = None) -> LlmResponse:
+        try:
+            response = await self.inner.complete(request, timeout=timeout)
+        except LlmError as exc:
+            if exc.billed is not None:
+                exc.billed = self._priced(exc.billed)
+            raise
+        return self._priced(response)
 
     async def submit_batch(self, items: Sequence[BatchItem]) -> str:
         return await self.inner.submit_batch(items)

@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import contextlib
 import getpass
 import os
 import signal
+import sys
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import IO, TextIO
@@ -15,6 +15,7 @@ from typing import IO, TextIO
 __all__ = [
     "cli_auth",
     "cli_fingerprint",
+    "cli_google",
     "cli_run",
     "cli_setup",
     "cli_share",
@@ -31,6 +32,19 @@ def _license_file(data_dir: Path) -> Path:
     return next((c for c in candidates if c.exists()), data_dir / "license.key")
 
 
+def _lock(fd: int) -> None:
+    """Take an exclusive lock on an open file without waiting; ``OSError`` if someone else has it."""
+    if sys.platform == "win32":
+        import msvcrt  # noqa: PLC0415 - Windows only
+
+        os.lseek(fd, 0, os.SEEK_SET)
+        msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+    else:
+        import fcntl  # noqa: PLC0415 - POSIX only
+
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
 def _only_copy(data_dir: Path) -> IO[str] | None:
     """Hold ``<data_dir>/bot.lock`` for the life of the process; ``None`` means another bot holds it.
 
@@ -39,11 +53,7 @@ def _only_copy(data_dir: Path) -> IO[str] | None:
     data_dir.mkdir(parents=True, exist_ok=True)
     handle = (data_dir / "bot.lock").open("a", encoding="utf-8")
     try:
-        import fcntl  # noqa: PLC0415 - POSIX only
-    except ImportError:  # Windows: no lock, as before
-        return handle
-    try:
-        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        _lock(handle.fileno())
     except OSError:
         handle.close()
         return None
@@ -84,8 +94,10 @@ def cli_run(ns: argparse.Namespace, out: TextIO, err: TextIO) -> int:
     async def main() -> int:
         loop = asyncio.get_running_loop()
         for sig in (signal.SIGINT, signal.SIGTERM):
-            with contextlib.suppress(NotImplementedError):  # Windows
+            try:
                 loop.add_signal_handler(sig, app.stop_event.set)
+            except NotImplementedError:  # Windows: Ctrl+C must still stop the bot cleanly
+                signal.signal(sig, lambda *_: loop.call_soon_threadsafe(app.stop_event.set))
         result = await app.start()
         out.write(f"mode: {result.mode.value}; trading: {'yes' if result.trading else 'NO'}\n")
         for note in result.notes:
@@ -145,6 +157,46 @@ def cli_auth(ns: argparse.Namespace, out: TextIO, err: TextIO) -> int:
         err.write(f"error: {exc}\nNothing was activated; run `bot auth {ns.user}` again.\n")
         return 1
     out.write("Done. You can sign in to the dashboard.\n")
+    return 0
+
+
+def cli_google(ns: argparse.Namespace, out: TextIO, err: TextIO) -> int:
+    """``bot google secret|link <user>|unlink``: one Google account that may sign in to the dashboard."""
+    from bot.core.config import load_config  # noqa: PLC0415
+    from bot.interfaces.auth import AuthError, AuthService, CredentialStore  # noqa: PLC0415
+    from bot.runtime.stores import stores_for  # noqa: PLC0415
+
+    config = load_config()
+    stores = stores_for(config)
+    service = AuthService(CredentialStore(Path(config.data_dir)), stores.totp)
+    try:
+        if ns.action == "secret":
+            secret = getpass.getpass("Paste the Google client secret (it stays hidden): ").strip()
+            if not secret:
+                err.write("error: nothing was typed\n")
+                return 1
+            stores.write_secret("google_client_secret", secret)
+            out.write("Saved. Restart Kestrel to use it.\n")
+        elif ns.action == "unlink":
+            removed = service.unlink_google()
+            out.write(
+                "Removed. Restart Kestrel to sign out anyone already signed in.\n"
+                if removed
+                else "No Google account was linked.\n"
+            )
+        else:
+            if not ns.user:
+                err.write("error: say which dashboard user: bot google link <user>\n")
+                return 1
+            email = input("The Google address that may sign in: ")
+            code = input("The 6-digit code from your authenticator app: ").strip()
+            service.link_google(ns.user, email, code, datetime.now(UTC))
+            out.write(
+                "Linked. The first Google sign-in with that address locks it to that account.\n"
+            )
+    except AuthError as exc:
+        err.write(f"error: {exc}\n")
+        return 1
     return 0
 
 

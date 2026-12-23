@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import sys
 from pathlib import Path
 
 from bot.interfaces.preferences import Preferences, PreferencesStore
@@ -91,7 +92,8 @@ def test_preferences_are_per_user_and_survive_a_restart(tmp_path: Path) -> None:
     again = PreferencesStore(tmp_path)
     assert again.get("ana").ui_mode == "pro" and again.get("ana").theme == "dark"
     assert again.get("ben").ui_mode == "easy" and again.get("ben").privacy_default is True
-    assert oct(store.path.stat().st_mode & 0o777) == "0o600"
+    if sys.platform != "win32":  # Windows has no POSIX file modes
+        assert oct(store.path.stat().st_mode & 0o777) == "0o600"
 
 
 def test_a_damaged_preferences_file_falls_back_to_defaults(tmp_path: Path) -> None:

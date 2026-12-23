@@ -6,7 +6,8 @@ Security, in the order a request meets it:
 1. **HTTPS only.**  A plain-HTTP request is refused (``require_https``); behind a TLS-terminating proxy the scheme is believed only
    from a configured trusted proxy.  Cookies are ``Secure``, ``HttpOnly`` and ``SameSite=Strict``.
 2. **IP allowlist** (optional): other addresses get 403 before anything else, including the login page's data endpoints.
-3. **Session:** every ``/api`` route except login needs a valid session (idle timeout, absolute lifetime, bound to the address).
+3. **Session:** every ``/api`` route except login (password + code, or the linked Google account) and, before the first account
+   exists, sign-up from the bot's own computer (:mod:`bot.interfaces.dashboard_signup`) needs a valid session (idle timeout, absolute lifetime, bound to the address).
 4. **CSRF:** every state-changing request needs the session's token in ``X-CSRF-Token`` and, when the browser sends an ``Origin``,
    it must match the host.
 5. **Re-authentication for dangerous actions:** re-arming, switching mode, saving limits, approving a strategy version and turning
@@ -45,11 +46,15 @@ from bot.interfaces.auth import (
     Session,
     resolve_client_ip,
 )
+from bot.interfaces.brain_setup import BrainSetup, SetupError
 from bot.interfaces.connect import BrokerConnector, ConnectError
 from bot.interfaces.dashboard_accounts import register_account_routes
 from bot.interfaces.dashboard_bodies import (
     AlertBody,
     BacktestBody,
+    BrainSaveBody,
+    BrainTestBody,
+    BrainUseBody,
     BrokerConnectBody,
     BrokerTestBody,
     CloseBody,
@@ -72,8 +77,11 @@ from bot.interfaces.dashboard_bodies import (
     TokenBody,
     _decimal,
 )
+from bot.interfaces.dashboard_google import register_google_routes
 from bot.interfaces.dashboard_hamza import register_hamza_routes
+from bot.interfaces.dashboard_signup import at_this_computer, register_signup_routes
 from bot.interfaces.explain import describe_preflight
+from bot.interfaces.google_auth import GoogleSignIn
 from bot.interfaces.guide import Guide
 from bot.interfaces.metrics import CONTENT_TYPE as METRICS_TYPE
 from bot.interfaces.metrics import render_metrics
@@ -91,6 +99,9 @@ CONTENT_TYPES = {
     "hamza.html": "text/html; charset=utf-8",
     "hamza.css": "text/css; charset=utf-8",
     "hamza.js": "text/javascript; charset=utf-8",
+    "brain.html": "text/html; charset=utf-8",
+    "brain.css": "text/css; charset=utf-8",
+    "brain.js": "text/javascript; charset=utf-8",
     "app.js": "text/javascript; charset=utf-8",
     "style.css": "text/css; charset=utf-8",
     "tokens.css": "text/css; charset=utf-8",
@@ -148,6 +159,8 @@ def create_dashboard(
     preferences: PreferencesStore | None = None,
     connector: BrokerConnector | None = None,
     guide: Guide | None = None,
+    google: GoogleSignIn | None = None,
+    brain_setup: BrainSetup | None = None,
 ) -> FastAPI:
     cfg = config or DashboardConfig()
     # display preferences live next to the login store unless the caller gives a place (Task 8)
@@ -174,7 +187,7 @@ def create_dashboard(
         )
 
     pages = {name: (STATIC / name).read_bytes() for name in CONTENT_TYPES}
-    for templated in ("index.html", "hamza.html"):
+    for templated in ("index.html", "hamza.html", "brain.html"):
         pages[templated] = pages[templated].replace(
             b"{{product_name}}", html.escape(cfg.product_name).encode()
         )
@@ -273,6 +286,11 @@ def create_dashboard(
         """The one-screen desk. The page holds no data; every read behind it needs a sign-in."""
         return page("hamza.html", request)
 
+    @app.get("/brain", include_in_schema=False)
+    async def brain_screen(request: Request) -> Response:
+        """Your own AI key and model. The page holds no data, and no key is ever sent back to it."""
+        return page("brain.html", request)
+
     @app.get("/manifest.webmanifest", include_in_schema=False)
     async def manifest() -> Response:
         """The installable-app description.  Public and static in content (no account data); the name is the licensed
@@ -321,7 +339,7 @@ def create_dashboard(
 
     @app.get("/static/{name}", include_in_schema=False)
     async def static(name: str, request: Request) -> Response:
-        if name not in pages or name in ("index.html", "hamza.html"):
+        if name not in pages or name in ("index.html", "hamza.html", "brain.html"):
             raise HTTPException(404, "not found")
         return page(name, request)
 
@@ -359,17 +377,30 @@ def create_dashboard(
             raise HTTPException(
                 403 if exc.forbidden_address else 429 if exc.locked else 401, str(exc)
             ) from None
+        record("login", user=session.user, ip=ip)
+        return start_session(response, token, session)
+
+    def start_session(response: Response, token: str, session: Session) -> dict[str, Any]:
         response.set_cookie(
             cfg.cookie_name, token, httponly=True, secure=cfg.require_https, samesite="strict",
             max_age=int(auth.config.session_max.total_seconds()), path="/",
         )  # fmt: skip
-        record("login", user=session.user, ip=ip)
         return {
             "authenticated": True,
             "user": session.user,
             "csrf": session.csrf,
             "mode": plane.current_mode().value,
         }
+
+    register_google_routes(
+        app, google=google, auth=auth, client_ip=client_ip, clock=clock, record=record,
+        start_session=start_session,
+    )  # fmt: skip
+
+    register_signup_routes(
+        app, auth=auth, client_ip=client_ip, clock=clock, record=record,
+        start_session=start_session,
+    )  # fmt: skip
 
     @app.post("/api/logout")
     async def logout(request: Request, session: Session = Depends(writer)) -> dict[str, bool]:
@@ -383,7 +414,11 @@ def create_dashboard(
             request.cookies.get(cfg.cookie_name), client_ip(request), clock()
         )
         if session is None:
-            return {"authenticated": False, "setup_needed": not auth.has_users()}
+            return {
+                "authenticated": False,
+                "setup_needed": not auth.has_users(),
+                "setup_here": at_this_computer(request),
+            }
         return {
             "authenticated": True,
             "user": session.user,
@@ -460,6 +495,64 @@ def create_dashboard(
         ):
             await collect(name, read)
         return parts
+
+    # ------------------------------------------------------------------ your own AI key and model
+    def need_brain_setup() -> BrainSetup:
+        if brain_setup is None:
+            raise HTTPException(501, "Choosing a model from this page isn't available here.")
+        return brain_setup
+
+    @app.get("/api/brain")
+    async def brain_options(_: Session = Depends(current)) -> Any:
+        if brain_setup is None:  # asked at every sign-in, so this is an answer and not an error
+            return {"available": False, "current": {"enabled": False}, "accounts": []}
+        return brain_setup.options()
+
+    @app.get("/api/brain/local")
+    async def brain_local(_: Session = Depends(current)) -> Any:
+        return await need_brain_setup().local_models()
+
+    @app.post("/api/brain/use")
+    async def brain_use(body: BrainUseBody, s: Session = Depends(writer)) -> Any:
+        setup = need_brain_setup()
+        try:
+            return setup.use(user=s.user, provider=body.provider)
+        except SetupError as exc:
+            raise HTTPException(409, str(exc)) from exc
+
+    @app.post("/api/brain/test")
+    async def brain_test(body: BrainTestBody, s: Session = Depends(writer)) -> Any:
+        """One small request with the key typed in; nothing is saved. Needs a fresh code."""
+        setup = need_brain_setup()
+        run(lambda: plane.confirm_code(s.user, body.code))
+        try:
+            result = await setup.test(
+                user=s.user,
+                provider=body.provider,
+                model=body.model,
+                base_url=body.base_url,
+                api_key=body.api_key,
+                price=body.price,
+            )
+        except SetupError as exc:
+            raise HTTPException(400, str(exc)) from None
+        record("brain_test", user=s.user, provider=body.provider, ok=result["ok"])  # never the key
+        return result
+
+    @app.post("/api/brain/save")
+    async def brain_save(body: BrainSaveBody, s: Session = Depends(writer)) -> Any:
+        setup = need_brain_setup()
+        try:
+            return setup.save(
+                user=s.user,
+                pending=body.pending,
+                account=body.account,
+                instruments=body.instruments,
+                timeframe=body.timeframe,
+                accepted_terms=body.accepted_terms,
+            )
+        except SetupError as exc:
+            raise HTTPException(400, str(exc)) from None
 
     # ------------------------------------------------------------------ connecting a broker (Task 8, Phase 4.2)
     def need_connector() -> BrokerConnector:
@@ -685,7 +778,14 @@ def create_dashboard(
         }
 
     register_hamza_routes(
-        app, plane=plane, current=current, writer=writer, run=run, arun=arun, source=source
+        app,
+        plane=plane,
+        current=current,
+        writer=writer,
+        run=run,
+        arun=arun,
+        source=source,
+        remember=brain_setup.remember if brain_setup else lambda _: None,
     )
 
     register_account_routes(

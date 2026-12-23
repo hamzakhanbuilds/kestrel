@@ -54,12 +54,31 @@
     <div class="login-body">
       <h1>{{product_name}}</h1>
       <p class="tagline">Your rules, kept.</p>
+      <p id="signup-elsewhere" class="note hidden" data-i18n="signup.elsewhere">No account yet. Open Kestrel on the computer it runs on to create one.</p>
+      <form id="signup-form" class="hidden" autocomplete="off">
+        <h2 data-i18n="signup.title">Create your account</h2>
+        <label><span data-i18n="login.user">User</span> <input id="signup-user" required maxlength="64" pattern="[^\s:\/&quot;]+" autocomplete="username" autocapitalize="none"></label>
+        <label><span data-i18n="signup.password">Password (12 characters or more)</span> <input id="signup-password" type="password" required minlength="12" maxlength="256" autocomplete="new-password"></label>
+        <label><span data-i18n="signup.repeat">Repeat the password</span> <input id="signup-repeat" type="password" required minlength="12" maxlength="256" autocomplete="new-password"></label>
+        <button type="submit" class="primary" data-i18n="signup.next">Continue</button>
+        <p id="signup-error" class="error" role="alert"></p>
+      </form>
+      <form id="signup-code-form" class="hidden" autocomplete="off">
+        <h2 data-i18n="signup.authenticator">Add your authenticator</h2>
+        <p data-i18n="signup.scan">Scan this with Google Authenticator, Authy or 1Password, then type the code it shows.</p>
+        <img id="signup-qr" class="signup-qr" alt="" width="220" height="220">
+        <p class="note small"><span data-i18n="signup.key">Or type this key:</span> <code id="signup-secret" class="signup-secret"></code></p>
+        <label><span data-i18n="login.code">Authenticator code</span> <input id="signup-code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required autocomplete="one-time-code" placeholder="6 digits" data-i18n-attr="placeholder:login.code.placeholder"></label>
+        <button type="submit" class="primary" data-i18n="signup.finish">Create account</button>
+        <p id="signup-code-error" class="error" role="alert"></p>
+      </form>
       <form id="login-form" autocomplete="off">
         <label><span data-i18n="login.user">User</span> <input id="login-user" name="user" required autocomplete="username" autocapitalize="none"></label>
         <label><span data-i18n="login.password">Password</span> <input id="login-password" name="password" type="password" required autocomplete="current-password"></label>
         <label><span data-i18n="login.code">Authenticator code</span> <input id="login-code" name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required autocomplete="one-time-code" placeholder="6 digits" data-i18n-attr="placeholder:login.code.placeholder"></label>
         <button type="submit" class="primary" data-i18n="login.submit">Sign in</button>
         <p id="login-error" class="error" role="alert"></p>
+        <a id="google-signin" class="google-signin hidden" href="/api/auth/google/start" data-i18n="login.google">Continue with Google</a>
       </form>
     </div>
   </section>

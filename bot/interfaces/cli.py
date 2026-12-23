@@ -116,7 +116,11 @@ COMMANDS: dict[str, Command] = {
     "desk": Command("desk", "the desk's survival budget, AI costs and backtests"),
     "desk-journal": Command("desk_journal", "the desk's trades and why they were made"),
     "desk-reset": Command("desk_reset", "start the survival budget again", (CODE,), True),
-    "desk-backtest": Command("desk_backtest", "backtest the desk's model (needed before live)"),
+    "desk-backtest": Command(
+        "desk_backtest",
+        "backtest the desk's model (needed before live)",
+        (_a("--stand-in", action="store_true", help="test the OpenRouter stand-in instead"),),
+    ),
     "pause": Command("pause", "pause a strategy", (_a("strategy_id"), _a("--reason", default=""))),
     "resume": Command("resume", "resume a strategy", (_a("strategy_id"),)),
     "close": Command(
@@ -192,6 +196,7 @@ IN_PROCESS = (
     "run",
     "setup",
     "auth",
+    "google",
     "update",
     "telemetry",
     "share",
@@ -352,6 +357,9 @@ class Cli:
         sub.add_parser("setup", help="first-run wizard (in-process)")
         auth = sub.add_parser("auth", help="enrol the dashboard user (in-process)")
         auth.add_argument("user")
+        google = sub.add_parser("google", help="sign in with Google: set up or remove (in-process)")
+        google.add_argument("action", choices=["secret", "link", "unlink"])
+        google.add_argument("user", nargs="?", help="the dashboard user (for link)")
         update = sub.add_parser(
             "update", help="signed releases: check, stage, apply, roll back (in-process)"
         )
@@ -524,6 +532,7 @@ class Cli:
                 "run": "cli_run",
                 "setup": "cli_setup",
                 "auth": "cli_auth",
+                "google": "cli_google",
                 "update": "cli_update",
                 "telemetry": "cli_telemetry",
                 "share": "cli_share",

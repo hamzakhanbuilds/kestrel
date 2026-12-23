@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import os
 import stat
+import sys
 from pathlib import Path
 
 import pytest
@@ -25,11 +26,14 @@ def test_file_key_is_created_owner_only_and_is_stable(tmp_path: Path) -> None:
     provider = FileKeyProvider(tmp_path / "keys" / "limits", create_if_missing=True)
     first = provider.get_key()
     assert len(first) == 32
-    assert mode(tmp_path / "keys" / "limits") == 0o600
-    assert mode(tmp_path / "keys") == 0o700
+    if sys.platform != "win32":  # Windows has no POSIX file modes
+        assert mode(tmp_path / "keys" / "limits") == 0o600
+    if sys.platform != "win32":  # Windows has no POSIX file modes
+        assert mode(tmp_path / "keys") == 0o700
     assert FileKeyProvider(tmp_path / "keys" / "limits").get_key() == first
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows reports no file modes to refuse")
 def test_a_key_file_others_can_read_is_refused(tmp_path: Path) -> None:
     path = tmp_path / "key"
     path.write_text(base64.b64encode(os.urandom(32)).decode())
@@ -68,7 +72,8 @@ def test_totp_secrets_round_trip_in_owner_only_files(tmp_path: Path) -> None:
     assert store.get("alice") is None
     store.set("alice", b"\x01" * 20)
     assert store.get("alice") == b"\x01" * 20
-    assert mode(tmp_path / "keys" / "totp.alice") == 0o600
+    if sys.platform != "win32":  # Windows has no POSIX file modes
+        assert mode(tmp_path / "keys" / "totp.alice") == 0o600
     store.set("../escape", b"x")  # a hostile user name cannot leave the folder
     assert not (tmp_path / "escape").exists()
     assert (tmp_path / "keys" / "totp..._escape").is_file()
@@ -84,10 +89,12 @@ def test_docker_backend_selects_file_stores(tmp_path: Path) -> None:
     assert stores.kind == "files"
     stores.write_secret("Alpaca.API_KEY", "value-1")
     assert (secrets_dir / "alpaca.api_key").read_text() == "value-1"
-    assert mode(secrets_dir / "alpaca.api_key") == 0o600
+    if sys.platform != "win32":  # Windows has no POSIX file modes
+        assert mode(secrets_dir / "alpaca.api_key") == 0o600
     assert len(stores.limits_keys.get_key()) == 32
     assert stores.limits_keys.get_key() != stores.token_keys.get_key()  # two independent keys
-    assert mode(tmp_path / "data" / "keys" / "limits-hmac") == 0o600
+    if sys.platform != "win32":  # Windows has no POSIX file modes
+        assert mode(tmp_path / "data" / "keys" / "limits-hmac") == 0o600
 
 
 def test_default_backend_is_the_keychain(tmp_path: Path) -> None:

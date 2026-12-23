@@ -78,7 +78,14 @@ def cmd_issue(ns: argparse.Namespace) -> int:
         machine_ids=[ns.machine] if ns.machine else [],
         jurisdictions=ns.jurisdictions.split(",") if ns.jurisdictions else [],
         branding=Branding(product_name=ns.brand) if ns.brand else None,
+        live_autonomy=ns.live_autonomy,
     )
+    if ns.live_autonomy:
+        print(
+            "warning: this license lets the AI desk send real-money trades without asking about each "
+            "one: give it only to yourself",
+            file=sys.stderr,
+        )
     if not ns.machine:
         print("warning: no --machine given: the license is NOT bound to a machine", file=sys.stderr)
     Path(ns.out).write_text(sg.sign_license(claims, pair) + "\n")
@@ -153,6 +160,7 @@ def build_parser() -> argparse.ArgumentParser:
     i.add_argument("--days", type=int, required=True)
     for a in ("--machine", "--adapters", "--jurisdictions", "--brand", "--license-id"):
         i.add_argument(a)
+    i.add_argument("--live-autonomy", action="store_true")
     i.set_defaults(fn=cmd_issue)
     r = sub.add_parser("renew")
     common(r)

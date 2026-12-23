@@ -19,6 +19,7 @@ from decimal import Decimal
 from enum import StrEnum
 from pathlib import Path
 from typing import Any, Literal, Self
+from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -36,6 +37,7 @@ __all__ = [
     "DashboardSettings",
     "DatabaseBackend",
     "DatabaseConfig",
+    "GoogleSignInSettings",
     "LoggingConfig",
     "MarketDataConfig",
     "RetentionConfig",
@@ -185,6 +187,35 @@ class StrategySettings(_Section):
     timeframe: str = "1d"
 
 
+class GoogleSignInSettings(_Section):
+    """Sign in with Google, off by default.  The client secret is stored as a secret, not here."""
+
+    enabled: bool = False
+    client_id: str = ""
+    # the https address you open the dashboard at, e.g. https://mac.tailnet.ts.net:8444
+    public_url: str = ""
+    app_redirect: str = "kestrel://signin"  # where a native app is sent back to
+
+    @model_validator(mode="after")
+    def complete(self) -> GoogleSignInSettings:
+        if not self.enabled:
+            return self
+        url = urlsplit(self.public_url)
+        https = url.scheme == "https" and bool(url.netloc) and url.path in ("", "/")
+        if not self.client_id or not https:
+            raise ValueError(
+                "dashboard.google needs client_id and public_url (https://host[:port])"
+            )
+        if url.query or url.fragment or "@" in url.netloc:
+            raise ValueError("dashboard.google.public_url must be only https://host[:port]")
+        scheme = self.app_redirect.partition("://")[0]
+        if scheme in ("", "http", "https") or "?" in self.app_redirect:
+            raise ValueError(
+                "dashboard.google.app_redirect must be an app's own scheme, e.g. kestrel://signin"
+            )
+        return self
+
+
 class DashboardSettings(_Section):
     enabled: bool = False
     host: str = "127.0.0.1"
@@ -194,6 +225,7 @@ class DashboardSettings(_Section):
     ip_allowlist: tuple[str, ...] = ()
     trusted_proxies: tuple[str, ...] = ()
     allow_insecure_loopback: bool = False  # development only: plain HTTP, loopback only
+    google: GoogleSignInSettings = Field(default_factory=GoogleSignInSettings)
 
 
 class TelegramSettings(_Section):

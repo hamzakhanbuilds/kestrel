@@ -18,6 +18,22 @@ class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+class GoogleAppBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    code: str = Field(max_length=200)
+    verifier: str = Field(min_length=43, max_length=128)
+
+
+class SignupBody(_Strict):
+    user: str = Field(max_length=64)
+    password: str = Field(max_length=256)
+
+
+class SignupConfirmBody(_Strict):
+    user: str = Field(max_length=64)
+    code: str = Field(max_length=16)
+
+
 class LoginBody(_Strict):
     user: str = Field(max_length=64)
     password: str = Field(max_length=256)
@@ -44,6 +60,18 @@ class ScopeBody(_Strict):
 
 
 class ArmBody(_Strict):
+    code: str = Field(max_length=10)
+
+
+class BrainUseBody(_Strict):
+    provider: str = Field(max_length=20)
+
+
+class IdeaBody(_Strict):
+    id: str = Field(max_length=32)
+
+
+class ApproveBody(IdeaBody):
     code: str = Field(max_length=10)
 
 
@@ -148,6 +176,22 @@ class BrokerConnectBody(_Strict):
     pending: str = Field(max_length=64)
     owner_attested: bool = False
     instruments: list[str] = Field(default_factory=list, max_length=200)
+
+
+class BrainTestBody(CodeBody):
+    provider: str = Field(max_length=16)
+    model: str = Field(default="", max_length=100)
+    base_url: str = Field(default="", max_length=200)
+    api_key: str = Field(default="", max_length=4096)
+    price: dict[str, str] | None = Field(default=None, max_length=2)
+
+
+class BrainSaveBody(_Strict):
+    pending: str = Field(max_length=64)
+    account: str = Field(max_length=32)
+    instruments: list[str] = Field(default_factory=list, max_length=20)
+    timeframe: str = Field(default="1h", max_length=8)
+    accepted_terms: bool = False
 
 
 class RampBody(CodeBody):

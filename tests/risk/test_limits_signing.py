@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from decimal import Decimal as D
 from pathlib import Path
 
@@ -145,7 +146,8 @@ class TestSignedFiles:
         assert snap.customer == profile_limits("conservative") == snap.effective
         assert len(snap.content_sha256) == 64
         assert (tmp_path / "risk_limits.yaml.sig").exists()
-        assert oct(path.stat().st_mode)[-3:] == "600"
+        if sys.platform != "win32":  # Windows has no POSIX file modes
+            assert oct(path.stat().st_mode)[-3:] == "600"
 
     def test_refuses_to_write_limits_above_ceiling(self, tmp_path: Path) -> None:
         with pytest.raises(CeilingViolationError):

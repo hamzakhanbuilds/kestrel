@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import stat
+import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -96,7 +97,8 @@ def test_the_credentials_file_holds_no_secrets_in_clear_and_is_private(tmp_path:
     assert PASSWORD not in text and "correct" not in text
     secret = secrets_.get("owner")
     assert secret is not None and secret.hex() not in text
-    assert stat.S_IMODE((tmp_path / "auth.json").stat().st_mode) == 0o600
+    if sys.platform != "win32":  # Windows has no POSIX file modes
+        assert stat.S_IMODE((tmp_path / "auth.json").stat().st_mode) == 0o600
     (tmp_path / "auth.json").write_text("{broken")
     with pytest.raises(AuthError, match="unreadable"):
         auth.has_users()

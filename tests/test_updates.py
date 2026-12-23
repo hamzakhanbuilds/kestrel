@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -213,6 +214,10 @@ def test_automatic_updates_fail_closed_when_positions_are_unknown(
         mgr.apply(text, automatic=True)
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="release folders are swapped by symlink; the Windows app does not self-update",
+)
 def test_rollback_restores_the_previous_release(tmp_path: Path, pair: sg.KeyPair) -> None:
     old = tmp_path / "releases" / "1.0.0"
     old.mkdir(parents=True)
@@ -256,7 +261,8 @@ def test_env_file_activator_pins_the_image_and_rolls_back(tmp_path: Path, pair: 
     mgr.apply(text)
     assert "BOT_IMAGE=registry.example.com/trading-bot@sha256:" in env.read_text()
     assert "BOT_UID=501" in env.read_text()
-    assert oct(env.stat().st_mode & 0o777) == "0o600"
+    if sys.platform != "win32":  # Windows has no POSIX file modes
+        assert oct(env.stat().st_mode & 0o777) == "0o600"
     mgr.rollback(reason="bad")
     assert "BOT_IMAGE=trading-bot:1.0.0" in env.read_text()
 
@@ -275,6 +281,9 @@ def test_a_corrupt_history_file_stops_updates(tmp_path: Path, pair: sg.KeyPair) 
         make(tmp_path, pair).history()
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="the seller tool refuses its key file on Windows"
+)
 def test_releasectl_signs_what_the_bot_accepts(tmp_path: Path, pair: sg.KeyPair) -> None:
     key = tmp_path / "seller.pem"
     sg.save_private_key(pair, key)
@@ -296,6 +305,9 @@ def test_releasectl_signs_what_the_bot_accepts(tmp_path: Path, pair: sg.KeyPair)
     assert releasectl.main(["show", str(out), "--pub", str(pub)]) == 0
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="the seller tool refuses its key file on Windows"
+)
 def test_releasectl_refuses_to_write_an_http_manifest(tmp_path: Path, pair: sg.KeyPair) -> None:
     key = tmp_path / "seller.pem"
     sg.save_private_key(pair, key)

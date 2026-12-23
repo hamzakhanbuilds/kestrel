@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ast
 import json
+import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -140,6 +141,12 @@ def test_tiers_features_and_adapters() -> None:
     assert (
         pro.allows_adapter("anything") and Feature.AI_LAYER in pro.features and pro.max_brokers >= 2
     )
+
+
+def test_ai_autonomy_is_in_no_tier_and_only_added_by_hand() -> None:
+    for tier in Tier:
+        assert Feature.AI_AUTONOMY not in claims(tier=tier).features
+    assert Feature.AI_AUTONOMY in claims(tier=Tier.PRO, live_autonomy=True).features
 
 
 # ---------------------------------------------------------------------- the manager
@@ -295,12 +302,16 @@ def test_transfer_allowance_and_revocation(pair: sg.KeyPair, tmp_path: Path) -> 
     )  # an unverifiable list is ignored
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="the seller tool refuses its key file on Windows"
+)
 def test_cli_end_to_end(
     pair: sg.KeyPair, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     d = tmp_path / "keys"
     assert licensectl.main(["keygen", "--dir", str(d)]) == 0
-    assert (d / "seller.pem").stat().st_mode & 0o077 == 0  # owner-only
+    if sys.platform != "win32":  # Windows has no POSIX file modes
+        assert (d / "seller.pem").stat().st_mode & 0o077 == 0  # owner-only
     with pytest.raises(FileExistsError):
         licensectl.main(["keygen", "--dir", str(d)])  # never overwrite a private key
     key, log = str(d / "seller.pem"), str(tmp_path / "issued.jsonl")
@@ -312,6 +323,10 @@ def test_cli_end_to_end(
     out_text = capsys.readouterr().out
     shown = json.loads(out_text[out_text.index("{") :])
     assert shown["customer_id"] == "acme" and shown["seller_jurisdictions"] == ["IN", "US"]
+    mine = tmp_path / "mine.license"
+    assert licensectl.main(["issue", "--key", key, "--customer", "me", "--tier", "pro", "--days", "30", "--machine", MINE,
+                            "--live-autonomy", "--out", str(mine), "--log", str(tmp_path / "mine.jsonl")]) == 0  # fmt: skip
+    assert "without asking" in capsys.readouterr().err
     renewed = tmp_path / "acme2.license"
     assert (
         licensectl.main(

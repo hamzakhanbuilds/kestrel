@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bg">#0C0C0E</color>
+    <color name="surface">#131316</color>
+    <color name="text">#F1ECE1</color>
+    <color name="muted">#9D978B</color>
+    <color name="accent">#CDB176</color>
+    <color name="on_accent">#17130A</color>
+    <color name="error">#EA8F83</color>
+
+    <style name="Desk" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/bg</item>
+        <item name="android:statusBarColor">@color/bg</item>
+        <item name="android:navigationBarColor">@color/bg</item>
+        <item name="android:colorAccent">@color/accent</item>
+        <item name="android:windowOptOutEdgeToEdgeEnforcement" tools:targetApi="35" xmlns:tools="http://schemas.android.com/tools">true</item>
+    </style>
+</resources>

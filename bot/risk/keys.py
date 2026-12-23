@@ -126,7 +126,7 @@ class FileKeyProvider:
                 with os.fdopen(fd, "w") as handle:
                     handle.write(base64.b64encode(secrets.token_bytes(_MIN_KEY_BYTES)).decode())
             mode = self._path.stat().st_mode
-            if mode & 0o077:
+            if mode & 0o077 and sys.platform != "win32":  # Windows reports no real modes
                 raise KeyUnavailableError(
                     f"{self._path.name} is readable by other users "
                     f"(mode {mode & 0o777:o}): refusing to use it"
