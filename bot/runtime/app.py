@@ -60,6 +60,7 @@ from bot.interfaces.auth import (
     CredentialStore,
     TotpSecrets,
     UserTotp,
+    login_for,
 )
 from bot.interfaces.brain_setup import BrainSetup
 from bot.interfaces.connect import BrokerConnector
@@ -684,7 +685,7 @@ def build_app(
         supervisor=Supervisor(sink, clock, sleep=sleep), adapters=built, registry=rules, guard=guard, bars=bars, quotes=quotes,
         accounts=accounts, clock_state=clock_state, master=master, gate=None, notifier=notifier, sink=sink,  # type: ignore[arg-type]
         instruments=instruments, timeframes=timeframes, licenses=license_manager, account_registry=account_registry, baskets=baskets,
-        control=ControlServer(plane, socket_path(data_dir)), dashboard=dashboard, dashboard_auth=dashboard_auth,
+        control=ControlServer(plane, socket_path(data_dir), login_for=partial(login_for, CredentialStore(data_dir))), dashboard=dashboard, dashboard_auth=dashboard_auth,
         telegram=telegram, learning=learning, ai=ai, sleep=sleep, ntp=ntp, events=events,
         learning_history=learning_history,
         backup_passphrase=secrets.get("backup_passphrase"),
