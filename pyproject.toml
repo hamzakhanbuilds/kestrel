@@ -25,6 +25,7 @@ dependencies = [
     "cryptography==50.0.2",
     "fastapi==0.142.2",
     "uvicorn==0.54.0",
+    "segno==1.6.6",
 ]
 
 [project.scripts]

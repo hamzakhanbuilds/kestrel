@@ -1,7 +1,7 @@
 """The installed desktop app (``kestrel.exe`` on Windows): one program, no Python or Docker needed.
 
-* no arguments: first run sets up PAPER mode and your sign-in, then starts the bot and opens
-  the dashboard;
+* no arguments: starts the bot (PAPER on a fresh install) and opens it in its own window; on
+  the first run the window asks you to create your account;
 * ``monitor ...``: the tester monitor; ``monitor-open`` runs it and opens its screen;
 * ``invite``: asks for a tester's name and your address, then prints their invite;
 * ``share-on``: a tester pastes the invite and agrees;
@@ -139,12 +139,9 @@ def _start() -> int:
     from bot.interfaces.cli import main as cli  # noqa: PLC0415
 
     config = load_config()
-    if config.dashboard.enabled and not CredentialStore(Path(config.data_dir)).load():
-        say("First run: choose a sign-in for your dashboard. You need an authenticator app.")
-        name = input("User name: ").strip()
-        if not name or cli(["auth", name]) != 0:
-            return 1
-    url = f"https://127.0.0.1:{config.dashboard.port}/hamza"
+    # With no account yet the dashboard offers to create one; after that, open on the desk.
+    page = "hamza" if CredentialStore(Path(config.data_dir)).load() else ""
+    url = f"https://127.0.0.1:{config.dashboard.port}/{page}"
     cert = config.dashboard.tls_cert or Path(config.data_dir) / "tls" / "dashboard.crt"
     if _running(Path(config.data_dir)):  # a second double-click only brings up the window
         say("Kestrel is already running.")

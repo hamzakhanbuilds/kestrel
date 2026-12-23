@@ -353,6 +353,83 @@ class AuthService:
     def has_users(self) -> bool:
         return any(u.get("active") for u in self._store.load().values())
 
+    def finish_signup(self, user: str, code: str, ip: str, now: datetime) -> tuple[str, Session]:
+        """Confirm the first account and sign it in.  Wrong codes lock the address out like a failed login."""
+        if not self._address_allowed(ip):
+            raise LoginFailedError(f"address {ip} is not on the allowlist", forbidden_address=True)
+        with self._lock:
+            if self._locked(f"ip:{ip}", now):
+                raise LoginFailedError("locked out", locked=True)
+        try:
+            self.confirm_enrollment(user.strip(), code, now)
+        except AuthError:
+            with self._lock:
+                self._record_failure(f"ip:{ip}", now)
+            raise
+        return self._open_session(user.strip(), ip, now)
+
+    # ------------------------------------------------------------------ the linked Google account (one, for one user)
+    def link_google(self, user: str, email: str, code: str, now: datetime) -> None:
+        """Allow this Google address to sign in as ``user``.  Needs a current authenticator code; replaces any earlier link."""
+        email = email.strip().lower()
+        if email.count("@") != 1 or any(c.isspace() for c in email):
+            raise AuthError("that is not an e-mail address")
+        users = self._store.load()
+        entry = users.get(user)
+        if entry is None or not entry.get("active"):
+            raise AuthError(f"there is no dashboard user {user}: run `bot auth {user}` first")
+        if not self.totp.verify(user, code, now):
+            raise AuthError("that code is not valid: check the authenticator and try the next code")
+        for other in users.values():
+            other.pop("google", None)
+        entry["google"] = {"email": email, "sub": None}
+        self._store.save(users)
+
+    def unlink_google(self) -> bool:
+        users = self._store.load()
+        linked = [entry.pop("google") for entry in users.values() if "google" in entry]
+        self._store.save(users)
+        return bool(linked)
+
+    def google_linked(self) -> bool:
+        return any(u.get("active") and u.get("google") for u in self._store.load().values())
+
+    def check_google(self, sub: str, email: str, authoritative: bool) -> str:
+        """The dashboard user this Google account is, or :class:`LoginFailedError`."""
+        for user, entry in self._store.load().items():
+            link = entry.get("google")
+            if not entry.get("active") or not isinstance(link, dict):
+                continue
+            if link.get("sub"):
+                if hmac.compare_digest(str(link["sub"]).encode(), sub.encode()):
+                    return user
+            elif authoritative and link.get("email") == email.lower():
+                return user
+        raise LoginFailedError("that Google account is not the linked one")
+
+    def login_google(
+        self, sub: str, email: str, *, authoritative: bool, ip: str, now: datetime
+    ) -> tuple[str, Session]:
+        """A session for an identity Google has just confirmed.  The first success pins the account id."""
+        if not self._address_allowed(ip):
+            raise LoginFailedError(f"address {ip} is not on the allowlist", forbidden_address=True)
+        with self._lock:
+            if self._locked(f"ip:{ip}", now):
+                raise LoginFailedError("locked out", locked=True)
+        try:
+            user = self.check_google(sub, email, authoritative)
+        except LoginFailedError:
+            with self._lock:
+                self._record_failure(f"ip:{ip}", now)
+            raise
+        with self._lock:
+            users = self._store.load()
+            link = users[user]["google"]
+            if isinstance(link, dict) and not link.get("sub"):
+                link["sub"] = sub
+                self._store.save(users)
+        return self._open_session(user, ip, now)
+
     # ------------------------------------------------------------------ login
     def _address_allowed(self, ip: str) -> bool:
         if not self.config.ip_allowlist:
@@ -393,6 +470,9 @@ class AuthService:
                 self._record_failure(f"user:{user}", now)
                 self._record_failure(f"ip:{ip}", now)
             raise LoginFailedError("wrong password, code or unknown user")
+        return self._open_session(user, ip, now)
+
+    def _open_session(self, user: str, ip: str, now: datetime) -> tuple[str, Session]:
         with self._lock:
             self._failures.pop(f"user:{user}", None)
             self._failures.pop(f"ip:{ip}", None)

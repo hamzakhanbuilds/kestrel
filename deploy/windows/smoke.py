@@ -1,13 +1,16 @@
 """Start a built Kestrel app and check what a person would use: ``python smoke.py path/to/kestrel[.exe]``.
 
-Uses a throwaway home folder: PAPER mode, a placeholder sign-in so nothing is asked, no browser.
+Uses a throwaway home folder: PAPER mode, a throwaway account, no browser.
 """
 
 from __future__ import annotations
 
+import base64
+import hmac
 import json
 import os
 import ssl
+import struct
 import subprocess
 import sys
 import tempfile
@@ -50,6 +53,40 @@ def refused_without_signing_in() -> None:
         print(f"ok: {path} refused ({status})")
 
 
+def post(path: str, body: dict[str, str]) -> dict[str, str]:
+    context = ssl.create_default_context()
+    context.check_hostname = False
+    context.verify_mode = ssl.CERT_NONE
+    request = urllib.request.Request(
+        DASHBOARD + path,
+        data=json.dumps(body).encode(),
+        headers={"Content-Type": "application/json"},
+    )
+    try:
+        with urllib.request.urlopen(request, context=context, timeout=60) as reply:
+            return json.loads(reply.read())
+    except urllib.error.HTTPError as exc:
+        raise SystemExit(f"FAILED: {path} answered {exc.code}: {exc.read()[:500]!r}") from None
+
+
+def one_time_code(secret: str) -> str:
+    """What the authenticator app would show now (RFC 6238)."""
+    key = base64.b32decode(secret + "=" * (-len(secret) % 8))
+    digest = hmac.new(key, struct.pack(">Q", int(time.time()) // 30), "sha1").digest()
+    offset = digest[-1] & 0x0F
+    number = struct.unpack(">I", digest[offset : offset + 4])[0] & 0x7FFFFFFF
+    return f"{number % 1_000_000:06d}"
+
+
+def create_the_account() -> None:
+    """The first run as a person does it in the window: name, password, authenticator code."""
+    made = post("api/signup", {"user": "smoke", "password": "smoke-test-password-1"})
+    if not made["qr"].startswith("data:image/svg+xml"):
+        raise SystemExit("FAILED: no code to scan")
+    post("api/signup/confirm", {"user": "smoke", "code": one_time_code(made["secret"])})
+    print("ok: first-run account created")
+
+
 def window_shows_the_desk(home: Path) -> None:
     """Windows: the app's Edge window accepts the bot's own certificate and shows the page."""
     from bot.desktop import _edge, window_command
@@ -85,8 +122,6 @@ def main() -> None:
     app = str(Path(sys.argv[1]).resolve())
     home = Path(tempfile.mkdtemp(prefix="kestrel-smoke-"))
     env = {**os.environ, "KESTREL_HOME": str(home), "KESTREL_NO_BROWSER": "1"}
-    (home / "data").mkdir()
-    (home / "data" / "auth.json").write_text(json.dumps({"users": {"smoke": {}}}), encoding="utf-8")
 
     def run(*args: str) -> str:
         done = subprocess.run([app, *args], env=env, capture_output=True, text=True, timeout=120)
@@ -102,6 +137,7 @@ def main() -> None:
         try:
             wait_for(DASHBOARD, bot, log)
             refused_without_signing_in()
+            create_the_account()
             if sys.platform == "win32":
                 window_shows_the_desk(home)
             if "paper" not in run("status").lower():

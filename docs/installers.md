@@ -7,8 +7,8 @@ are under **Artifacts** at the bottom of the run page. You need to be signed in 
 
 1. Download `Kestrel-Windows-installer`, unzip it and run `Kestrel-Setup-<version>.exe`. It is not code-signed, so Windows shows
    "Windows protected your PC": choose **More info**, then **Run anyway**. No administrator rights are needed.
-2. Start **Kestrel** from the Start menu. The first time it asks for a user name and a password and shows a key to add to an
-   authenticator app. Kestrel then opens in its own window. A fresh install is in **PAPER** mode.
+2. Start **Kestrel** from the Start menu. It opens in its own window. The first time, the window asks you to create an account:
+   a user name, a password and a code to scan with an authenticator app. A fresh install is in **PAPER** mode.
 3. Keep the black window open while Kestrel runs; closing it stops the bot. Stops already at your broker stay in force.
 
 Your data is in `%LOCALAPPDATA%\Kestrel`. Uninstalling leaves it there.

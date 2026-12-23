@@ -5,7 +5,7 @@ from PyInstaller.utils.hooks import collect_all, collect_submodules, copy_metada
 datas, binaries, hidden = [], [], []
 for package in (
     "bot", "alembic", "exchange_calendars", "tzdata", "keyring", "uvicorn",
-    "anthropic", "ccxt", "ib_async", "reportlab",
+    "anthropic", "ccxt", "ib_async", "reportlab", "segno",
 ):  # fmt: skip
     found = collect_all(package)
     datas += found[0]

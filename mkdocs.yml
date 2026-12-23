@@ -29,6 +29,7 @@ nav:
       - The Hamza desk (paper): hamza-desk.md
       - Beta-tester monitoring: beta-monitoring.md
       - Installers: installers.md
+      - Sign in with Google: google-sign-in.md
   - Broker quick-starts:
       - India:
           - Zerodha: quickstart/zerodha.md

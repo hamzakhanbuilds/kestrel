@@ -296,6 +296,9 @@ def test_transfer_allowance_and_revocation(pair: sg.KeyPair, tmp_path: Path) -> 
     )  # an unverifiable list is ignored
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="the seller tool refuses its key file on Windows"
+)
 def test_cli_end_to_end(
     pair: sg.KeyPair, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
