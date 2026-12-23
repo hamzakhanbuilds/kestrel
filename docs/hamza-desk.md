@@ -24,6 +24,51 @@ dashboard (Safety). The engine also halves size during its ramp-up days on a new
 
 The daily stop blocks **new** trades. Open positions, fast markets and price gaps can lose more than that.
 
+## Survival budget
+
+Set `survival_budget` to the most the desk may ever lose, in the base currency. Trading losses and AI costs both come out
+of it, including the loss on open positions. Winning trades fill it back up to the starting amount and no further.
+
+At zero the desk is **shut down**: auto trading and chat stop, unfilled entries are cancelled, open positions keep their
+stops and targets. A restart does not bring it back. Only you can, with `bot desk-reset` and an authenticator code.
+A trade that risks more than what is left is not sent. Without a budget the rule is off in paper mode, and live mode
+stays shut. Paper and live keep separate budgets.
+
+## Trade journal and cost meter
+
+`bot desk-journal` lists the desk's trades with the AI's reason, the model and how each ended. `bot desk` shows the
+budget left, the AI calls, tokens and cost, and the backtest results. All of it is kept in the journal across restarts,
+and the last trades return to the feed. Neither has a panel on the screen yet.
+
+## Learning from closed trades
+
+While auto trading is ON, each closed desk trade is reviewed once by the chosen model into a short lesson tied to how it
+really ended. Up to five lessons are shown to the model before its next decision, and the feed names them. Reviews count in
+the cost and free-limit meters. A lesson is only text in the prompt: it cannot raise risk, loosen a limit, touch the
+survival budget, arm live or switch trading on.
+
+This does not promise that the bot gets better. `bot desk` shows results in blocks of 10 closed trades, up and down, with
+the number of trades; under 30 it says there is not enough to judge. The backtest gate tests the model without lessons.
+
+## The backtest gate (needed before live)
+
+`bot desk-backtest` replays recent bars from your broker through the chosen model, with the same Risk Engine. It runs in
+the background; `bot desk` shows the result. To open live mode a run must have at least 20 trades, make money after fees,
+fall no more than 10% from its peak, and have the AI answer at least 95% of the time. It counts for 30 days, for that
+model and those instruments.
+
+A model may already know prices from before its training data ends, so a test on those dates proves nothing. Tell the
+desk the date for your model, from its maker's documentation; only later bars are used, and without it there is no run:
+
+```yaml
+  hamza:
+    survival_budget: 500
+    training_cutoffs: {gemini-3.5-flash-lite: "YYYY-MM-DD"}
+```
+
+A backtest makes up to 200 AI requests, which count against the free limit or your API bill. Passing does not predict
+profit, and fills in a backtest are simpler than real ones.
+
 ## The screen
 
 One screen at `/hamza`, for desktop and phone: equity, today's result, the share of the daily loss limit used and the AI
@@ -43,6 +88,7 @@ limit; the big ON/OFF switch and a separate Kill; positions; the trade feed, wit
 | --- | --- | --- | --- |
 | `gemini` (default) | `gemini-3.5-flash-lite` | `gemini_api_key` | 10 minutes |
 | `claude` | `claude-opus-5-6` | `anthropic_api_key` | 30 minutes |
+| `claude_code` (off) | `claude-opus-5-6` | your Claude Code sign-in | 30 minutes |
 
 Change `brain` (and optionally `model`, `every_minutes`) and restart. The feed names the model behind each decision.
 If the key is missing, the quota is used up or the provider fails, no new trade is opened.
@@ -52,6 +98,23 @@ measurements from late 2026 found about 500 requests a day for the Flash-Lite mo
 `gemini-3.8-flash` (which would need `every_minutes: 90`). Google's terms say free-tier prompts and answers may be used to
 improve its products and read by people. For trading decisions the desk sends only the symbol and market prices; chat sends more (see above). The terms also require a paid
 tier if the software is offered to users in the EEA, Switzerland or the UK, and require users to be 18 or older.
+
+## Claude Code as the brain (off by default)
+
+**Read this first.** Anthropic's consumer terms, which cover Pro, say not to rely on the services to buy or sell
+securities, and their usage policy asks for a qualified person to review buy and sell recommendations before they are
+used. Unattended trading on your plan may lead Anthropic to restrict the account. This is why it is off.
+
+To offer it in the model picker, install Claude Code on the bot's machine, run `claude` once and sign in, then set
+`claude_code: true` (or `brain: claude_code`) under `ai.hamza`. The bot only runs the program; it never reads your
+sign-in. Each run has no tools, no MCP servers, no settings or memory files and an empty folder, and gets none of the
+bot's secrets.
+
+- It shares your plan's limits with your own use of Claude. The feed warns you when the plan says it is close or used up.
+- The desk makes at most 100 runs a day (`claude_code_requests_per_day`).
+- If it cannot answer, free Gemini is asked instead and the feed says so. With real money Gemini must have its own passing
+  backtest. If neither can answer, there is no new trade.
+- A backtest can use up to 200 runs, more than the daily cap and likely more than a Pro plan allows at once.
 
 ## Turning it on
 
@@ -69,8 +132,10 @@ ai:
 Add `live: true` and name the account:
 
 ```yaml
-  hamza: {instruments: ["BINANCE:BTC/USDT"], account: binance-live, live: true}
+  hamza: {instruments: ["BINANCE:BTC/USDT"], account: binance-live, live: true, survival_budget: 500}
 ```
+
+Live also needs a passing backtest of the chosen model (above).
 
 The bot itself must be in live mode (with its usual 2FA and start-up checks). A person then arms the desk with an
 authenticator code, which also switches it on. It stays armed across days. A restart, a mode change, any use of the kill

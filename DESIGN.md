@@ -99,7 +99,7 @@ files). One meaning per icon, used everywhere: ● running, ❚❚ paused, ■ s
 ## 7. Layout concept per mode
 
 **Easy** — for a first-time trader. One column (max 640 px, centred on desktop), four screens and an Ask button:
-**Home, Activity, Learn, Safety**. Phone: bottom bar with the four screens; the kill switch is a pull-up sheet from a handle that's
+**Home, Activity, Glossary, Safety**. Phone: bottom bar with the four screens; the kill switch is a pull-up sheet from a handle that's
 always on screen. Desktop: the same column with a slim left rail, kill switch in the top bar.
 
 **Standard** — today's dashboard, re-skinned: a 2-column grid of cards, sections in a left rail on desktop and in the bottom bar on
@@ -136,12 +136,12 @@ Every mode: the top bar holds the wordmark, the mode strip, broker connection pi
 │ at risk on each trade.               │
 │ Today's loss limit  ▓▓░░░░░ 32%      │
 ├──────────────────────────────────────┤
-│ Set-up  ✓ broker ✓ check ○ lesson    │  until all done
+│ Set-up  ✓ broker ✓ check ○ practice  │  until all done
 ├──────────────────────────────────────┤
 │ (kestrel)  "Here's what just         │  GuideBubble (hideable)
 │            happened…"                │
 ├──────────────────────────────────────┤
-│  ⌂ Home   ≡ Activity   ✎ Learn  ⛨ Safety │ bottom bar
+│  ⌂ Home   ≡ Activity   ✎ Glossary ⛨ Safety │ bottom bar
 │              ─── ⏻ pull up ───       │  kill-switch handle
 └──────────────────────────────────────┘
 ```

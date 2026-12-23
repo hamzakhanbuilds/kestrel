@@ -109,31 +109,9 @@ body[data-ui-mode="easy"] .std-only { display: none; }
 .feed-filter { min-block-size: var(--target); padding: 0 var(--s-4); border-radius: var(--r-pill); border: 1px solid var(--c-line); background: var(--c-surface-2); color: var(--c-text); font: 600 var(--t-s)/1 var(--font-text); cursor: pointer; }
 .feed-filter[aria-pressed="true"] { background: var(--c-accent); color: var(--c-on-accent); border-color: var(--c-accent); }
 
-/* Learn: lessons, demos (always labelled as examples), glossary */
-.lesson-list { list-style: none; margin: 0 0 var(--s-3); padding: 0; display: grid; gap: var(--s-2); }
-.lesson-card { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); min-block-size: var(--target); padding: var(--s-3) var(--s-4); border: 1px solid var(--c-line); border-radius: var(--r-m); background: var(--c-surface-2); color: var(--c-text); text-decoration: none; }
-.lesson-card:hover { border-color: var(--c-muted); }
-.lesson-main { display: grid; gap: 2px; }
-.lesson-meta { display: inline-flex; align-items: center; gap: var(--s-1); color: var(--c-muted); font-size: var(--t-s); white-space: nowrap; }
-.lesson-meta .icon { color: var(--c-ok); }
+/* Glossary (and the lesson-title heading style, shared with Connect) */
 .lesson-title { font: 700 var(--t-xl)/1.2 var(--font-display); text-transform: none; letter-spacing: 0; color: var(--c-text); margin-block-end: var(--s-1); }
-.lesson-step h3 { margin: var(--s-4) 0 var(--s-1); font-size: var(--t-l); }
-.lesson-step p { margin: 0; }
-.lesson-terms { color: var(--c-muted); margin-block-start: var(--s-4); }
 .back { margin-block-end: var(--s-2); }
-.demo { margin-block: var(--s-4); padding: var(--s-4); border-radius: var(--r-m); background: var(--c-surface-2); border: 1px dashed var(--c-line); }
-.demo-label { margin: 0 0 var(--s-3); font-size: var(--t-xs); font-weight: 700; letter-spacing: var(--track-caps); text-transform: uppercase; color: var(--c-muted); }
-.demo-field { display: grid; gap: var(--s-1); margin: 0 0 var(--s-3); }
-.demo-range { inline-size: 100%; min-block-size: var(--target); accent-color: var(--c-accent); padding: 0; background: transparent; border: none; }
-.demo-out { margin: 0; }
-.demo-svg { inline-size: 100%; block-size: auto; max-block-size: 180px; display: block; }
-.demo-line { fill: none; stroke: var(--c-ember); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
-.demo-stop { stroke: var(--c-warn); stroke-width: 1.5; stroke-dasharray: 5 4; }
-.demo-dot { fill: var(--c-ember); }
-.demo-text { fill: var(--c-muted); font-size: 11px; }
-.demo-table { inline-size: 100%; border-collapse: collapse; font-size: var(--t-s); }
-.demo-table th, .demo-table td { padding: var(--s-2); text-align: start; border-block-end: 1px solid var(--c-line); vertical-align: top; }
-.demo-table th[scope="row"] { color: var(--c-muted); font-weight: 600; }
 .cell-pct, .cell-amt { display: block; }
 .cell-pct { font-weight: 700; }
 .cell-amt { color: var(--c-muted); font-size: var(--t-xs); overflow-wrap: anywhere; }
@@ -141,7 +119,6 @@ body[data-ui-mode="easy"] .std-only { display: none; }
 .glossary-list { margin: 0; }
 .glossary-list dt { font-weight: 700; margin-block-start: var(--s-3); }
 .glossary-list dd { margin: 0; color: var(--c-muted); }
-.glossary-list a { color: var(--c-accent-text); display: inline-flex; align-items: center; min-block-size: var(--target); }
 
 /* Safety: profile cards, strategies, the start-up checklist, settings */
 .profile-list, .strategy-list, .check-list { list-style: none; margin: 0 0 var(--s-3); padding: 0; display: grid; gap: var(--s-3); }
@@ -230,3 +207,54 @@ body.expect-app .banner { min-block-size: 172px; }
 @media (min-width: 421px) { body.expect-app .banner { min-block-size: 120px; } }
 @media (min-width: 701px) { body.expect-app .banner { min-block-size: 124px; } }
 @media (min-width: 1100px) { body.expect-app .banner { min-block-size: 72px; } }
+
+/* Computer screens: the sections become a sidebar and the content uses the whole window. Below 1000px nothing
+   here applies, so phones keep the layout they had. */
+.tabbar .tab-desk { display: none; }
+
+@media (min-width: 1000px) {
+  :root { --r-l: 8px; --r-m: 6px; --content-max: 1500px; --easy-max: 1500px; }
+  body { cursor: default; }
+
+  /* the sidebar */
+  .tabbar:not(.hidden) {
+    display: flex; flex-direction: column; justify-content: flex-start; gap: 2px; position: fixed; z-index: 19;
+    inset-block: 0; inset-inline-start: 0; inset-inline-end: auto; inline-size: 212px; padding: 76px var(--s-2) var(--s-3);
+    background: var(--c-surface); border-inline-end: 1px solid var(--c-line); border-block-start: 0; overflow-y: auto;
+  }
+  .tabbar:not(.hidden) a {
+    display: flex; flex: none; flex-direction: row; align-items: center; justify-content: flex-start; gap: var(--s-3);
+    min-block-size: var(--target); padding: 0 var(--s-3); border-radius: 6px; color: var(--c-muted); font-size: var(--t-s); text-decoration: none;
+  }
+  .tabbar:not(.hidden) a:hover { background: var(--c-surface-2); color: var(--c-text); }
+  .tabbar:not(.hidden) a[aria-current="page"] { background: var(--c-surface-2); color: var(--c-accent-text); }
+  .tabbar:not(.hidden) a svg { display: none; }  /* same plain list as the desk's sidebar */
+  .banner .user, .banner .k-privacy-text { display: none; }  /* one toolbar row */
+  .banner { column-gap: var(--s-2); }
+  .tabbar svg { inline-size: 17px; block-size: 17px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+
+  /* dashboard: a slim toolbar beside the sidebar, the name at the top of the sidebar */
+  body:has(.tabbar:not(.hidden)) :is(.banner, main, .offline-bar) { margin-inline-start: 212px; }
+  body:has(.tabbar:not(.hidden)) .banner .brand { position: fixed; inset-block-start: 14px; inset-inline-start: var(--s-4); z-index: 31; }
+  main { margin-inline: 0; }
+  main:has(.login:not(.hidden)) { margin-inline: auto; }
+
+  /* home and safety in two columns, so a wide window is not one phone column */
+  .easy { margin: 0; max-inline-size: none; }
+  .easy-screen[data-screen="home"], .easy-screen[data-screen="safety"], .easy-screen[data-screen="learn"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; align-content: start;
+  }
+  .easy-screen[data-screen="home"] > :nth-child(2) { grid-column: 1 / -1; }
+  .easy-figures dd { white-space: nowrap; overflow-wrap: normal; }
+  .easy-figures { grid-template-columns: 1fr 1fr; }
+  .easy-figures div:first-child { grid-column: 1 / -1; }
+  .feed-item { grid-template-columns: 5rem 24px 1fr; }
+  .easy-screen[hidden] { display: none; }
+  .easy-screen[data-screen="home"] > :first-child, .easy-screen[data-screen="safety"] > :first-child { grid-column: 1 / -1; }
+  .easy-screen[data-screen="activity"] { max-inline-size: 920px; }
+}
+/* one toolbar row on laptop widths: healthy connections and the two status words step aside; warnings stay */
+@media (min-width: 1000px) and (max-width: 1499px) {
+  .banner .broker-connected, .banner #kill-label, .banner #trading-label { display: none !important; }
+}
+@media (min-width: 1000px) and (max-width: 1150px) { .banner .bar-btn-text { display: none; } .banner .bar-kill .bar-btn-text { display: inline; } }

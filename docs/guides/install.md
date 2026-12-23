@@ -57,5 +57,5 @@ to fix it. Fresh install to a passing pre-flight is designed to take under twent
 
 ## Without Docker
 
-The bot is a Python 3.12 package: `uv sync --frozen`, then `bot setup` and `bot run`. Secrets then live in the operating system's
+The bot is a Python 3.12 package: `uv sync --frozen --extra all`, then `bot setup` and `bot run`. Secrets then live in the operating system's
 keychain. Docker is recommended because it pins every dependency and runs without privileges.

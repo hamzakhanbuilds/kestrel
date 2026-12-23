@@ -1,7 +1,7 @@
 """The command-line interface (TASK 4 Part D): full parity with the dashboard.
 
 ``bot <command>`` talks to the running bot through the local control socket (same operations, same audit trail, same 2FA rules as
-the dashboard).  Three commands run in-process instead because there is nothing running to talk to: ``run`` (start the bot),
+the dashboard).  Some commands run in-process instead because there is nothing running to talk to, among them ``run`` (start the bot),
 ``setup`` (the first-run wizard) and ``auth`` (enrol the dashboard user).
 
 * ``freeze`` never asks: it only makes the account safer.  ``flatten`` asks you to type FLATTEN unless ``--yes`` is given.
@@ -113,6 +113,10 @@ COMMANDS: dict[str, Command] = {
         (_a("--equity", required=True), _a("--currency", required=True), CODE),
         True,
     ),
+    "desk": Command("desk", "the desk's survival budget, AI costs and backtests"),
+    "desk-journal": Command("desk_journal", "the desk's trades and why they were made"),
+    "desk-reset": Command("desk_reset", "start the survival budget again", (CODE,), True),
+    "desk-backtest": Command("desk_backtest", "backtest the desk's model (needed before live)"),
     "pause": Command("pause", "pause a strategy", (_a("strategy_id"), _a("--reason", default=""))),
     "resume": Command("resume", "resume a strategy", (_a("strategy_id"),)),
     "close": Command(
@@ -184,7 +188,17 @@ COMMANDS: dict[str, Command] = {
     ),
     "confirm": Command("command_confirm", "confirm a pending command", (_a("token"),)),
 }
-IN_PROCESS = ("run", "setup", "auth", "update", "telemetry", "fingerprint", "backup", "version")
+IN_PROCESS = (
+    "run",
+    "setup",
+    "auth",
+    "update",
+    "telemetry",
+    "share",
+    "fingerprint",
+    "backup",
+    "version",
+)
 
 
 # ---------------------------------------------------------------------------------- rendering
@@ -359,6 +373,13 @@ class Cli:
             "telemetry", help="show what opt-in telemetry would send (in-process)"
         )
         telemetry.add_argument("action", choices=["preview", "status"])
+        share = sub.add_parser(
+            "share", help="beta testers: share closed trades and P&L with a monitor (in-process)"
+        )
+        share.add_argument("action", choices=["preview", "on", "off", "status", "send"])
+        share.add_argument("invite", nargs="?", help="the invite (asked for, hidden, if omitted)")
+        share.add_argument("--history", action="store_true", help="also send trades closed earlier")
+        share.add_argument("--yes", action="store_true", help="agree without being asked")
         backup = sub.add_parser(
             "backup", help="encrypted database backups: create, list, verify, restore (in-process)"
         )
@@ -505,6 +526,7 @@ class Cli:
                 "auth": "cli_auth",
                 "update": "cli_update",
                 "telemetry": "cli_telemetry",
+                "share": "cli_share",
                 "fingerprint": "cli_fingerprint",
                 "backup": "cli_backup",
             }[ns.command],

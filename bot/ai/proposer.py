@@ -45,12 +45,12 @@ class TradeProposer:
         self.gateway, self.timeout = gateway, timeout
         self.last_model = gateway.config.model_for(Role.PROPOSER)  # who made the last decision
 
-    async def propose(self, inp: ProposalInput) -> ProposalOutput:
+    async def propose(self, inp: ProposalInput, *, lessons: str = "") -> ProposalOutput:
         """Raises the gateway's errors or ``MalformedOutput``: both mean "no idea"."""
         result = await self.gateway.call(
             Role.PROPOSER,
             PROPOSE_SYSTEM,
-            wrap_untrusted(inp.as_text(), "market-data", max_chars=8000),
+            wrap_untrusted(inp.as_text(), "market-data", max_chars=8000) + lessons,
             max_tokens=8000,  # thinking counts against this
             timeout=self.timeout,
         )

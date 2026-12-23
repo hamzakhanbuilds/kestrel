@@ -22,7 +22,7 @@ jobs:
           python-version: ${{ matrix.python }}
           enable-cache: true
       - name: Install (frozen lockfile)
-        run: uv sync --frozen
+        run: uv sync --frozen --extra all
       - name: Lint (ruff)
         run: |
           uv run ruff check bot tests tools

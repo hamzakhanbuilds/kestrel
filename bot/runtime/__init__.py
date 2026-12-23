@@ -10,9 +10,17 @@ import os
 import signal
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TextIO
+from typing import IO, TextIO
 
-__all__ = ["cli_auth", "cli_fingerprint", "cli_run", "cli_setup", "cli_telemetry", "cli_update"]
+__all__ = [
+    "cli_auth",
+    "cli_fingerprint",
+    "cli_run",
+    "cli_setup",
+    "cli_share",
+    "cli_telemetry",
+    "cli_update",
+]
 
 
 def _license_file(data_dir: Path) -> Path:
@@ -21,6 +29,25 @@ def _license_file(data_dir: Path) -> Path:
     candidates = [Path(explicit)] if explicit else []
     candidates += [data_dir / "license.key", Path("/run/secrets/license.key")]
     return next((c for c in candidates if c.exists()), data_dir / "license.key")
+
+
+def _only_copy(data_dir: Path) -> IO[str] | None:
+    """Hold ``<data_dir>/bot.lock`` for the life of the process; ``None`` means another bot holds it.
+
+    The control socket cannot do this: a second bot would remove it as stale and take it over.
+    """
+    data_dir.mkdir(parents=True, exist_ok=True)
+    handle = (data_dir / "bot.lock").open("a", encoding="utf-8")
+    try:
+        import fcntl  # noqa: PLC0415 - POSIX only
+    except ImportError:  # Windows: no lock, as before
+        return handle
+    try:
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        handle.close()
+        return None
+    return handle
 
 
 def cli_run(ns: argparse.Namespace, out: TextIO, err: TextIO) -> int:
@@ -33,6 +60,10 @@ def cli_run(ns: argparse.Namespace, out: TextIO, err: TextIO) -> int:
     try:
         config = load_config()
         data_dir = Path(config.data_dir)
+        lock = _only_copy(data_dir)
+        if lock is None:
+            err.write(f"error: a bot is already running with the data in {data_dir}\n")
+            return 1
         license_file = _license_file(data_dir)
         revocations = data_dir / "revocations.txt"
         manager = LicenseManager(
@@ -71,7 +102,8 @@ def cli_run(ns: argparse.Namespace, out: TextIO, err: TextIO) -> int:
         )
         return 0 if (result.trading or not result.blocked) else 1
 
-    return asyncio.run(main())
+    with lock:
+        return asyncio.run(main())
 
 
 def cli_setup(ns: argparse.Namespace, out: TextIO, err: TextIO) -> int:
@@ -119,6 +151,13 @@ def cli_auth(ns: argparse.Namespace, out: TextIO, err: TextIO) -> int:
 def cli_update(ns: argparse.Namespace, out: TextIO, err: TextIO) -> int:
     """``bot update ...``: signed releases (see ``bot.runtime.update_cmd``)."""
     from bot.runtime.update_cmd import cli_update as handler  # noqa: PLC0415
+
+    return handler(ns, out, err)
+
+
+def cli_share(ns: argparse.Namespace, out: TextIO, err: TextIO) -> int:
+    """``bot share ...``: a beta tester's opt-in (see ``bot.runtime.share_cmd``)."""
+    from bot.runtime.share_cmd import cli_share as handler  # noqa: PLC0415
 
     return handler(ns, out, err)
 
@@ -178,7 +217,7 @@ def cli_backup(ns: argparse.Namespace, out: TextIO, err: TextIO) -> int:
 def cli_telemetry(ns: argparse.Namespace, out: TextIO, err: TextIO) -> int:
     """``bot telemetry preview|status``: show exactly what opt-in telemetry would send (nothing is sent by this command)."""
     from bot.core.config import load_config  # noqa: PLC0415
-    from bot.runtime.app import _version  # noqa: PLC0415
+    from bot.runtime.wiring import _version  # noqa: PLC0415
     from bot.telemetry import build_payload  # noqa: PLC0415
 
     config = load_config()

@@ -1,0 +1,23 @@
+/* The look of the /hamza desk: colours and type come from its tokens.css only (graphite, ivory, champagne gold). */
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { background: var(--c-bg); color: var(--c-text); font: 0.8125rem/1.55 var(--font-text); -webkit-font-smoothing: antialiased; }
+.wrap { max-width: var(--content-max); margin: 0 auto; padding: 0 var(--s-4) var(--s-6); }
+header { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3); min-height: 64px; border-bottom: 1px solid var(--c-line); }
+header img { opacity: .9; }
+.brand { font: 400 1.0625rem var(--font-display); letter-spacing: .18em; text-transform: uppercase; }
+.mode { display: flex; align-items: center; gap: var(--s-2); color: var(--c-muted); white-space: nowrap; }
+.mode::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--c-accent); }
+#status { margin-left: auto; color: var(--c-muted); font-size: var(--t-xs); }
+.note { color: var(--c-muted); font-size: var(--t-xs); padding: var(--s-3) 0; border-bottom: 1px solid var(--c-line); }
+section { padding: var(--s-4) 0; border-bottom: 1px solid var(--c-line); }
+h2 { font-size: 0.8125rem; font-weight: 500; letter-spacing: .02em; color: var(--c-muted); margin-bottom: var(--s-2); }
+.scroll { overflow-x: auto; }
+.scroll:focus-visible { outline: 1px solid var(--c-accent-text); outline-offset: 2px; }
+table { width: 100%; border-collapse: collapse; white-space: nowrap; }
+th { text-align: left; font-weight: 400; font-size: var(--t-xs); color: var(--c-muted); padding: 0 var(--s-3) var(--s-1) 0; border-bottom: 1px solid var(--c-line); }
+td { text-align: left; padding: var(--s-2) var(--s-3) var(--s-2) 0; border-bottom: 1px solid var(--c-line-soft); }
+th.num, td.num { text-align: right; }
+td.num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.up { color: var(--c-accent-text); }
+.down { color: var(--c-live-text); }
+.empty { color: var(--c-muted); }

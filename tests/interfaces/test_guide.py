@@ -76,7 +76,9 @@ def test_with_the_ai_off_every_kind_of_question_still_gets_a_real_answer(
     )
     term = ask(off, "what does drawdown mean?")
     assert (
-        term.source == "template" and "highest value" in term.answer and term.lesson == "drawdown"
+        term.source == "template"
+        and "highest value" in term.answer
+        and term.based_on[0]["href"] == "#/learn"
     )
 
 
@@ -380,12 +382,7 @@ def test_the_common_questions_have_accurate_answers_with_no_ai(
     off: Guide, question: str, must_say: str
 ) -> None:
     reply = ask(off, question)
-    assert (
-        reply.source == "template"
-        and reply.note is None
-        and must_say in reply.answer
-        and reply.based_on[0]["href"].startswith("#/learn/")
-    )
+    assert reply.source == "template" and reply.note is None and must_say in reply.answer
     assert "risk" in reply.answer.lower() or "stop" in reply.answer.lower()
 
 
@@ -395,15 +392,3 @@ def test_why_did_the_bot_stop_reads_the_real_state(plane: ControlPlane, off: Gui
     asyncio.run(plane.freeze(by="owner", source="dashboard", reason="test"))
     frozen = ask(off, "why did the bot stop trading?")
     assert "frozen" in frozen.answer and "authenticator code" in frozen.answer
-
-
-def test_a_glossary_answer_links_to_its_own_lesson_not_another(off: Guide) -> None:
-    for question, lesson in (
-        ("what does margin mean?", "margin"),
-        ("what is a stop-loss?", "stop-losses"),
-        ("what does drawdown mean?", "drawdown"),
-    ):
-        reply = ask(off, question)
-        assert reply.lesson == lesson and f"#/learn/{lesson}" in [
-            b["href"] for b in reply.based_on
-        ], question

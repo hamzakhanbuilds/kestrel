@@ -21,12 +21,18 @@ __all__ = ["load_trusted_keys"]
 PACKAGED = Path(__file__).with_name("public_keys.json")
 
 
+def _decode(value: str) -> bytes:
+    """Standard base64, or the unpadded URL-safe form that ``licensectl keygen`` writes to ``public_key.b64``."""
+    text = value.strip().replace("-", "+").replace("_", "/")
+    return base64.b64decode(text + "=" * (-len(text) % 4), validate=True)
+
+
 def _parse(text: str, source: str) -> dict[str, bytes]:
     try:
         raw = json.loads(text)
         if not isinstance(raw, dict):
             raise TypeError("must be an object")
-        keys = {str(k): base64.b64decode(str(v), validate=True) for k, v in raw.items()}
+        keys = {str(k): _decode(str(v)) for k, v in raw.items()}
     except (ValueError, TypeError) as exc:
         raise LicenseError(f"{source} is not a valid public key map: {exc}") from exc
     for key_id, key in keys.items():

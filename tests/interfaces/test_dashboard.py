@@ -157,11 +157,10 @@ def test_the_static_front_end_never_writes_data_as_markup() -> None:
     "name",
     [
         "components.js",
-        "design.js",
         "shell.js",
         "easy.js",
         "app.js",
-        "learn.js",
+        "glossary.js",
         "safety.js",
         "connect.js",
         "ask.js",
@@ -179,13 +178,9 @@ def test_the_component_modules_never_write_data_as_markup(name: str) -> None:
     assert js.replace('"http://www.w3.org/2000/svg"', "").count("http") == 0
 
 
-def test_the_design_gallery_is_served_and_carries_no_inline_code(site: Site) -> None:
-    res = site.client.get("/design")
-    assert res.status_code == 200 and "{{product_name}}" not in res.text
-    assert "<script>" not in res.text and 'style="' not in res.text and "https://" not in res.text
-    assert site.client.get("/static/design.html").status_code == 404  # only through /design
-    for name in ("components.js", "components.css", "design.js", "design.css", "tokens.css"):
-        assert site.client.get(f"/static/{name}").status_code == 200
+def test_the_removed_gallery_is_gone(site: Site) -> None:
+    for path in ("/design", "/static/design.js", "/static/design.html", "/static/lessons.json"):
+        assert site.client.get(path).status_code == 404, path
 
 
 def test_the_ip_allowlist_blocks_everything_for_other_addresses(
@@ -635,7 +630,7 @@ def test_every_script_and_stylesheet_the_pages_load_is_actually_served(site: Sit
 
     static = Path(__file__).resolve().parents[2] / "bot/interfaces/static"
     wanted: set[str] = set()
-    for page in ("index.html", "design.html", "offline.html"):
+    for page in ("index.html", "offline.html"):
         text = (static / page).read_text(encoding="utf-8")
         wanted |= set(re.findall(r'(?:src|href)="/static/([\w.-]+)"', text))
     for module in static.glob("*.js"):

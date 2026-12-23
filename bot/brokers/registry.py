@@ -15,6 +15,7 @@ from typing import Any
 
 from bot.brokers.base import AdapterError, BrokerAdapter
 from bot.core.enums import Mode
+from bot.core.extras import missing_extra
 
 __all__ = ["ADAPTER_CLASSES", "AdapterRegistry", "default_registry"]
 
@@ -129,7 +130,10 @@ def default_registry() -> AdapterRegistry:
         return AlpacaAdapter(**kw)
 
     def ibkr(**kw: Any) -> BrokerAdapter:
-        from bot.brokers.ibkr import IbkrAdapter
+        try:
+            from bot.brokers.ibkr import IbkrAdapter
+        except ModuleNotFoundError as exc:
+            raise AdapterError(missing_extra("ibkr", "Interactive Brokers support")) from exc
 
         return IbkrAdapter(**kw)
 

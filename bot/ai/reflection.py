@@ -76,12 +76,16 @@ class ReflectionWriter:
             trade_id=t.trade_id,
         )
 
-    async def reflect_trade(self, t: TradeRecord) -> int | None:
+    async def reflect_trade(self, t: TradeRecord, *, max_tokens: int = 700) -> int | None:
         """One synchronous lesson.  Returns the lesson id, or ``None`` if skipped/failed (a missed
         lesson never affects trading)."""
         try:
             res = await self.gateway.call(
-                Role.REFLECTION, REFLECTION_SYSTEM, self.trade_prompt(t), max_tokens=700, timeout=30
+                Role.REFLECTION,
+                REFLECTION_SYSTEM,
+                self.trade_prompt(t),
+                max_tokens=max_tokens,  # a thinking model's thoughts count against this
+                timeout=60,
             )
             return self._store(t, parse_output(LessonOutput, res.text), self.gateway.clock.now())
         except (MalformedOutput, LlmError, RuntimeError):

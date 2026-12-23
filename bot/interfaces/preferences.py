@@ -13,7 +13,7 @@ import threading
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 __all__ = ["Preferences", "PreferencesStore", "SetupProgress", "notification_kind"]
 
@@ -58,8 +58,14 @@ class SetupProgress(BaseModel):
     tried_paper: bool = False
     check_passed: bool = False  # the start-up check has passed at least once
     profile_chosen: bool = False  # a risk profile was picked on purpose, not just the default
-    first_lesson_done: bool = False
-    lessons_done: list[str] = Field(default_factory=list, max_length=100)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _forget_lessons(cls, data: object) -> object:
+        """Preferences saved while there were lessons still carry their progress; drop it."""
+        if isinstance(data, dict):
+            return {k: v for k, v in data.items() if k not in ("first_lesson_done", "lessons_done")}
+        return data
 
 
 class Preferences(BaseModel):

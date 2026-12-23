@@ -15,7 +15,7 @@
 - [ ] Track record published only from your own account, dated, with fees and slippage, in the template in `docs/transparency/`.
 - [ ] Seller key ceremony done: signing key generated offline, backed up twice, public key embedded in the release build
       (`docs/licensing.md`); license issue log (`issued.jsonl`) is backed up.
-- [ ] Release checklist from `RELEASE_REPORT.md` reviewed; the 14-day soak (`docs/soak.md`) and the small-size live validation
+- [ ] Release checklist from `archive/RELEASE_REPORT.md` reviewed; the 14-day soak (`docs/soak.md`) and the small-size live validation
       (`docs/live-validation.md`) completed by you on your own account.
 - [ ] Release tooling rehearsed: `python -m tools.seller.releasectl sign ...` produces a manifest that `bot update check` accepts on a
       clean install, and `bot update rollback` returns to the previous version (`docs/guides/updates.md`).
