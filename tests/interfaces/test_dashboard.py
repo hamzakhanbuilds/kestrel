@@ -451,11 +451,60 @@ def test_the_dashboard_returns_429_when_the_rate_limit_is_exceeded(
 ) -> None:
     site = build(plane, tmp_path, require_https=False, requests_per_minute=2)
     try:
-        assert site.client.get("/").status_code == 200  # first request: ok
-        assert site.client.get("/").status_code == 200  # second: ok
-        assert site.client.get("/").status_code == 429  # third: refused
+        assert site.client.get("/api/session").status_code == 200
+        assert site.client.get("/api/session").status_code == 200
+        assert site.client.get("/api/session").status_code == 429  # a stranger's third: refused
+        for _ in range(20):  # the screens' own files are never counted: a screen needs every one
+            assert site.client.get("/static/tokens.css").status_code == 200
     finally:
         site.client.close()
+
+
+def test_a_refused_navigation_is_a_page_that_retries_never_raw_text(
+    plane: ControlPlane, tmp_path: Path
+) -> None:
+    site = build(plane, tmp_path, require_https=False, requests_per_minute=1)
+    try:
+        site.client.get("/api/session")
+        res = site.client.get("/api/session", headers={"accept": "text/html"})
+        assert res.status_code == 429 and res.headers["content-type"].startswith("text/html")
+        assert 'http-equiv="refresh"' in res.text and "rate limit" not in res.text
+    finally:
+        site.client.close()
+
+
+def test_using_the_screens_never_runs_into_the_limit(authed: Site) -> None:
+    for _ in range(40):  # far more than a minute of the desk and the dashboard side by side
+        for path in ("/hamza", "/static/tokens.css", "/static/logo.svg", "/static/hamza.js"):
+            assert authed.client.get(path).status_code == 200
+        for path in ("/api/session", "/api/overview", "/api/pnl", "/api/activity"):
+            assert authed.client.get(path).status_code == 200
+
+
+def test_stop_and_rearm_get_through_when_everything_else_is_used_up(authed: Site) -> None:
+    for _ in range(100):
+        authed.post("/api/preflight")
+    assert authed.post("/api/preflight").status_code == 429
+    stop = {"scope": "all", "action": "freeze", "reason": "test"}
+    assert authed.post("/api/kill", stop).status_code == 200
+    assert authed.post("/api/rearm/kill-switch", {"code": authed.code()}).status_code == 200
+
+
+def test_rearm_code_guesses_stay_limited(authed: Site) -> None:
+    answers = [
+        authed.post("/api/rearm/kill-switch", {"code": "000000"}).status_code for _ in range(11)
+    ]
+    assert answers[-1] == 429 and 429 not in answers[:10]
+
+
+def test_a_stranger_cannot_use_up_the_stop_button(authed: Site) -> None:
+    owner = authed.client.cookies.get("bot_session")
+    authed.client.cookies.clear()
+    for _ in range(100):
+        authed.post("/api/kill", {"scope": "all", "action": "freeze", "reason": "test"})
+    authed.client.cookies.set("bot_session", owner)
+    stop = {"scope": "all", "action": "freeze", "reason": "test"}
+    assert authed.post("/api/kill", stop).status_code == 200
 
 
 def test_a_zero_requests_per_minute_disables_the_rate_limit(

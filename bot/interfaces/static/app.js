@@ -62,7 +62,8 @@ async function api(path, options = {}) {
   if (init.method !== "GET" && csrf) init.headers["X-CSRF-Token"] = csrf;
   let res;
   try { res = await fetch(path, init); } catch (_) { const err = new Error(unreachable()); err.unreachable = true; throw err; }
-  if ([502, 503, 504].includes(res.status)) { const err = new Error(unreachable()); err.unreachable = true; throw err; }
+  // a refused read is the bot being busy: keep what is on screen and try again (a refused sign-in says why instead)
+  if ([502, 503, 504].includes(res.status) || (res.status === 429 && init.method === "GET")) { const err = new Error(unreachable()); err.unreachable = true; throw err; }
   if (res.status === 401 && path !== "/api/login") { showLogin(); throw new Error("signed out"); }
   if (options.raw && res.ok) return res;
   let data = {};
@@ -402,6 +403,20 @@ async function refresh() {
   }
 }
 
+// The page waits for the bot (it may be restarting) instead of guessing which sign-in card to show.
+async function firstSession() {
+  for (;;) {
+    try {
+      const session = await api("/api/session");
+      setOffline(false);
+      return session;
+    } catch (_) {
+      setOffline(true);
+      await new Promise((again) => setTimeout(again, 3000));
+    }
+  }
+}
+
 async function init() {
   const types = ["signal", "risk_decision", "order_transition", "order_submit", "order_cancel", "fill", "reconciliation", "ai_verdict",
     "parameter_change", "config_change", "kill_switch", "breaker", "state_change", "alert", "preflight", "corporate_action", "system"];
@@ -451,7 +466,7 @@ async function init() {
     const r = await api("/api/command/confirm", { body: { token: pendingToken } }); pendingToken = null;
     $("ask-confirm").classList.add("hidden"); msg("ask-out", r.text); refresh(); }, "ask-out"));
   $("ask-no").addEventListener("click", () => { pendingToken = null; $("ask-confirm").classList.add("hidden"); msg("ask-out", "Cancelled."); });
-  const session = await api("/api/session");
+  const session = await firstSession();
   if (session.authenticated) showApp(session); else { showLogin(); showSignIn(session); }
 }
 
