@@ -149,7 +149,11 @@ body[data-ui-mode="easy"] .std-only { display: none; }
 .env-choice { border: none; padding: 0; margin: 0 0 var(--s-3); display: grid; gap: var(--s-2); }
 .env-choice legend { font-weight: 700; margin-block-end: var(--s-2); }
 .env-opt { display: flex; gap: var(--s-3); align-items: flex-start; padding: var(--s-3); border: 1px solid var(--c-line); border-radius: var(--r-m); margin: 0; color: var(--c-text); }
-.env-opt input { margin-block-start: 4px; }
+/* a 44 px target that draws a small round mark, level with the first line of its words */
+label.env-opt input[type=radio] { appearance: none; flex: none; inline-size: var(--target); block-size: var(--target); min-block-size: 0; margin: -10px -10px 0; padding: 0; border: 0;
+  background: radial-gradient(circle, transparent 0 8px, var(--c-muted) 8.5px 10px, transparent 10.5px); cursor: pointer; }
+label.env-opt input[type=radio]:checked { background: radial-gradient(circle, var(--c-accent) 0 5px, transparent 5.5px 8px, var(--c-accent) 8.5px 10px, transparent 10.5px); }
+label.env-opt:has(input:checked) { border-color: var(--c-accent); }
 .env-opt small { display: block; color: var(--c-muted); font-size: var(--t-s); }
 .cred-field { margin-block-end: var(--s-3); }
 .cred-row { display: flex; gap: var(--s-2); }

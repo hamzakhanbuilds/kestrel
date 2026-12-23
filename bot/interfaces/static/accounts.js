@@ -299,7 +299,7 @@ async function paintDetail(id) {
   const unassigned = known.filter((k) => !a.strategies.some((s) => s.strategy_id === k));
   const pick = h("select", { class: "k-input", "aria-label": "Strategy to add" }, ...unassigned.map((k) => h("option", { value: k }, k)));
   const live = a.mode === "live";
-  root.replaceChildren(
+  root.replaceChildren(...[
     h("a", { href: "#/accounts", class: "see-details back" }, "‹ All accounts"),
     h("section", { class: `k-card ${colour(a.color)}`, "aria-labelledby": "acct-one-h" },
       h("div", { class: "acct-head" }, h("h2", { id: "acct-one-h" }, h("span", { class: `acct-dot ${colour(a.color)}`, "aria-hidden": "true" }), " ", a.display_name), modeBadge(a.mode)),
@@ -342,7 +342,8 @@ async function paintDetail(id) {
     a.baskets.length
       ? h("section", { class: "k-card", "aria-labelledby": "acct-bk-h" }, h("h2", { id: "acct-bk-h" }, "Recent trades sent to several accounts"),
         h("ul", { class: "acct-list" }, ...a.baskets.map((b) => h("li", {}, h("strong", {}, `${b.side} ${b.instrument}`), h("p", { class: "acct-muted" }, b.summary)))))
-      : null);
+      : null,
+  ].filter(Boolean));
 }
 
 // ------------------------------------------------------------------ the trade ticket
@@ -424,8 +425,7 @@ function paintTicket() {
     h("section", { class: "k-card", "aria-labelledby": "ticket-h" }, h("div", { class: "acct-head" }, h("h2", { id: "ticket-h" }, "New trade"), st.data ? modeBadge(st.data.mode) : null),
       h("p", { class: "acct-muted" }, "Each account gets its own order, sized from its own balance, with its own stop. If one account can't take it, it is not moved to another."),
       form),
-    t.preview ? previewCard(t.preview) : null,
-    t.result ? resultCard(t.result) : null);
+    ...[t.preview ? previewCard(t.preview) : null, t.result ? resultCard(t.result) : null].filter(Boolean));  // never the word "null"
 }
 
 async function runPreview() {
