@@ -1,0 +1,64 @@
+name: Installers
+
+on:
+  pull_request:
+    paths: ["bot/**", "deploy/**", "tests/**", "uv.lock", ".github/workflows/installers.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-tests:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - run: uv sync --frozen --extra all
+      - run: uv run pytest -m "not slow" -q
+
+  windows-installer:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - run: uv sync --frozen --extra all --no-dev
+      - name: Build the app
+        shell: pwsh
+        run: |
+          uv pip install pyinstaller==6.22.3
+          Set-Location deploy\windows
+          & ..\..\.venv\Scripts\pyinstaller.exe -y --log-level WARN --distpath ..\..\dist --workpath ..\..\build kestrel.spec
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Build the installer
+        shell: pwsh
+        run: |
+          choco install innosetup --no-progress -y
+          $version = (Select-String -Path pyproject.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$version" deploy\windows\kestrel.iss
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Install silently, use it, uninstall
+        shell: pwsh
+        run: |
+          $setup = (Get-ChildItem dist\Kestrel-Setup-*.exe).FullName
+          Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait
+          $app = "$env:LOCALAPPDATA\Programs\Kestrel"
+          python deploy\windows\smoke.py "$app\kestrel.exe"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Start-Process "$app\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait
+          Start-Sleep -Seconds 5
+          if (Test-Path "$app\kestrel.exe") { Write-Error "uninstall left the app behind"; exit 1 }
+          Get-FileHash $setup -Algorithm SHA256 | Format-List
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Kestrel-Windows-installer
+          path: dist/Kestrel-Setup-*.exe
+          if-no-files-found: error

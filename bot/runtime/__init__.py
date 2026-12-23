@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import contextlib
 import getpass
 import os
 import signal
@@ -61,8 +60,10 @@ def cli_run(ns: argparse.Namespace, out: TextIO, err: TextIO) -> int:
     async def main() -> int:
         loop = asyncio.get_running_loop()
         for sig in (signal.SIGINT, signal.SIGTERM):
-            with contextlib.suppress(NotImplementedError):  # Windows
+            try:
                 loop.add_signal_handler(sig, app.stop_event.set)
+            except NotImplementedError:  # Windows: Ctrl+C must still stop the bot cleanly
+                signal.signal(sig, lambda *_: loop.call_soon_threadsafe(app.stop_event.set))
         result = await app.start()
         out.write(f"mode: {result.mode.value}; trading: {'yes' if result.trading else 'NO'}\n")
         for note in result.notes:

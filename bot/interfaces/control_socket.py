@@ -1,4 +1,4 @@
-"""The local control channel: a Unix socket the CLI and the hotkey talk to (TASK 4 Part D).
+"""The local control channel the CLI and the hotkey talk to: a Unix socket, or on Windows a loopback port (TASK 4 Part D).
 
 * The socket lives in the data directory, mode 0600, and the server also checks that the connecting process belongs to the same
   operating-system user (where the platform tells it), so another user on the machine cannot freeze or flatten the account.
@@ -7,7 +7,8 @@
 * Every operation is the same one the dashboard runs, through the control plane (audited, 2FA where it loosens something).
 * Requests are bounded in size and time.  A malformed request gets an error line and nothing else happens.
 
-Windows has no usable asyncio Unix sockets: there, run the CLI inside the container (``docker compose exec``).
+Windows has no usable asyncio Unix sockets. There the server listens on a random ``127.0.0.1`` port and writes the port and a new
+random token to ``control.sock``, readable by the owner only; a request without that token is refused.
 """
 
 from __future__ import annotations
@@ -16,8 +17,10 @@ import asyncio
 import contextlib
 import getpass
 import hashlib
+import hmac
 import json
 import os
+import secrets
 import socket
 import stat
 import struct
@@ -26,7 +29,9 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+from bot.core.private import restrict_to_owner
 from bot.interfaces.auth import RequestRateLimiter
+from bot.interfaces.files import atomic_write_text
 from bot.interfaces.ops import OPS, Caller, run_op
 from bot.interfaces.service import ControlError, ControlPlane, FeatureUnavailableError, jsonable
 
@@ -35,6 +40,7 @@ __all__ = ["ControlClient", "ControlServer", "peer_uid", "socket_path"]
 MAX_REQUEST = 64 * 1024
 REQUEST_TIMEOUT = 120.0
 CLIENT_SOURCES = ("cli", "hotkey")
+USE_LOOPBACK = sys.platform == "win32"
 
 
 MAX_SOCKET_PATH = 100  # AF_UNIX paths are limited to about 104 bytes on macOS and 108 on Linux
@@ -43,7 +49,7 @@ MAX_SOCKET_PATH = 100  # AF_UNIX paths are limited to about 104 bytes on macOS a
 def socket_path(data_dir: Path | str) -> Path:
     """``<data_dir>/control.sock``, or a per-user private location when that path is too long for a Unix socket."""
     path = Path(data_dir).absolute() / "control.sock"
-    if len(os.fsencode(path)) <= MAX_SOCKET_PATH:
+    if USE_LOOPBACK or len(os.fsencode(path)) <= MAX_SOCKET_PATH:  # loopback: a plain file
         return path
     digest = hashlib.sha256(os.fsencode(path.parent)).hexdigest()[:12]
     return Path(tempfile.gettempdir()) / f"bot-{os.getuid()}" / f"{digest}.sock"
@@ -92,8 +98,12 @@ class ControlServer:
             else None
         )
         self._server: asyncio.AbstractServer | None = None
+        self._token: str | None = None  # set only for the loopback transport
 
     async def start(self) -> None:
+        if USE_LOOPBACK:
+            await self._start_loopback()
+            return
         if self.path.parent.name == f"bot-{os.getuid()}":
             _private_directory(
                 self.path.parent
@@ -109,6 +119,13 @@ class ControlServer:
             os.umask(old_umask)
         self.path.chmod(0o600)
 
+    async def _start_loopback(self) -> None:
+        self._token = secrets.token_urlsafe(32)
+        self._server = await asyncio.start_server(self._handle, "127.0.0.1", 0)
+        port = self._server.sockets[0].getsockname()[1]
+        atomic_write_text(self.path, json.dumps({"port": port, "token": self._token}))
+        restrict_to_owner(self.path)
+
     async def stop(self) -> None:
         if self._server is not None:
             self._server.close()
@@ -120,7 +137,7 @@ class ControlServer:
         reply: dict[str, Any]
         try:
             sock = writer.get_extra_info("socket")
-            uid = peer_uid(sock) if sock is not None else None
+            uid = peer_uid(sock) if sock is not None and self._token is None else None
             if not self._allow_other and uid is not None and uid != os.getuid():
                 reply = {"ok": False, "error": "not allowed"}
             elif self._rate_limiter is not None and not self._rate_limiter.is_allowed(
@@ -163,6 +180,10 @@ class ControlServer:
                 raise TypeError
         except (ValueError, KeyError, TypeError):
             return {"ok": False, "error": "malformed request"}
+        if self._token is not None and not hmac.compare_digest(
+            str(request.get("token", "")).encode(), self._token.encode()
+        ):
+            return {"ok": False, "error": "not allowed"}
         user = _os_user(uid)
         try:
             result = await run_op(self.plane, name, args, Caller(user, source))
@@ -191,17 +212,26 @@ class ControlClient:
     def call(self, op: str, args: dict[str, Any] | None = None, *, source: str = "cli") -> Any:
         if op not in OPS:
             raise ControlError(f"unknown operation {op!r}")
-        payload = json.dumps({"op": op, "args": args or {}, "source": source}).encode() + b"\n"
+        request: dict[str, Any] = {"op": op, "args": args or {}, "source": source}
+        stopped = "the bot is not running (no control socket): start it with `bot run`"
         if not Path(self.path).exists():
-            raise ControlError(
-                "the bot is not running (no control socket): start it with `bot run`"
-            )
-        if os.stat(self.path).st_uid != os.getuid():
-            raise ControlError("refusing to use a control socket that another user owns")
+            raise ControlError(stopped)
+        family, address = socket.AF_INET, None
+        if USE_LOOPBACK:
+            try:
+                info = json.loads(Path(self.path).read_text(encoding="utf-8"))
+                address, request["token"] = ("127.0.0.1", int(info["port"])), str(info["token"])
+            except (OSError, ValueError, KeyError, TypeError):
+                raise ControlError(stopped) from None
+        else:
+            if os.stat(self.path).st_uid != os.getuid():
+                raise ControlError("refusing to use a control socket that another user owns")
+            family = socket.AF_UNIX
+        payload = json.dumps(request).encode() + b"\n"
         try:
-            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+            with socket.socket(family, socket.SOCK_STREAM) as sock:
                 sock.settimeout(self.timeout)
-                sock.connect(self.path)
+                sock.connect(address or self.path)
                 sock.sendall(payload)
                 buffer = b""
                 while not buffer.endswith(b"\n"):
